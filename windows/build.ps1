@@ -45,7 +45,8 @@ $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if ($LASTEXITCODE -ne 0) { throw 'C# 編譯失敗' }
 
 Write-Host '== 編譯螢幕擷取程式'
-& $csc /nologo /target:exe /platform:x64 /unsafe /optimize+ /codepage:65001 `
+# winexe：不開主控台視窗（系統管理員模式由排程工作啟動時，主控台程式會跳出命令字元視窗）；stdin/stdout 照樣能用
+& $csc /nologo /target:winexe /platform:x64 /unsafe /optimize+ /codepage:65001 `
     "/out:$Agent\vendor\e2l-screen.exe" `
     /r:System.Windows.Forms.dll /r:System.Drawing.dll `
     "$PSScriptRoot\screen\Screen.cs"

@@ -10,8 +10,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Easy2Link")]
 [assembly: System.Reflection.AssemblyProduct("Easy2Link")]
-[assembly: System.Reflection.AssemblyVersion("0.9.13.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.9.13.0")]
+[assembly: System.Reflection.AssemblyVersion("0.9.14.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.9.14.0")]
 
 namespace Easy2Link
 {
