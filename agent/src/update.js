@@ -1,12 +1,16 @@
-// 自動更新：同一群組的電腦互相傳新版。
+// 自動更新：同一群組的電腦互相傳新版，也定期到 GitHub Releases 檢查新版。
 //  - 每台電腦安裝時，把整包更新檔（Windows 安裝檔內容、Linux 版、手機 App）留在 <安裝資料夾>/update
 //  - 定期問同群組的其他電腦有沒有比較新的版本；有的話下載、比對雜湊、安裝
 //  - 更新清單（manifest）由發行者的私鑰簽章，群組成員只能轉送正式版本，不能塞自己做的程式
 //  - 手機 App 也從這裡下載新版 APK
+//  - GitHub：每 6 小時看一次最新的 Release，附件裡有簽章過的 manifest.json 和各平台檔案；
+//    清單一樣要通過簽章驗證才會安裝，所以就算 GitHub 上的檔案被換掉也裝不進來
 import { spawn, execFile } from 'node:child_process';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +26,10 @@ const RELEASE_KEY = createPublicKey({
   format: 'der',
   type: 'spki',
 });
+/** 檢查新版的 GitHub 專案（owner/repo）。自己 fork 的人改成自己的專案，或在 config.json 設 "updateRepo"。 */
+export const DEFAULT_UPDATE_REPO = 'RigaTW/Easy2Link';
+const GITHUB_EVERY = 6 * 3600_000;
+const UA = 'Easy2Link-updater';
 const PLATFORM = process.platform === 'win32' ? 'win32' : 'linux';
 /** 是不是正式安裝的版本（開發時直接跑原始碼就不自動更新）。 */
 export const INSTALLED = existsSync(path.join(ROOT, 'Easy2Link.exe')) || existsSync(path.join(ROOT, 'linux', 'install.sh'));
@@ -106,13 +114,55 @@ function download(url, token, dest, timeout = 10 * 60_000) {
   });
 }
 
+/** 從 GitHub 下載（會跟著轉址），寫到 dest。 */
+async function downloadHttps(url, dest, timeout = 10 * 60_000) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(new Error('下載逾時')), timeout);
+  try {
+    const res = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/octet-stream' }, redirect: 'follow', signal: ctl.signal });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    await pipeline(Readable.fromWeb(res.body), createWriteStream(dest));
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** GitHub 上最新的正式版：回傳 { raw, body, assets }，沒有或不合法回傳 null。 */
+export async function latestFromGithub(repo) {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo || '')) return null;
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+      headers: { 'user-agent': UA, accept: 'application/vnd.github+json' },
+      signal: ctl.signal,
+    });
+    if (!res.ok) return null;
+    const rel = await res.json();
+    const assets = new Map((rel.assets || []).map((a) => [a.name, a.browser_download_url]));
+    const mUrl = assets.get('manifest.json');
+    if (!mUrl) return null;
+    const mRes = await fetch(mUrl, { headers: { 'user-agent': UA }, redirect: 'follow', signal: ctl.signal });
+    if (!mRes.ok) return null;
+    const raw = await mRes.json();
+    const body = parseManifest(raw);
+    return body ? { raw, body, assets } : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 export class Updater {
   /**
    * peers()：同群組的其他電腦；request(peer, msg, expect)：問其他電腦；
    * secret()：群組密鑰；isBusy()：有人正在觀看就先不要更新（更新會重新啟動）
    */
-  constructor({ version, peers, request, secret, isBusy, log = console.log }) {
+  constructor({ version, peers, request, secret, isBusy, repo = () => DEFAULT_UPDATE_REPO, log = console.log }) {
     this.version = version;
+    this.repo = repo;
+    this.githubAt = 0;
     this.peers = peers;
     this.request = request;
     this.secret = secret;
@@ -184,6 +234,14 @@ export class Updater {
           else if (!best && sameAsMine) await this._fillMissing(p, mine, have); // 同版本：補齊自己缺的檔案（例如手機 App）
         } catch {}
       }
+      // 群組裡沒有更新的版本：到 GitHub 看（每 6 小時一次，手動檢查時馬上看）
+      if (!best && this.repo() && (manual || Date.now() - this.githubAt > GITHUB_EVERY)) {
+        this.githubAt = Date.now();
+        const gh = await latestFromGithub(this.repo());
+        if (gh && cmpVersion(gh.body.version, this.version) > 0) {
+          best = { github: gh.assets, raw: gh.raw, body: gh.body, have: new Set([...gh.assets.keys()].filter((n) => gh.body.files[n])) };
+        }
+      }
       if (!best) {
         this.status = { ...this.status, state: 'idle', message: manual ? '已經是最新版' : this.status.message, available: null };
         return this.status;
@@ -191,7 +249,7 @@ export class Updater {
       this.status.available = best.body.version;
       const need = Object.entries(best.body.files).filter(([, f]) => f.platform === PLATFORM).map(([n]) => n);
       if (!need.length || need.some((n) => !best.have.has(n))) {
-        this.status = { ...this.status, state: 'idle', message: `其他電腦有新版 ${best.body.version}，但沒有這台電腦用的檔案` };
+        this.status = { ...this.status, state: 'idle', message: `${best.github ? 'GitHub' : '其他電腦'}有新版 ${best.body.version}，但沒有這台電腦用的檔案` };
         return this.status;
       }
       if (!INSTALLED) {
@@ -214,9 +272,20 @@ export class Updater {
     }
   }
 
-  async _fetch(peer, name, f, dir) {
+  /** 從其他電腦或 GitHub（src.github：檔名 → 下載網址）下載一個檔案並驗證雜湊。 */
+  async _fetch(src, name, f, dir) {
     const dest = path.join(dir, name);
     if (existsSync(dest) && (await sha256File(dest)) === f.sha256) return dest;
+    if (src.github) {
+      const url = src.github.get(name);
+      if (!url) throw new Error(`GitHub 上沒有 ${name}`);
+      const tmp = dest + '.part';
+      await downloadHttps(url, tmp);
+      if ((await sha256File(tmp)) !== f.sha256) throw new Error(`${name} 檔案驗證失敗`);
+      renameSync(tmp, dest);
+      return dest;
+    }
+    const peer = src;
     let lastErr;
     for (const host of peer.addresses) {
       try {
@@ -244,16 +313,19 @@ export class Updater {
     }
   }
 
-  async _install({ peer, raw, body, have }) {
+  async _install(best) {
+    const { raw, body, have } = best;
+    const src = best.github ? { github: best.github } : best.peer;
+    const from = best.github ? 'GitHub' : best.peer.name || best.peer.addresses[0];
     const dir = path.join(os.tmpdir(), `easy2link-update-${body.version}`);
     mkdirSync(dir, { recursive: true });
     this.status = { ...this.status, state: 'downloading', message: `下載新版 ${body.version}…` };
-    this.log(`從 ${peer.name || peer.addresses[0]} 下載新版 ${body.version}`);
+    this.log(`從 ${from} 下載新版 ${body.version}`);
     // 全部下載（其他平台的檔案也帶著，之後可以再傳給別台電腦或手機）；自己要用的檔案一定要成功
     for (const [name, f] of Object.entries(body.files)) {
       if (!have.has(name)) continue;
       try {
-        await this._fetch(peer, name, f, dir);
+        await this._fetch(src, name, f, dir);
       } catch (e) {
         if (f.platform === PLATFORM) {
           this.status = { ...this.status, state: 'error', message: `下載失敗：${e.message}` };

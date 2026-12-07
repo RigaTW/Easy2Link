@@ -15,10 +15,10 @@ import { KIND, NostrBridge, RelayPool } from './nostr.js';
 import { deriveKeys, newPrivateKey, publicKey, seal, signEvent } from './p2pcrypto.js';
 import { PeerDirectory, localAddresses, openPeer, peerRequest } from './peers.js';
 import { thumbnail } from './thumb.js';
-import { INSTALLED, Updater } from './update.js';
+import { DEFAULT_UPDATE_REPO, INSTALLED, Updater } from './update.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.9';
+export const VERSION = '0.9.10';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -89,6 +89,8 @@ const updater = new Updater({
   request: (p, msg, expect) => peerRequest(p, config.group.secret, msg, expect, 15000),
   secret: () => config.group?.secret || null,
   isBusy: () => viewing.size > 0,
+  // config.json 的 updateRepo：設成空字串＝不到 GitHub 檢查新版
+  repo: () => (config.updateRepo === '' ? null : config.updateRepo || DEFAULT_UPDATE_REPO),
 });
 
 /** 手機可以經由 Nostr 找的電腦：自己優先，再加上同群組的其他電腦。 */

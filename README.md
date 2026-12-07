@@ -75,7 +75,11 @@ bash easy2link/linux/install.sh
 
 ## 自動更新
 
-同一個群組裡只要有一台電腦裝了新版，其他電腦（Windows、Linux）會在 10 分鐘內自動跟著更新，手機 App 也會出現「有新版 App」。
+0.9.10 起，電腦每 6 小時會到本專案的 [GitHub Releases](https://github.com/RigaTW/Easy2Link/releases) 檢查新版，有新版就自動下載安裝，不用重新下載安裝檔（0.9.9 以前的版本要手動裝一次新版）。
+同一個群組裡只要有一台電腦裝了新版，其他電腦（Windows、Linux）也會在 10 分鐘內從它那裡跟著更新，手機 App 也會出現「有新版 App」。
+
+- 檢查新版時只會連到 GitHub（api.github.com），不會送出任何群組或模擬器資料。不想檢查的話，在 `config.json` 加上 `"updateRepo": ""`。
+- 自己 fork 打包的版本只接受自己金鑰簽的更新；要從自己的專案更新，在 `config.json` 設 `"updateRepo": "你的帳號/專案"`，或改 `agent/src/update.js` 的 `DEFAULT_UPDATE_REPO`。
 
 - 更新檔由發行者的金鑰簽章，電腦之間只會互傳正式版本。
 - 有人正在觀看畫面時會等看完再更新（更新時 Easy2Link 會重新啟動幾秒）。

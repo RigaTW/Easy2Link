@@ -94,6 +94,11 @@ if (Test-Path $apk) { Copy-Item $apk "$Pkg\" } else { Write-Host '   （找不�
 & node (Join-Path $PSScriptRoot 'sign-manifest.mjs') $Pkg
 if ($LASTEXITCODE -ne 0) { throw '更新清單簽章失敗' }
 $pkgFiles = @(Get-ChildItem $Pkg -File | ForEach-Object Name)
+# GitHub Release 要上傳的檔案（簽章過的 manifest.json 和各平台檔案），已安裝的電腦會從這裡自動更新
+$ReleaseDir = Join-Path $Dist 'release'
+if (Test-Path $ReleaseDir) { Remove-Item $ReleaseDir -Recurse -Force }
+New-Item -ItemType Directory -Force $ReleaseDir | Out-Null
+Copy-Item "$Pkg\*" $ReleaseDir
 $fileList = (0..($pkgFiles.Count - 1) | ForEach-Object { "FILE$_=`"$($pkgFiles[$_])`"" }) -join "`r`n"
 $fileRefs = (0..($pkgFiles.Count - 1) | ForEach-Object { "%FILE$_%=" }) -join "`r`n"
 

@@ -3,7 +3,7 @@ param([switch]$Quiet)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $Target = Join-Path $env:LOCALAPPDATA 'Programs\Easy2Link'
-$Version = '0.9.9'
+$Version = '0.9.10'
 $OldTarget = Join-Path $env:LOCALAPPDATA 'Programs\EmuRemote'   # 改名前的安裝位置
 
 function Show-Msg($text, $icon = 'Information') {
