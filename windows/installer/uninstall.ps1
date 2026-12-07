@@ -11,6 +11,9 @@ Get-Process adb -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$T
 Start-Sleep -Milliseconds 800
 
 Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Easy2Link' -ErrorAction SilentlyContinue
+# 系統管理員模式的排程工作（刪除需要系統管理員權限：有開過才會詢問）
+schtasks.exe /query /tn 'Easy2Link\Screen' 2>$null | Out-Null
+if ($LASTEXITCODE -eq 0) { try { Start-Process schtasks.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '/delete', '/tn', 'Easy2Link\Screen', '/f' } catch {} }
 Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Easy2Link' -Recurse -ErrorAction SilentlyContinue
 Remove-Item (Join-Path ([Environment]::GetFolderPath('Programs')) 'Easy2Link.lnk') -ErrorAction SilentlyContinue
 Remove-Item (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Easy2Link.lnk') -ErrorAction SilentlyContinue

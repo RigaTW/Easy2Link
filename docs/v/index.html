@@ -156,6 +156,7 @@ function onMessage(m) {
   }
   const w = waiters.find((x) => x.type === m.type);
   if (w) { clearTimeout(w.timer); waiters.splice(waiters.indexOf(w), 1); w.resolve(m); }
+  if (m.type === 'desk-blocked' && m.app) toast(`「${m.app}」是系統管理員權限的程式，Windows 不讓遠端操作它`);
   if (m.type === 'offer') answer(m).catch((e) => status('建立連線失敗：' + e.message, '', true));
   else if (m.type === 'closed') status('串流已關閉', '模擬器可能被關掉了。', true);
 }
@@ -196,6 +197,7 @@ async function connect() {
   if (!device) return status('找不到分享的模擬器', '', true);
   if (device.running === false) return status('模擬器沒有開', '請先在家裡的電腦或手機 App 把模擬器開起來。', true);
   if (device.online === false) return status('模擬器還連不上', device.needRestart ? '那台模擬器要重新啟動一次才能連線。' : '模擬器可能還在開機，等一下再按「重新連線」。', true);
+  setupQuality();
   watch();
 }
 
@@ -387,7 +389,22 @@ function showBar() {
 document.addEventListener('mousemove', (e) => { if (e.clientY < 80) showBar(); });
 $('bar').addEventListener('pointerenter', showBar);
 
-$('quality').onchange = () => { localStorage.setItem('e2l.web.quality', $('quality').value); $('v').focus(); watch(); };
+// 電腦螢幕多一個「原始畫質」（例如 4K 螢幕就是 4K）；模擬器維持原本的選項
+const isDesk = () => device?.id === 'desktop';
+const qKey = () => (isDesk() ? 'e2l.web.dquality' : 'e2l.web.quality');
+function setupQuality() {
+  const sel = $('quality');
+  let o = sel.querySelector('[value="original"]');
+  if (isDesk() && !o) {
+    o = document.createElement('option');
+    o.value = 'original';
+    o.textContent = '原始畫質';
+    sel.prepend(o);
+  } else if (!isDesk() && o) o.remove();
+  sel.value = localStorage.getItem(qKey()) || (isDesk() ? '1080' : '720');
+  if (!sel.value) sel.value = isDesk() ? '1080' : '720';
+}
+$('quality').onchange = () => { localStorage.setItem(qKey(), $('quality').value); $('v').focus(); watch(); };
 $('quality').value = localStorage.getItem('e2l.web.quality') || '720';
 $('fullBtn').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
 $('shotBtn').onclick = () => {

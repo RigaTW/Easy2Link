@@ -5,6 +5,13 @@
 //   e2l-screen.exe stream <長邊上限，0＝原始> <fps> <位元率>
 //     stdout：和 scrcpy 一樣的封包格式（12 位元組標頭 + H.264 Annex B）
 //     stdin ：一行一個指令（見 HandleCommand）
+//   e2l-screen.exe stream <長邊> <fps> <位元率> [hw|sw] [視窗代碼]
+//     指定視窗代碼時改用 Windows Graphics Capture 擷取那個視窗（被擋住也看得到）
+//   e2l-screen.exe serve
+//     系統管理員模式：由排程工作（最高權限）啟動，到 %APPDATA%\Easy2Link\screen-req 領一個請求，
+//     連回 Easy2Link 的本機連接埠，之後和 stream 一樣（才能操作雷電模擬器這類系統管理員權限的視窗）
+//   e2l-screen.exe windows
+//     stdout：可以擷取的視窗清單（JSON）
 //   e2l-screen.exe thumb <寬度>
 //     stdout：主螢幕縮圖（JPEG，base64）
 //
@@ -15,6 +22,8 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -51,6 +60,7 @@ namespace Easy2Link.Screen
     // ---------------- 結構 ----------------
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct SIZEI { public int W, H; }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct OUTPUT_DESC
@@ -132,6 +142,16 @@ namespace Easy2Link.Screen
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int LockD(IntPtr s, out IntPtr p, out uint max, out uint cur);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int SetLenD(IntPtr s, uint len);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int CodecSetD(IntPtr s, ref Guid api, IntPtr variant);
+    // Windows Graphics Capture（WinRT，直接呼叫 vtable）
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int ForWindowD(IntPtr s, IntPtr hwnd, ref Guid iid, out IntPtr item);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int SizeD(IntPtr s, out SIZEI size);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int PoolCreateD(IntPtr s, IntPtr dev, int fmt, int n, long size, out IntPtr pool);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int PoolRecreateD(IntPtr s, IntPtr dev, int fmt, int n, long size);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int OutPtrD(IntPtr s, out IntPtr o);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int SessionD(IntPtr s, IntPtr item, out IntPtr session);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int PutBoolD(IntPtr s, byte v);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int GetIfaceD(IntPtr s, ref Guid iid, out IntPtr o);
+    delegate bool EnumWinD(IntPtr hwnd, IntPtr l);
 
     static class Native
     {
@@ -152,6 +172,35 @@ namespace Easy2Link.Screen
         [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
         [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
         [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint type);
+
+        [DllImport("combase.dll")] public static extern int RoInitialize(int type);
+        [DllImport("combase.dll", CharSet = CharSet.Unicode)] public static extern int WindowsCreateString(string s, int len, out IntPtr h);
+        [DllImport("combase.dll")] public static extern int WindowsDeleteString(IntPtr h);
+        [DllImport("combase.dll")] public static extern int RoGetActivationFactory(IntPtr cls, ref Guid iid, out IntPtr f);
+        [DllImport("d3d11.dll")] public static extern int CreateDirect3D11DeviceFromDXGIDevice(IntPtr dxgi, out IntPtr inspectable);
+
+        [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder sb, int n);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
+        [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+        [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWinD cb, IntPtr l);
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
+        [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] public static extern int DwmGetInt(IntPtr h, int attr, out int v, int size);
+
+        [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+        [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll")] public static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool QueryFullProcessImageName(IntPtr p, int flags, StringBuilder sb, ref int size);
+        [DllImport("advapi32.dll")] public static extern bool OpenProcessToken(IntPtr p, uint access, out IntPtr token);
+        [DllImport("advapi32.dll")] public static extern bool GetTokenInformation(IntPtr t, int cls, out int v, int len, out int ret);
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 40)]
@@ -177,6 +226,14 @@ namespace Easy2Link.Screen
         public static readonly Guid IMFTransform = new Guid("bf94c121-5b05-4e6f-8000-ba598961414d");
         public static readonly Guid IMFMediaEventGenerator = new Guid("2cd0bd52-bcd5-4b89-b62c-eadc0c031e7d");
         public static readonly Guid ICodecAPI = new Guid("901db4c7-31ce-41a2-85dc-8fa0bf41b8da");
+        public static readonly Guid IDXGIDevice = new Guid("54ec77fa-1377-44e6-8c32-88fd5f44c84c");
+        public static readonly Guid IDirect3DDevice = new Guid("a37624ab-8d5f-4650-9d3e-9eae3d9bc670");
+        public static readonly Guid IDxgiInterfaceAccess = new Guid("a9b3d012-3df2-4ee3-b8d1-8695f457d3c1");
+        public static readonly Guid IGraphicsCaptureItemInterop = new Guid("3628e81b-3cac-4c60-b7f4-23ce0e0c3356");
+        public static readonly Guid IGraphicsCaptureItem = new Guid("79c3f95b-31f7-4ec2-a464-632ef5d30760");
+        public static readonly Guid IFramePoolStatics2 = new Guid("589b103f-6bbc-5df5-a991-02e28b3b66d5");
+        public static readonly Guid IGraphicsCaptureSession3 = new Guid("f2cdd966-22ae-5ea1-9596-3a289344c3be");
+        public static readonly Guid IClosable = new Guid("30d5a829-7fa4-4026-83bb-d75bae4ea99e");
 
         public static readonly Guid MT_MAJOR_TYPE = new Guid("48eba18e-f8c9-4687-bf11-0a74c9f96a8f");
         public static readonly Guid MT_SUBTYPE = new Guid("f7e34c9a-42e8-4714-b74b-cb29d72c35e5");
@@ -203,14 +260,31 @@ namespace Easy2Link.Screen
     }
 
     // ---------------- 擷取 ----------------
-    class Capture : IDisposable
+    /// <summary>畫面來源：整個主螢幕（Capture）或單一視窗（WindowCapture）。</summary>
+    interface ISource : IDisposable
+    {
+        int OutW { get; }
+        int OutH { get; }
+        string Describe { get; }
+        /// <summary>等下一張畫面。0＝沒變化、1＝只有游標變了、2＝畫面變了（已寫進 nv12）。</summary>
+        int Next(int timeoutMs, byte[] nv12);
+        void DrawCursor(byte[] frame);
+        /// <summary>畫面上的比例位置 → 螢幕像素座標。</summary>
+        bool ToScreen(double nx, double ny, out double px, out double py);
+        /// <summary>按下滑鼠或鍵盤前：把要操作的視窗拉到最前面。</summary>
+        void Activate();
+    }
+
+    class Capture : ISource
     {
         const int WAIT_TIMEOUT = unchecked((int)0x887A0027);
         const int ACCESS_LOST = unchecked((int)0x887A0026);
 
         IntPtr factory, adapter, output, output1, device, ctx, dup, mipTex, mipSrv, staging;
         public int ScreenW, ScreenH, Left, Top;
-        public int OutW, OutH;
+        public int OutW { get; private set; }
+        public int OutH { get; private set; }
+        public string Describe { get { return "螢幕 " + ScreenW + "x" + ScreenH; } }
         int level, levelW, levelH;
         readonly int maxSize;
 
@@ -363,6 +437,16 @@ namespace Easy2Link.Screen
             return result;
         }
 
+        public void DrawCursor(byte[] frame) { Convert.DrawCursor(frame, OutW, OutH, this); }
+
+        public bool ToScreen(double nx, double ny, out double px, out double py)
+        {
+            px = Left + nx * (ScreenW - 1); py = Top + ny * (ScreenH - 1);
+            return true;
+        }
+
+        public void Activate() { }
+
         void CheckSize()
         {
             OUTPUT_DESC d;
@@ -419,6 +503,274 @@ namespace Easy2Link.Screen
             Com.Rel(ref dup); Com.Rel(ref staging); Com.Rel(ref mipSrv); Com.Rel(ref mipTex);
             Com.Rel(ref ctx); Com.Rel(ref device); Com.Rel(ref output1); Com.Rel(ref output);
             Com.Rel(ref adapter); Com.Rel(ref factory);
+        }
+    }
+
+    // ---------------- 單一視窗（Windows Graphics Capture）----------------
+    // 視窗被其他視窗擋住也擷取得到；視窗大小改變時，輸出大小不變，等比例縮放、上下或左右補黑邊。
+    class WindowCapture : ISource
+    {
+        readonly IntPtr hwnd;
+        IntPtr device, ctx, rtDevice, item, pool, session, mipTex, mipSrv, staging, box;
+        int poolW, poolH, cw, ch, rw, rh, ox, oy, level, levelW, levelH;
+        byte[] tmp;
+        bool clear = true;
+        public int OutW { get; private set; }
+        public int OutH { get; private set; }
+        public string Describe { get { return "視窗 " + poolW + "x" + poolH; } }
+
+        MapD map; UnmapD unmap; CopySubD copySub; GenMipsD genMips; OutPtrD tryNext; PoolRecreateD recreate;
+
+        static IntPtr Factory(string cls, Guid iid)
+        {
+            IntPtr hs, f;
+            Com.Check(Native.WindowsCreateString(cls, cls.Length, out hs), "WindowsCreateString");
+            try { Com.Check(Native.RoGetActivationFactory(hs, ref iid, out f), "RoGetActivationFactory(" + cls + ")"); }
+            finally { Native.WindowsDeleteString(hs); }
+            return f;
+        }
+
+        static long Pack(int w, int h) { return ((long)h << 32) | (uint)w; }
+
+        public WindowCapture(IntPtr hwnd, int maxSize)
+        {
+            this.hwnd = hwnd;
+            if (!Native.IsWindow(hwnd)) throw new Fail("找不到這個視窗（可能已經關閉）");
+            if (Native.IsIconic(hwnd)) { Native.ShowWindow(hwnd, 9); Thread.Sleep(400); } // 縮到最小的視窗沒有畫面：先還原
+            Native.RoInitialize(1);
+
+            int lvl;
+            Com.Check(Native.D3D11CreateDevice(IntPtr.Zero, 1, IntPtr.Zero, 0x20, IntPtr.Zero, 0, 7, out device, out lvl, out ctx), "D3D11CreateDevice");
+            map = Com.F<MapD>(ctx, 14);
+            unmap = Com.F<UnmapD>(ctx, 15);
+            copySub = Com.F<CopySubD>(ctx, 46);
+            genMips = Com.F<GenMipsD>(ctx, 54);
+
+            IntPtr dxgi = Com.QI(device, G.IDXGIDevice, "IDXGIDevice"), insp;
+            try { Com.Check(Native.CreateDirect3D11DeviceFromDXGIDevice(dxgi, out insp), "CreateDirect3D11DeviceFromDXGIDevice"); }
+            finally { Marshal.Release(dxgi); }
+            try { rtDevice = Com.QI(insp, G.IDirect3DDevice, "IDirect3DDevice"); } finally { Marshal.Release(insp); }
+
+            IntPtr interop = Factory("Windows.Graphics.Capture.GraphicsCaptureItem", G.IGraphicsCaptureItemInterop);
+            try
+            {
+                Guid iid = G.IGraphicsCaptureItem;
+                Com.Check(Com.F<ForWindowD>(interop, 3)(interop, hwnd, ref iid, out item), "擷取這個視窗");
+            }
+            finally { Marshal.Release(interop); }
+            SIZEI sz;
+            Com.Check(Com.F<SizeD>(item, 7)(item, out sz), "視窗大小");
+            poolW = Math.Max(2, sz.W); poolH = Math.Max(2, sz.H);
+
+            IntPtr statics = Factory("Windows.Graphics.Capture.Direct3D11CaptureFramePool", G.IFramePoolStatics2);
+            try { Com.Check(Com.F<PoolCreateD>(statics, 6)(statics, rtDevice, 87, 2, Pack(poolW, poolH), out pool), "CreateFreeThreaded"); }
+            finally { Marshal.Release(statics); }
+            recreate = Com.F<PoolRecreateD>(pool, 6);
+            tryNext = Com.F<OutPtrD>(pool, 7);
+            Com.Check(Com.F<SessionD>(pool, 10)(pool, item, out session), "CreateCaptureSession");
+            // Windows 11 會在被擷取的視窗加黃框；能關就關（舊版 Windows 沒有這個設定）
+            try { IntPtr s3 = Com.QI(session, G.IGraphicsCaptureSession3, "Session3"); Com.F<PutBoolD>(s3, 7)(s3, 0); Marshal.Release(s3); } catch { }
+            Com.Check(Com.F<NoArgD>(session, 6)(session), "StartCapture");
+
+            double scale = 1;
+            int edge = Math.Max(poolW, poolH);
+            if (maxSize > 0 && edge > maxSize) scale = (double)maxSize / edge;
+            OutW = Math.Max(64, (int)Math.Round(poolW * scale) & ~1);
+            OutH = Math.Max(64, (int)Math.Round(poolH * scale) & ~1);
+            box = Marshal.AllocHGlobal(24);
+        }
+
+        void Setup(int w, int h)
+        {
+            cw = w; ch = h;
+            double s = Math.Min((double)OutW / w, (double)OutH / h);
+            rw = Math.Min(OutW, Math.Max(2, (int)(w * s) & ~1));
+            rh = Math.Min(OutH, Math.Max(2, (int)(h * s) & ~1));
+            ox = ((OutW - rw) / 2) & ~1; oy = ((OutH - rh) / 2) & ~1;
+            level = 0;
+            while ((cw >> (level + 1)) >= rw && (ch >> (level + 1)) >= rh) level++;
+            levelW = Math.Max(1, cw >> level); levelH = Math.Max(1, ch >> level);
+            Com.Rel(ref staging); Com.Rel(ref mipSrv); Com.Rel(ref mipTex);
+            var createTex = Com.F<CreateTexD>(device, 5);
+            if (level > 0)
+            {
+                var md = new TEX2D_DESC { Width = (uint)cw, Height = (uint)ch, MipLevels = (uint)(level + 1), ArraySize = 1, Format = 87, SampleCount = 1, BindFlags = 0x20 | 0x8, MiscFlags = 0x1 };
+                Com.Check(createTex(device, ref md, IntPtr.Zero, out mipTex), "CreateTexture2D(mip)");
+                Com.Check(Com.F<CreateSrvD>(device, 7)(device, mipTex, IntPtr.Zero, out mipSrv), "CreateShaderResourceView");
+            }
+            var sd = new TEX2D_DESC { Width = (uint)levelW, Height = (uint)levelH, MipLevels = 1, ArraySize = 1, Format = 87, SampleCount = 1, Usage = 3, CPUAccessFlags = 0x20000 };
+            Com.Check(createTex(device, ref sd, IntPtr.Zero, out staging), "CreateTexture2D(staging)");
+            tmp = new byte[rw * rh * 3 / 2];
+            clear = true;
+        }
+
+        static void CloseFrame(IntPtr f)
+        {
+            try { IntPtr c = Com.QI(f, G.IClosable, "IClosable"); Com.F<NoArgD>(c, 6)(c); Marshal.Release(c); } catch { }
+            Marshal.Release(f);
+        }
+
+        public int Next(int timeoutMs, byte[] nv12)
+        {
+            var sw = Stopwatch.StartNew();
+            IntPtr frame = IntPtr.Zero;
+            while (true)
+            {
+                IntPtr f;
+                if (tryNext(pool, out f) >= 0 && f != IntPtr.Zero)
+                {
+                    if (frame != IntPtr.Zero) CloseFrame(frame); // 只要最新的一張
+                    frame = f;
+                    continue;
+                }
+                if (frame != IntPtr.Zero) break;
+                if (!Native.IsWindow(hwnd)) throw new Fail("視窗已經關閉");
+                if (sw.ElapsedMilliseconds >= timeoutMs) return 0;
+                Thread.Sleep(2);
+            }
+            try
+            {
+                SIZEI cs;
+                Com.Check(Com.F<SizeD>(frame, 8)(frame, out cs), "ContentSize");
+                int w = Math.Max(2, cs.W), h = Math.Max(2, cs.H);
+                if (w != poolW || h != poolH)
+                {
+                    poolW = w; poolH = h;
+                    recreate(pool, rtDevice, 87, 2, Pack(w, h));
+                }
+                if (w != cw || h != ch) Setup(w, h);
+                IntPtr surf;
+                Com.Check(Com.F<OutPtrD>(frame, 6)(frame, out surf), "Surface");
+                try
+                {
+                    IntPtr acc = Com.QI(surf, G.IDxgiInterfaceAccess, "IDirect3DDxgiInterfaceAccess"), tex;
+                    try { Guid t = G.ID3D11Texture2D; Com.Check(Com.F<GetIfaceD>(acc, 3)(acc, ref t, out tex), "GetInterface"); }
+                    finally { Marshal.Release(acc); }
+                    try
+                    {
+                        TEX2D_DESC td;
+                        Com.F<TexDescD>(tex, 10)(tex, out td);
+                        int[] b = { 0, 0, 0, (int)Math.Min((uint)cw, td.Width), (int)Math.Min((uint)ch, td.Height), 1 };
+                        Marshal.Copy(b, 0, box, 6);
+                        if (level == 0) copySub(ctx, staging, 0, 0, 0, 0, tex, 0, box);
+                        else
+                        {
+                            copySub(ctx, mipTex, 0, 0, 0, 0, tex, 0, box);
+                            genMips(ctx, mipSrv);
+                            copySub(ctx, staging, 0, 0, 0, 0, mipTex, (uint)level, IntPtr.Zero);
+                        }
+                    }
+                    finally { Marshal.Release(tex); }
+                }
+                finally { Marshal.Release(surf); }
+            }
+            finally { CloseFrame(frame); }
+
+            MAPPED m;
+            Com.Check(map(ctx, staging, 0, 1, 0, out m), "Map");
+            try { Convert.ToNV12(m.Data, (int)m.RowPitch, levelW, levelH, tmp, rw, rh); }
+            finally { unmap(ctx, staging, 0); }
+            if (clear)
+            {
+                for (int i = 0; i < OutW * OutH; i++) nv12[i] = 16;
+                for (int i = OutW * OutH; i < nv12.Length; i++) nv12[i] = 128;
+                clear = false;
+            }
+            for (int y = 0; y < rh; y++) Buffer.BlockCopy(tmp, y * rw, nv12, (oy + y) * OutW + ox, rw);
+            for (int y = 0; y < rh / 2; y++) Buffer.BlockCopy(tmp, rw * rh + y * rw, nv12, OutW * OutH + (oy / 2 + y) * OutW + ox, rw);
+            return 2;
+        }
+
+        public void DrawCursor(byte[] frame) { } // 視窗擷取自己會畫游標
+
+        public bool ToScreen(double nx, double ny, out double px, out double py)
+        {
+            px = py = 0;
+            if (rw == 0) return false;
+            double fx = Math.Max(0, Math.Min(1, (nx * OutW - ox) / rw));
+            double fy = Math.Max(0, Math.Min(1, (ny * OutH - oy) / rh));
+            RECT r;
+            if (Native.DwmGetWindowAttribute(hwnd, 9, out r, 16) != 0 && !Native.GetWindowRect(hwnd, out r)) return false;
+            px = r.L + fx * Math.Max(0, r.R - r.L - 1);
+            py = r.T + fy * Math.Max(0, r.B - r.T - 1);
+            return true;
+        }
+
+        public void Activate()
+        {
+            if (Native.GetForegroundWindow() == hwnd) return;
+            if (Native.IsIconic(hwnd)) Native.ShowWindow(hwnd, 9);
+            if (Native.SetForegroundWindow(hwnd)) return;
+            // Windows 不讓背景程式搶前景：先按一下 Alt 再試
+            Input.Key(0x12, false); Input.Key(0x12, true);
+            Native.SetForegroundWindow(hwnd);
+        }
+
+        public void Dispose()
+        {
+            if (session != IntPtr.Zero) { try { IntPtr c = Com.QI(session, G.IClosable, "IClosable"); Com.F<NoArgD>(c, 6)(c); Marshal.Release(c); } catch { } }
+            if (pool != IntPtr.Zero) { try { IntPtr c = Com.QI(pool, G.IClosable, "IClosable"); Com.F<NoArgD>(c, 6)(c); Marshal.Release(c); } catch { } }
+            Com.Rel(ref session); Com.Rel(ref pool); Com.Rel(ref item); Com.Rel(ref rtDevice);
+            Com.Rel(ref staging); Com.Rel(ref mipSrv); Com.Rel(ref mipTex); Com.Rel(ref ctx); Com.Rel(ref device);
+            if (box != IntPtr.Zero) { Marshal.FreeHGlobal(box); box = IntPtr.Zero; }
+        }
+
+        // ---------- 視窗清單 ----------
+        static string Json(string s)
+        {
+            var sb = new StringBuilder("\"");
+            foreach (char c in s)
+            {
+                if (c == '"' || c == '\\') sb.Append('\\').Append(c);
+                else if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                else sb.Append(c);
+            }
+            return sb.Append('"').ToString();
+        }
+
+        public static string ProcessName(uint pid)
+        {
+            IntPtr p = Native.OpenProcess(0x1000, false, pid);
+            if (p == IntPtr.Zero) return "";
+            try
+            {
+                var sb = new StringBuilder(1024); int n = sb.Capacity;
+                return Native.QueryFullProcessImageName(p, 0, sb, ref n) ? Path.GetFileName(sb.ToString()) : "";
+            }
+            finally { Native.CloseHandle(p); }
+        }
+
+        public static string List()
+        {
+            uint self = (uint)Process.GetCurrentProcess().Id;
+            var items = new List<string>();
+            Native.EnumWindows((h, l) =>
+            {
+                if (!Native.IsWindowVisible(h) || Native.GetWindow(h, 4) != IntPtr.Zero) return true; // 隱藏、有擁有者（對話框）
+                long ex = Native.GetWindowLongPtr(h, -20).ToInt64();
+                if ((ex & 0x80) != 0) return true; // 工具視窗
+                int cloaked;
+                if (Native.DwmGetInt(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true; // 其他虛擬桌面、UWP 背景
+                var title = new StringBuilder(512);
+                Native.GetWindowText(h, title, title.Capacity);
+                if (title.Length == 0) return true;
+                var cls = new StringBuilder(256);
+                Native.GetClassName(h, cls, cls.Capacity);
+                string c = cls.ToString();
+                if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return true;
+                RECT r;
+                if (Native.DwmGetWindowAttribute(h, 9, out r, 16) != 0) Native.GetWindowRect(h, out r);
+                bool min = Native.IsIconic(h);
+                if (!min && (r.R - r.L < 120 || r.B - r.T < 80)) return true;
+                uint pid;
+                Native.GetWindowThreadProcessId(h, out pid);
+                if (pid == self) return true;
+                items.Add("{\"id\":\"" + h.ToInt64() + "\",\"title\":" + Json(title.ToString()) + ",\"exe\":" + Json(ProcessName(pid)) +
+                    ",\"width\":" + (r.R - r.L) + ",\"height\":" + (r.B - r.T) + ",\"minimized\":" + (min ? "true" : "false") +
+                    ",\"elevated\":" + (Program.ProcessElevated(pid) ? "true" : "false") + "}");
+                return true;
+            }, IntPtr.Zero);
+            return "[" + string.Join(",", items) + "]";
         }
     }
 
@@ -860,12 +1212,13 @@ namespace Easy2Link.Screen
             Native.SendInput(1, new[] { i }, Marshal.SizeOf(typeof(INPUT)));
         }
 
-        public static void Mouse(Capture c, double nx, double ny, uint flags, uint data)
+        public static void Mouse(ISource c, double nx, double ny, uint flags, uint data)
         {
             int vx = Native.GetSystemMetrics(76), vy = Native.GetSystemMetrics(77);
             int vw = Native.GetSystemMetrics(78), vh = Native.GetSystemMetrics(79);
             nx = Math.Max(0, Math.Min(1, nx)); ny = Math.Max(0, Math.Min(1, ny));
-            double px = c.Left + nx * (c.ScreenW - 1), py = c.Top + ny * (c.ScreenH - 1);
+            double px, py;
+            if (!c.ToScreen(nx, ny, out px, out py)) return;
             var i = new INPUT { Type = 0 };
             i.Dx = (int)Math.Round((px - vx) * 65535.0 / Math.Max(1, vw - 1));
             i.Dy = (int)Math.Round((py - vy) * 65535.0 / Math.Max(1, vh - 1));
@@ -903,14 +1256,78 @@ namespace Easy2Link.Screen
     static class Program
     {
         static Stream stdout;
+        static TextReader stdin;
+        static bool serving; // 系統管理員模式（經由本機連線，不是 stdin/stdout）
         static readonly object outLock = new object();
         static volatile bool keyRequested = true;
-        static Capture cap;
+        static ISource cap;
 
         public static void Fatal(string msg)
         {
-            try { Console.Error.WriteLine(msg); Console.Error.Flush(); } catch { }
+            Report(msg);
             Environment.Exit(2);
+        }
+
+        /// <summary>錯誤訊息：寫到 stderr；系統管理員模式下也用通知封包送回去。</summary>
+        static void Report(string msg)
+        {
+            try { Console.Error.WriteLine(msg); Console.Error.Flush(); } catch { }
+            if (serving && stdout != null) Notice("error " + msg);
+        }
+
+        static void Info(string msg)
+        {
+            try { Console.Error.WriteLine(msg); } catch { }
+            if (serving) Notice("log " + msg);
+        }
+
+        /// <summary>文字通知封包：第一個位元組 0x40，長度放在 8～11，後面是 UTF-8 文字。</summary>
+        static void Notice(string text)
+        {
+            try
+            {
+                var data = Encoding.UTF8.GetBytes(text);
+                var head = new byte[12];
+                head[0] = 0x40;
+                BE32(head, 8, (uint)data.Length);
+                lock (outLock) { stdout.Write(head, 0, 12); stdout.Write(data, 0, data.Length); stdout.Flush(); }
+            }
+            catch { }
+        }
+
+        static int selfElevated = -1;
+        public static bool SelfElevated
+        {
+            get { if (selfElevated < 0) selfElevated = TokenElevated(Native.GetCurrentProcess()) ? 1 : 0; return selfElevated == 1; }
+        }
+
+        static bool TokenElevated(IntPtr proc)
+        {
+            IntPtr t;
+            if (!Native.OpenProcessToken(proc, 8, out t)) return false;
+            try { int v, r; return Native.GetTokenInformation(t, 20, out v, 4, out r) && v != 0; }
+            finally { Native.CloseHandle(t); }
+        }
+
+        public static bool ProcessElevated(uint pid)
+        {
+            IntPtr p = Native.OpenProcess(0x1000, false, pid);
+            if (p == IntPtr.Zero) return false;
+            try { return TokenElevated(p); }
+            finally { Native.CloseHandle(p); }
+        }
+
+        // 一般權限的程式不能操作系統管理員權限的視窗（Windows 的 UIPI）：前景是這種視窗時通知觀看端
+        static string lastBlocked = "";
+        static void CheckBlocked()
+        {
+            if (SelfElevated) return;
+            uint pid;
+            Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out pid);
+            string now = pid != 0 && ProcessElevated(pid) ? "blocked 1 " + WindowCapture.ProcessName(pid) : "blocked 0";
+            if (now == lastBlocked) return;
+            lastBlocked = now;
+            Notice(now);
         }
 
         static void DpiAware()
@@ -926,22 +1343,72 @@ namespace Easy2Link.Screen
             try
             {
                 if (args.Length >= 1 && args[0] == "thumb") return Thumb(args.Length > 1 ? int.Parse(args[1]) : 320);
+                if (args.Length >= 1 && args[0] == "windows")
+                {
+                    var o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+                    o.Write(WindowCapture.List()); o.Flush();
+                    return 0;
+                }
+                if (args.Length >= 1 && args[0] == "serve") return Serve();
                 if (args.Length >= 1 && args[0] == "stream")
                 {
-                    int maxSize = args.Length > 1 ? int.Parse(args[1]) : 1920;
-                    int fps = args.Length > 2 ? int.Parse(args[2]) : 30;
-                    int bitrate = args.Length > 3 ? int.Parse(args[3]) : 6000000;
-                    bool hw = !(args.Length > 4 && args[4] == "sw");
-                    return Stream(maxSize, Math.Max(1, Math.Min(60, fps)), bitrate, hw);
+                    stdout = Console.OpenStandardOutput();
+                    stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+                    return RunStream(args);
                 }
-                Console.Error.WriteLine("用法：e2l-screen stream <長邊> <fps> <位元率> [sw] | thumb <寬度>");
+                Console.Error.WriteLine("用法：e2l-screen stream <長邊> <fps> <位元率> [hw|sw] [視窗] | serve | windows | thumb <寬度>");
                 return 1;
             }
             catch (Exception e)
             {
-                Console.Error.WriteLine(e.Message);
+                Report(e.Message);
                 return 2;
             }
+        }
+
+        static int RunStream(string[] args)
+        {
+            int maxSize = args.Length > 1 ? int.Parse(args[1]) : 1920;
+            int fps = args.Length > 2 ? int.Parse(args[2]) : 30;
+            int bitrate = args.Length > 3 ? int.Parse(args[3]) : 6000000;
+            bool hw = !(args.Length > 4 && args[4] == "sw");
+            long hwnd = args.Length > 5 ? long.Parse(args[5]) : 0;
+            return Stream(maxSize, Math.Max(1, Math.Min(60, fps)), bitrate, hw, new IntPtr(hwnd));
+        }
+
+        // 系統管理員模式：排程工作啟動這個程式，領一個請求檔（連接埠、密語、參數），連回 Easy2Link
+        static int Serve()
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Easy2Link", "screen-req");
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 10000)
+            {
+                string[] files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.req") : new string[0];
+                Array.Sort(files, StringComparer.Ordinal); // 檔名開頭是時間，先來的先處理
+                foreach (var f in files)
+                {
+                    string taken = f + "." + Process.GetCurrentProcess().Id;
+                    try { File.Move(f, taken); } catch { continue; } // 被別的執行個體領走了
+                    string text = File.ReadAllText(taken).Trim();
+                    try { File.Delete(taken); } catch { }
+                    var parts = text.Split(' ');
+                    if (parts.Length < 3) continue;
+                    var tcp = new TcpClient();
+                    tcp.NoDelay = true;
+                    tcp.Connect(IPAddress.Loopback, int.Parse(parts[0]));
+                    var ns = tcp.GetStream();
+                    var hello = Encoding.ASCII.GetBytes(parts[1] + "\n");
+                    ns.Write(hello, 0, hello.Length);
+                    stdout = ns;
+                    stdin = new StreamReader(ns, new UTF8Encoding(false));
+                    serving = true;
+                    var rest = new string[parts.Length - 2];
+                    Array.Copy(parts, 2, rest, 0, rest.Length);
+                    return RunStream(rest);
+                }
+                Thread.Sleep(100);
+            }
+            return 3;
         }
 
         static int Thumb(int width)
@@ -1012,13 +1479,12 @@ namespace Easy2Link.Screen
             return found;
         }
 
-        static int Stream(int maxSize, int fps, int bitrate, bool hw)
+        static int Stream(int maxSize, int fps, int bitrate, bool hw, IntPtr hwnd)
         {
             Native.CoInitializeEx(IntPtr.Zero, 0); // MTA
             Com.Check(Native.MFStartup(0x00020070, 0), "MFStartup");
-            stdout = Console.OpenStandardOutput();
 
-            cap = new Capture(maxSize);
+            cap = hwnd != IntPtr.Zero ? (ISource)new WindowCapture(hwnd, maxSize) : new Capture(maxSize);
             int w = cap.OutW, h = cap.OutH;
             byte[] baseImg = new byte[w * h * 3 / 2];
             byte[] frame = new byte[baseImg.Length];
@@ -1026,7 +1492,7 @@ namespace Easy2Link.Screen
             for (int i = 0; i < w * h; i++) baseImg[i] = 16;
             for (int i = w * h; i < baseImg.Length; i++) baseImg[i] = 128;
             var enc = new Encoder(w, h, fps, bitrate, hw);
-            Console.Error.WriteLine("螢幕 " + cap.ScreenW + "x" + cap.ScreenH + " → " + w + "x" + h + " " + fps + "fps，編碼器：" + enc.Name + (enc.Async ? "（硬體）" : "（軟體）"));
+            Info(cap.Describe + " → " + w + "x" + h + " " + fps + "fps，編碼器：" + enc.Name + (enc.Async ? "（硬體）" : "（軟體）"));
             enc.OnOutput = (data, t100) =>
             {
                 bool idr;
@@ -1066,7 +1532,7 @@ namespace Easy2Link.Screen
                 if (dirty || key || now - lastEmit >= 1000)
                 {
                     Buffer.BlockCopy(baseImg, 0, frame, 0, baseImg.Length);
-                    Convert.DrawCursor(frame, w, h, cap);
+                    cap.DrawCursor(frame);
                     if (key) keyRequested = false;
                     enc.Encode(frame, clock.ElapsedTicks * 10000000L / Stopwatch.Frequency, key);
                     lastEmit = now; dirty = false;
@@ -1077,10 +1543,11 @@ namespace Easy2Link.Screen
 
         static void ReadCommands()
         {
-            var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
             string line;
-            while ((line = stdin.ReadLine()) != null)
+            while (true)
             {
+                try { line = stdin.ReadLine(); } catch { line = null; }
+                if (line == null) break;
                 try { HandleCommand(line); }
                 catch (Exception e) { Console.Error.WriteLine("指令錯誤：" + e.Message); }
             }
@@ -1100,7 +1567,7 @@ namespace Easy2Link.Screen
         static void HandleCommand(string line)
         {
             if (line.Length == 0) return;
-            if (line.StartsWith("t ")) { Input.Text(line.Substring(2)); return; }
+            if (line.StartsWith("t ")) { cap.Activate(); CheckBlocked(); Input.Text(line.Substring(2)); return; }
             var p = line.Split(' ');
             switch (p[0])
             {
@@ -1111,13 +1578,14 @@ namespace Easy2Link.Screen
                     {
                         int b = int.Parse(p[1]);
                         bool down = p[0] == "d";
+                        if (down) { cap.Activate(); CheckBlocked(); }
                         uint f = b == 1 ? (down ? 0x8u : 0x10u) : b == 2 ? (down ? 0x20u : 0x40u) : (down ? 0x2u : 0x4u);
                         Input.Mouse(cap, D(p[2]), D(p[3]), f, 0);
                         break;
                     }
                 case "w": Input.Mouse(cap, D(p[2]), D(p[3]), 0x800, (uint)int.Parse(p[1])); break;
                 case "h": Input.Mouse(cap, D(p[2]), D(p[3]), 0x1000, (uint)int.Parse(p[1])); break;
-                case "kd": Input.Key(int.Parse(p[1]), false); break;
+                case "kd": cap.Activate(); CheckBlocked(); Input.Key(int.Parse(p[1]), false); break;
                 case "ku": Input.Key(int.Parse(p[1]), true); break;
             }
         }

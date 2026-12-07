@@ -5,7 +5,7 @@ import {
   RTCRtpCodecParameters,
 } from 'werift';
 import { ScrcpySession } from './scrcpy.js';
-import { DESKTOP_ID, DesktopSession, normalizeDesktopQuality } from './desktop.js';
+import { DesktopSession, isDesktopLike, normalizeDesktopQuality } from './desktop.js';
 import { keymapFor } from './keymap.js';
 
 const sessions = new Map();
@@ -36,7 +36,7 @@ export const QUALITIES = {
 };
 
 export function normalizeQuality(q = {}, serial) {
-  if (serial === DESKTOP_ID) return normalizeDesktopQuality(q);
+  if (isDesktopLike(serial)) return normalizeDesktopQuality(q);
   const quality = QUALITIES[q.quality] ? String(q.quality) : '720';
   const fps = Number(q.fps) === 60 && QUALITIES[quality].max60 ? 60 : Math.min(30, QUALITIES[quality].fpsCap || 30);
   return { quality, fps };
@@ -48,8 +48,8 @@ async function getSession(serial, q) {
   if (entry) return entry.promise;
   const preset = QUALITIES[q.quality];
   const s =
-    serial === DESKTOP_ID
-      ? new DesktopSession(q)
+    isDesktopLike(serial)
+      ? new DesktopSession(q, serial)
       : new ScrcpySession(serial, {
           maxSize: preset.maxSize,
           maxFps: q.fps,
@@ -97,7 +97,7 @@ export class Viewer {
   constructor(serial, send, { quality, fps, allowControl = true } = {}) {
     this.serial = serial;
     this.send = send;
-    this.desktop = serial === DESKTOP_ID;
+    this.desktop = isDesktopLike(serial);
     this.q = normalizeQuality({ quality, fps }, serial);
     this.key = `${serial}|${this.q.quality}|${this.q.fps}`;
     this.allowControl = allowControl;
@@ -168,6 +168,12 @@ export class Viewer {
     });
     this.onSize = (w, h) => this.send({ type: 'size', width: w, height: h });
     session.on('size', this.onSize);
+    if (this.desktop && this.allowControl) {
+      // 前景是系統管理員權限的視窗：一般模式下滑鼠鍵盤會被 Windows 擋掉，告訴觀看的人
+      this.onBlocked = (app) => this.send({ type: 'desk-blocked', app: app || null, elevated: !!session.elevated });
+      session.on('blocked', this.onBlocked);
+      if (session.blocked) this.onBlocked(session.blocked);
+    }
   }
 
   async answer(sdp) {
@@ -224,6 +230,7 @@ export class Viewer {
     clearTimeout(this.keymapTimer);
     if (this.onFrame) this.session?.off('frame', this.onFrame);
     if (this.onSize) this.session?.off('size', this.onSize);
+    if (this.onBlocked) this.session?.off('blocked', this.onBlocked);
     if (this.desktop) this.session?.releaseAll?.();
     this.pc?.close().catch?.(() => {});
     releaseSession(this.key, this);

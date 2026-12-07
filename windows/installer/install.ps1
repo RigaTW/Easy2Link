@@ -3,7 +3,7 @@ param([switch]$Quiet)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $Target = Join-Path $env:LOCALAPPDATA 'Programs\Easy2Link'
-$Version = '0.9.11'
+$Version = '0.9.12'
 $OldTarget = Join-Path $env:LOCALAPPDATA 'Programs\EmuRemote'   # 改名前的安裝位置
 
 function Show-Msg($text, $icon = 'Information') {
@@ -17,7 +17,8 @@ try {
     Get-Process node, adb -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Target\*" -or $_.Path -like "$OldTarget\*" } | Stop-Process -Force
     # 等舊程式完全結束（還沒結束就搬設定，舊程式可能把群組寫回舊資料夾）
     for ($i = 0; $i -lt 20; $i++) {
-        $left = @(Get-Process Easy2Link, EmuRemote -ErrorAction SilentlyContinue) + @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Target\*" -or $_.Path -like "$OldTarget\*" })
+        # e2l-screen：系統管理員模式啟動的擷取程式結束不了，但 Easy2Link 一關就會自己結束（佔著檔案會無法更新）
+        $left = @(Get-Process Easy2Link, EmuRemote, e2l-screen -ErrorAction SilentlyContinue) + @(Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Target\*" -or $_.Path -like "$OldTarget\*" })
         if ($left.Count -eq 0) { break }
         Start-Sleep -Milliseconds 300
     }

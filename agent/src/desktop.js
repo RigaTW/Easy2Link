@@ -2,14 +2,22 @@
 // 對外介面和 ScrcpySession 一樣（frame、size、close 事件，requestKeyframe、close），
 // 觀看端的 WebRTC 傳送程式不用分兩套。操作改成滑鼠和鍵盤。
 import { execFile, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SCREEN_EXE = process.env.E2L_SCREEN || path.resolve(HERE, '..', 'vendor', 'e2l-screen.exe');
 export const DESKTOP_ID = 'desktop';
+/** 單一視窗的裝置代碼：win:<視窗代碼> */
+export const WINDOW_PREFIX = 'win:';
+export const isWindowId = (id) => typeof id === 'string' && /^win:\d{1,20}$/.test(id);
+/** 電腦螢幕或單一視窗（用滑鼠鍵盤操作的畫面）。 */
+export const isDesktopLike = (id) => id === DESKTOP_ID || isWindowId(id);
 
 /** 這台電腦能不能分享螢幕（只有 Windows，且有擷取程式）。 */
 export const desktopAvailable = () => process.platform === 'win32' && existsSync(SCREEN_EXE);
@@ -27,7 +35,7 @@ export const desktopDevice = () => ({
 // 畫質：長邊上限、位元率。電腦畫面字很多，位元率比模擬器高一些。
 // 擷取和編碼都在顯示卡上，60fps 沒問題；原始解析度（例如 4K）縮放顏色轉換吃 CPU，限制 30fps。
 export const DESKTOP_QUALITIES = {
-  original: { maxSize: 0, bitRate: 12_000_000, max60: false },
+  original: { maxSize: 0, bitRate: 16_000_000, max60: false },
   1080: { maxSize: 1920, bitRate: 8_000_000, max60: true },
   900: { maxSize: 1600, bitRate: 6_000_000, max60: true },
   720: { maxSize: 1280, bitRate: 4_000_000, max60: true },
@@ -43,28 +51,46 @@ export function normalizeDesktopQuality(q = {}) {
 const num = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)).toFixed(5) : null);
 
 export class DesktopSession extends EventEmitter {
-  constructor(q) {
+  constructor(q, id = DESKTOP_ID) {
     super();
     this.q = normalizeDesktopQuality(q);
+    this.hwnd = isWindowId(id) ? id.slice(WINDOW_PREFIX.length) : '';
     this.width = 0;
     this.height = 0;
-    this.deviceName = '電腦螢幕';
+    this.deviceName = this.hwnd ? '視窗' : '電腦螢幕';
+    this.blocked = null; // 前景是系統管理員權限的視窗（一般模式無法操作）
     this.closed = false;
     this.lastReset = 0;
     this.buttons = new Set(); // 按住中的滑鼠鍵（關閉時放開，避免卡住）
     this.keys = new Set(); // 按住中的鍵盤按鍵
   }
 
-  start() {
+  args() {
     const preset = DESKTOP_QUALITIES[this.q.quality];
     const bitRate = Math.round(preset.bitRate * (this.q.fps === 60 ? 1.5 : 1));
-    const proc = (this.proc = spawn(SCREEN_EXE, ['stream', String(preset.maxSize), String(this.q.fps), String(bitRate)], {
-      windowsHide: true,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    }));
+    const a = ['stream', String(preset.maxSize), String(this.q.fps), String(bitRate), 'hw'];
+    if (this.hwnd) a.push(this.hwnd);
+    return a;
+  }
+
+  async start() {
+    let proc = null;
+    if (await elevatedReady()) {
+      proc = await openElevated(this.args()).catch((e) => {
+        this.emit('log', `系統管理員模式沒有啟動，改用一般模式：${e.message}`);
+        return null;
+      });
+    }
+    this.elevated = !!proc;
+    if (!proc) proc = spawn(SCREEN_EXE, this.args(), { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.proc = proc;
+    return this._run(proc);
+  }
+
+  _run(proc) {
     proc.stdin.on('error', () => {});
     let errText = '';
-    proc.stderr.on('data', (d) => {
+    proc.stderr?.on('data', (d) => {
       const t = d.toString('utf8').trim();
       if (!t) return;
       errText = t;
@@ -84,6 +110,21 @@ export class DesktopSession extends EventEmitter {
         }
         const size = buf.readUInt32BE(8);
         if (buf.length < 12 + size) break;
+        if (buf[0] & 0x40) {
+          // 文字通知：error／log／blocked
+          const t = buf.subarray(12, 12 + size).toString('utf8');
+          buf = buf.subarray(12 + size);
+          if (t.startsWith('error ')) {
+            errText = t.slice(6);
+            this.emit('log', errText);
+          } else if (t.startsWith('log ')) this.emit('log', t.slice(4));
+          else if (t.startsWith('blocked ')) {
+            const on = t[8] === '1';
+            this.blocked = on ? t.slice(10) || '系統管理員權限的程式' : null;
+            this.emit('blocked', this.blocked);
+          }
+          continue;
+        }
         const pf = buf.readBigUInt64BE(0);
         const key = (pf & (1n << 61n)) !== 0n;
         const pts = Number(pf & ((1n << 61n) - 1n));
@@ -237,4 +278,157 @@ export function desktopThumb(width = 320) {
     () => (thumbCache = null),
   );
   return pending;
+}
+
+// ---------- 個別視窗 ----------
+/** 可以觀看的視窗清單：[{ id: 'win:123', title, exe, width, height, minimized, elevated }] */
+export function listWindows() {
+  return new Promise((resolve, reject) => {
+    if (!desktopAvailable()) return reject(new Error('這台電腦不能分享螢幕'));
+    execFile(SCREEN_EXE, ['windows'], { timeout: 10000, windowsHide: true, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' }, (err, out) => {
+      if (err) return reject(err);
+      try {
+        resolve(JSON.parse(out).map((w) => ({ ...w, id: WINDOW_PREFIX + w.id })));
+      } catch (e) {
+        reject(e);
+      }
+    });
+  });
+}
+
+// ---------- 系統管理員模式 ----------
+// 雷電模擬器等程式以系統管理員權限執行，Windows 不讓一般權限的程式操作它們（UIPI）。
+// 開啟後建立一個「最高權限」的排程工作（需要系統管理員同意一次），之後每次觀看都經由它啟動擷取程式：
+// 擷取程式到 screen-req 資料夾領請求，連回這裡的本機連接埠，用同一條連線傳畫面和操作指令。
+export const ELEVATED_TASK = 'Easy2Link\\Screen';
+const REQ_DIR = path.join(process.env.APPDATA || os.homedir(), 'Easy2Link', 'screen-req');
+let taskCache = { at: 0, ok: false };
+
+const run = (file, args, opts = {}) =>
+  new Promise((resolve) => execFile(file, args, { windowsHide: true, timeout: 120000, ...opts }, (err, out, errOut) => resolve({ ok: !err, out: String(out || ''), err: String(errOut || err?.message || '') })));
+
+/** 排程工作在不在（快取 1 分鐘）。 */
+export async function elevatedReady(fresh = false) {
+  if (process.platform !== 'win32') return false;
+  if (!fresh && Date.now() - taskCache.at < 60_000) return taskCache.ok;
+  const r = await run('schtasks.exe', ['/query', '/tn', ELEVATED_TASK]);
+  taskCache = { at: Date.now(), ok: r.ok };
+  return r.ok;
+}
+
+const xmlEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** 開啟或關閉系統管理員模式。Windows 會跳出系統管理員權限的確認視窗（要在這台電腦前按「是」）。 */
+export async function setElevated(on) {
+  if (!desktopAvailable()) throw new Error('這台電腦不能分享螢幕');
+  const tmp = path.join(os.tmpdir(), `e2l-task-${randomBytes(4).toString('hex')}.xml`);
+  let args;
+  if (on) {
+    const who = await run('whoami.exe', ['/user', '/fo', 'csv', '/nh']);
+    const sid = (who.out.match(/"(S-1-[\d-]+)"/) || [])[1];
+    if (!sid) throw new Error('讀不到目前使用者');
+    const xml = `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Easy2Link：遠端操作系統管理員權限的視窗（例如雷電模擬器）時使用的螢幕擷取程式</Description></RegistrationInfo>
+  <Principals><Principal id="Author"><UserId>${sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>4</Priority>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>${xmlEsc(SCREEN_EXE)}</Command><Arguments>serve</Arguments></Exec></Actions>
+</Task>`;
+    writeFileSync(tmp, '\ufeff' + xml, 'utf16le');
+    args = `'/create','/tn','${ELEVATED_TASK}','/xml','${tmp}','/f'`;
+  } else {
+    args = `'/delete','/tn','${ELEVATED_TASK}','/f'`;
+  }
+  // 用 PowerShell 的 -Verb RunAs 讓 Windows 詢問系統管理員權限
+  const r = await run('powershell.exe', [
+    '-NoProfile',
+    '-Command',
+    `try { $p = Start-Process schtasks.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList ${args}; exit $p.ExitCode } catch { exit 1223 }`,
+  ]);
+  try {
+    unlinkSync(tmp);
+  } catch {}
+  const now = await elevatedReady(true);
+  if (now !== on) throw new Error(r.ok ? '沒有完成' : '沒有取得系統管理員權限（可能按了「否」）');
+  return now;
+}
+
+/** 經由排程工作啟動擷取程式；回傳和 child_process 一樣的介面（stdin、stdout、exit、kill）。 */
+function openElevated(args) {
+  return new Promise((resolve, reject) => {
+    mkdirSync(REQ_DIR, { recursive: true });
+    // 清掉沒人領的舊請求
+    for (const f of readdirSync(REQ_DIR)) {
+      const t = Number(f.split('-')[0]);
+      if (!(t > Date.now() - 60_000)) {
+        try {
+          unlinkSync(path.join(REQ_DIR, f));
+        } catch {}
+      }
+    }
+    const token = randomBytes(16).toString('hex');
+    const reqFile = path.join(REQ_DIR, `${Date.now()}-${token.slice(0, 8)}.req`);
+    let done = false;
+    const server = net.createServer({ noDelay: true });
+    const fail = (e) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      server.close();
+      try {
+        unlinkSync(reqFile);
+      } catch {}
+      reject(e);
+    };
+    const timer = setTimeout(() => fail(new Error('排程工作沒有回應')), 8000);
+    server.on('connection', (sock) => {
+      let head = Buffer.alloc(0);
+      const onData = (d) => {
+        head = Buffer.concat([head, d]);
+        const nl = head.indexOf(10);
+        if (nl < 0) {
+          if (head.length > 100) sock.destroy();
+          return;
+        }
+        sock.off('data', onData);
+        if (head.subarray(0, nl).toString() !== token || done) return sock.destroy();
+        done = true;
+        clearTimeout(timer);
+        server.close();
+        sock.pause();
+        const proc = new EventEmitter();
+        proc.stdout = new EventEmitter();
+        proc.stdin = { write: (s) => sock.write(s), end: () => sock.end(), on: () => {} };
+        proc.kill = () => sock.destroy();
+        sock.on('data', (x) => proc.stdout.emit('data', x));
+        sock.on('error', () => {});
+        sock.on('close', () => proc.emit('exit', 0));
+        resolve(proc);
+        const rest = head.subarray(nl + 1);
+        setImmediate(() => {
+          if (rest.length) proc.stdout.emit('data', rest);
+          sock.resume();
+        });
+      };
+      sock.on('data', onData);
+      sock.on('error', () => {});
+    });
+    server.on('error', fail);
+    server.listen(0, '127.0.0.1', async () => {
+      writeFileSync(reqFile, `${server.address().port} ${token} ${args.join(' ')}`);
+      const r = await run('schtasks.exe', ['/run', '/tn', ELEVATED_TASK]);
+      if (!r.ok) {
+        taskCache = { at: 0, ok: false };
+        fail(new Error(r.err.trim() || '無法啟動排程工作'));
+      }
+    });
+  });
 }

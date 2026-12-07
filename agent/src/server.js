@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { ADB } from './adb.js';
 import { loadConfig, saveConfig, DATA_DIR, newGroupId, newSecret } from './config.js';
-import { DESKTOP_ID, desktopAvailable, desktopDevice, desktopThumb } from './desktop.js';
+import { DESKTOP_ID, desktopAvailable, desktopDevice, desktopThumb, elevatedReady, isDesktopLike, listWindows, setElevated } from './desktop.js';
 import { discover, resolveSerial as resolveEmulator, setPower } from './emulators.js';
 import { Friends } from './friends.js';
 import { Monitor } from './monitor.js';
@@ -18,7 +18,7 @@ import { thumbnail } from './thumb.js';
 import { DEFAULT_UPDATE_REPO, INSTALLED, Updater } from './update.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.11';
+export const VERSION = '0.9.12';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -210,7 +210,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 /** 模擬器編號 → adb serial；「電腦螢幕」直接回傳 desktop。 */
-const resolveSerial = (cfg, id) => (id === DESKTOP_ID ? (desktopAvailable() ? DESKTOP_ID : Promise.reject(new Error('這台電腦不能分享螢幕'))) : resolveEmulator(cfg, id));
+const resolveSerial = (cfg, id) => (isDesktopLike(id) ? (desktopAvailable() ? id : Promise.reject(new Error('這台電腦不能分享螢幕'))) : resolveEmulator(cfg, id));
 
 /** 建立訪客分享（分享連結），回傳要給對方的資訊（這台電腦的位址與 Nostr 公鑰）。 */
 function createGuest(m) {
@@ -493,6 +493,24 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
           need('admin');
           send({ type: 'netcheck', ...(await netCheck({ upnp, relays: relayPool.status() })), npub: nostrPub });
           break;
+        // ---------- 電腦螢幕：個別視窗、系統管理員模式 ----------
+        case 'windowList':
+          need('admin', 'member');
+          send({ type: 'windows', host: m.host || config.id, windows: await onHost(m, 'windows', () => listWindows(), (r) => r.windows) });
+          break;
+        case 'desktopElevation':
+          need('admin', 'member');
+          send({
+            type: 'desktop-elevation',
+            host: m.host || config.id,
+            ...(await onHost(m, 'desktop-elevation', async () => ({ available: desktopAvailable(), on: await elevatedReady(true) }), ({ type, host, ...r }) => r)),
+          });
+          break;
+        case 'desktopElevationSet':
+          need('admin');
+          if (!local) throw new Error('要在那台電腦前面操作（Windows 會跳出系統管理員確認視窗）');
+          send({ type: 'desktop-elevation', host: config.id, available: true, on: await setElevated(!!m.on) });
+          break;
         case 'fixFirewall':
           need('admin');
           if (!local) throw new Error('只能在這台電腦上操作');
@@ -501,7 +519,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
         case 'power': {
           need('admin', 'member');
           if (remoteHost?.startsWith('friend:')) throw new Error('不能開關朋友的模擬器');
-          if (m.device === DESKTOP_ID) throw new Error('電腦螢幕不能開關');
+          if (isDesktopLike(m.device)) throw new Error('電腦螢幕不能開關');
           if (remoteHost) {
             needGroup();
             const peer = directory.find(remoteHost);
@@ -555,7 +573,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
           break;
         case 'monitorSet':
           need('admin', 'member');
-          if (m.device === DESKTOP_ID) throw new Error('電腦螢幕不能設定掛機監控');
+          if (isDesktopLike(m.device)) throw new Error('電腦螢幕不能設定掛機監控');
           send({
             type: 'monitor-ok',
             device: m.device,
