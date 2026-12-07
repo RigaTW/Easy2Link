@@ -107,7 +107,7 @@ import { NostrConn, DEFAULT_RELAYS } from './p2p.js';
 
 const $ = (id) => document.getElementById(id);
 const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
-let conn = null, pc = null, dc = null, share = null, device = null, host = null, viewOnly = true, pingTimer = null, statsTimer = null;
+let conn = null, pc = null, dc = null, share = null, device = null, host = null, viewOnly = true, desktopMode = false, pingTimer = null, statsTimer = null;
 
 // ---------- 分享網址 ----------
 // 格式：…/v/#k=分享代碼&p=電腦的公鑰（hex）[&r=中繼站,中繼站]
@@ -208,7 +208,8 @@ function watch() {
 
 async function answer(m) {
   viewOnly = !!m.viewOnly;
-  $('ctlBtns').classList.toggle('hidden', viewOnly);
+  desktopMode = !!m.desktop; // 分享的是電腦螢幕：滑鼠、鍵盤操作
+  $('ctlBtns').classList.toggle('hidden', viewOnly || desktopMode);
   pc?.close();
   pc = new RTCPeerConnection({ iceServers: STUN });
   pc.ontrack = (e) => {
@@ -259,6 +260,7 @@ function startStats() {
 
 function cleanup() {
   clearInterval(pingTimer); clearInterval(statsTimer);
+  try { releaseDeskKeys(); } catch {}
   try { conn?.send({ type: 'stop' }); } catch {}
   conn?.close(1000); conn = null;
   pc?.close(); pc = null; dc = null;
@@ -284,7 +286,7 @@ const down = new Set();
 for (const type of Object.keys(ACT)) {
   $('v').addEventListener(type, (e) => {
     showBar();
-    if (viewOnly) return;
+    if (viewOnly || desktopMode) return;
     if (e.pointerType === 'mouse' && e.button > 0 && type !== 'pointermove') return;
     if (type === 'pointermove' && !down.has(e.pointerId)) return;
     const p = videoPoint(e);
@@ -295,6 +297,56 @@ for (const type of Object.keys(ACT)) {
   });
 }
 $('v').addEventListener('contextmenu', (e) => e.preventDefault());
+
+// 電腦螢幕：滑鼠（左中右鍵、移動）、滾輪；手機觸控一根手指＝左鍵
+const BTN = { 0: 0, 1: 2, 2: 1 }; // 瀏覽器 0 左、1 中、2 右 → 0 左、1 右、2 中
+let moveQueued = null;
+$('v').addEventListener('pointerdown', (e) => {
+  if (!desktopMode || viewOnly) return;
+  const p = videoPoint(e);
+  if (!p.inside) return;
+  e.preventDefault(); $('v').focus({ preventScroll: true }); $('v').setPointerCapture(e.pointerId);
+  if (e.pointerType !== 'mouse') return ctl({ t: 'touch', a: 0, id: e.pointerId % 1000, x: p.x, y: p.y });
+  if (BTN[e.button] !== undefined) ctl({ t: 'mouse', a: 'd', b: BTN[e.button], x: p.x, y: p.y });
+});
+for (const type of ['pointerup', 'pointercancel']) $('v').addEventListener(type, (e) => {
+  if (!desktopMode || viewOnly) return;
+  const p = videoPoint(e);
+  e.preventDefault();
+  if (e.pointerType !== 'mouse') return ctl({ t: 'touch', a: 1, id: e.pointerId % 1000, x: p.x, y: p.y });
+  if (BTN[e.button] !== undefined) ctl({ t: 'mouse', a: 'u', b: BTN[e.button], x: p.x, y: p.y });
+});
+$('v').addEventListener('pointermove', (e) => {
+  if (!desktopMode || viewOnly) return;
+  const p = videoPoint(e);
+  if (e.pointerType !== 'mouse') return ctl({ t: 'touch', a: 2, id: e.pointerId % 1000, x: p.x, y: p.y });
+  const first = !moveQueued;
+  moveQueued = p;
+  if (first) requestAnimationFrame(() => { if (moveQueued) ctl({ t: 'mouse', a: 'm', b: 0, x: moveQueued.x, y: moveQueued.y }); moveQueued = null; });
+});
+$('v').addEventListener('wheel', (e) => {
+  if (!desktopMode || viewOnly) return;
+  e.preventDefault();
+  const p = videoPoint(e), k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1.2;
+  ctl({ t: 'wheel', dy: Math.round(-e.deltaY * k), dx: Math.round(e.deltaX * k), x: p.x, y: p.y });
+}, { passive: false });
+// 實體按鍵位置 → Windows 虛擬鍵碼
+const VK_BY_CODE = { Space: 32, Enter: 13, NumpadEnter: 13, Tab: 9, Backspace: 8, Escape: 27, ShiftLeft: 16, ShiftRight: 16, ControlLeft: 17, ControlRight: 17,
+  AltLeft: 18, AltRight: 18, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Backquote: 192, Minus: 189, Equal: 187,
+  BracketLeft: 219, BracketRight: 221, Backslash: 220, Semicolon: 186, Quote: 222, Comma: 188, Period: 190, Slash: 191,
+  Delete: 46, Insert: 45, Home: 36, End: 35, PageUp: 33, PageDown: 34, CapsLock: 20, MetaLeft: 91, MetaRight: 92, ContextMenu: 93,
+  NumpadAdd: 107, NumpadSubtract: 109, NumpadMultiply: 106, NumpadDivide: 111, NumpadDecimal: 110, NumLock: 144, PrintScreen: 44, Pause: 19, ScrollLock: 145 };
+function vkOf(e) {
+  const c = e.code || '';
+  if (/^Key[A-Z]$/.test(c)) return c.charCodeAt(3);
+  if (/^Digit[0-9]$/.test(c)) return 48 + Number(c[5]);
+  if (/^Numpad[0-9]$/.test(c)) return 96 + Number(c[6]);
+  if (/^F([1-9]|1[0-2])$/.test(c)) return 111 + Number(c.slice(1));
+  return VK_BY_CODE[c] ?? (e.keyCode && e.keyCode !== 229 ? e.keyCode : 0);
+}
+const deskHeld = new Set();
+const releaseDeskKeys = () => { for (const k of deskHeld) ctl({ t: 'vk', a: 1, k }); deskHeld.clear(); };
+window.addEventListener('blur', releaseDeskKeys);
 
 // 鍵盤直接送給 Android（Esc＝返回）
 const AKEY = { Space: 62, Enter: 66, NumpadEnter: 66, Backspace: 67, Tab: 61, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22,
@@ -310,6 +362,14 @@ const meta = (e) => (e.shiftKey ? 0x41 : 0) | (e.ctrlKey ? 0x3000 : 0) | (e.altK
 function onKey(e, isDown) {
   if ($('stage').classList.contains('hidden') || viewOnly || e.target.closest?.('input, select')) return;
   if (e.code === 'F11') return;
+  if (desktopMode) {
+    const vk = vkOf(e);
+    if (!vk) return;
+    e.preventDefault();
+    if (isDown) deskHeld.add(vk); else deskHeld.delete(vk);
+    ctl({ t: 'vk', a: isDown ? 0 : 1, k: vk });
+    return;
+  }
   if (e.key === 'Escape') { if (isDown && !e.repeat) ctl({ t: 'key', k: 'back' }); e.preventDefault(); return; }
   const c = androidKey(e.code);
   if (c) { ctl({ t: 'kc', a: isDown ? 0 : 1, c, m: meta(e), r: e.repeat ? 1 : 0 }); e.preventDefault(); }

@@ -18,7 +18,7 @@ import { thumbnail } from './thumb.js';
 import { DEFAULT_UPDATE_REPO, INSTALLED, Updater } from './update.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.10';
+export const VERSION = '0.9.11';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -212,6 +212,41 @@ const server = http.createServer(async (req, res) => {
 /** 模擬器編號 → adb serial；「電腦螢幕」直接回傳 desktop。 */
 const resolveSerial = (cfg, id) => (id === DESKTOP_ID ? (desktopAvailable() ? DESKTOP_ID : Promise.reject(new Error('這台電腦不能分享螢幕'))) : resolveEmulator(cfg, id));
 
+/** 建立訪客分享（分享連結），回傳要給對方的資訊（這台電腦的位址與 Nostr 公鑰）。 */
+function createGuest(m) {
+  const hours = Number(m.hours) || 0;
+  const g = {
+    id: randomBytes(4).toString('hex'),
+    token: randomBytes(18).toString('base64url'),
+    device: String(m.device),
+    deviceName: String(m.deviceName || ''),
+    mode: m.mode === 'control' ? 'control' : 'view',
+    label: String(m.label || '').trim().slice(0, 40) || '朋友',
+    expires: hours > 0 ? Date.now() + hours * 3600_000 : null,
+    createdAt: Date.now(),
+  };
+  config.guests.push(g);
+  saveConfig();
+  return { guest: g, addresses: shareAddresses(), port: config.port, npub: nostrPub };
+}
+
+function deleteGuest(id) {
+  saveConfig({ guests: config.guests.filter((g) => g.id !== id) });
+  for (const c of clients) if (c._guestId === id) c.close(4003, 'revoked');
+}
+
+/** 這台電腦保存的分享：訪客（分享連結）和好友。 */
+function localShares() {
+  pruneGuests();
+  return {
+    guests: config.guests,
+    friendShares: friends.shares().map((s) => ({ ...s, friendName: friends.find(s.friend)?.name || '' })),
+    addresses: shareAddresses(),
+    port: config.port,
+    npub: nostrPub,
+  };
+}
+
 async function hostsList(allowRelay) {
   const self = { id: config.id, name: config.name, self: true, devices: [] };
   const friendHosts = allowRelay ? friends.friendHosts().catch(() => []) : Promise.resolve([]);
@@ -220,7 +255,7 @@ async function hostsList(allowRelay) {
   } catch (e) {
     self.error = e.message;
   }
-  // 電腦螢幕：只給自己群組的手機和電腦（好友、訪客的清單不經過這裡）
+  // 電腦螢幕：自己群組都看得到；好友、訪客要另外分享（見 friendDevices 和 guest 的清單）
   if (desktopAvailable()) self.devices.unshift(desktopDevice());
   if (!allowRelay) return [self];
   const others = await Promise.all(
@@ -243,7 +278,7 @@ async function friendDevices(pub) {
   const all = await discover(config);
   return shares
     .map((s) => {
-      const d = all.find((x) => x.id === s.device);
+      const d = s.device === DESKTOP_ID ? (desktopAvailable() ? desktopDevice() : null) : all.find((x) => x.id === s.device);
       return d ? { ...d, mode: s.mode, expires: s.expires } : null;
     })
     .filter(Boolean);
@@ -379,7 +414,10 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
           }
           need('admin', 'member', 'guest');
           if (role === 'guest') {
-            const devices = (await discover(config)).filter((d) => d.id === guest.device);
+            const devices =
+              guest.device === DESKTOP_ID
+                ? desktopAvailable() ? [desktopDevice()] : []
+                : (await discover(config)).filter((d) => d.id === guest.device);
             send({ type: 'hosts', hosts: [{ id: config.id, name: config.name, self: true, devices }] });
           } else {
             send({ type: 'hosts', hosts: await hostsList(allowRelay && !!config.group) });
@@ -716,42 +754,56 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
           await friends.remove(String(m.pub));
           send({ type: 'friend-ok', friend: null });
           break;
+        // 分享：模擬器或電腦螢幕在群組裡的哪台電腦，就由那台電腦保存分享、讓對方直接連過去（m.host）
         case 'friendShareCreate': {
-          need('admin');
-          if (m.device === DESKTOP_ID) throw new Error('電腦螢幕不能分享給別人');
-          const sh = friends.share({ friend: String(m.friend), device: m.device, deviceName: m.deviceName, mode: m.mode, hours: m.hours });
+          need('admin', 'member');
+          const sh = await onHost(
+            m,
+            'friend-share',
+            () => friends.share({ friend: String(m.friend), device: m.device, deviceName: m.deviceName, mode: m.mode, hours: m.hours }),
+            (r) => r.share,
+          );
           send({ type: 'friend-share', share: { ...sh, friendName: friends.find(sh.friend)?.name || '' } });
           break;
         }
         case 'friendShareDelete':
-          need('admin');
-          friends.unshare(String(m.id));
+          need('admin', 'member');
+          await onHost(m, 'friend-share-deleted', () => friends.unshare(String(m.id)), () => null);
           send({ type: 'friend-share-deleted', id: m.id });
           break;
+        case 'sharesLocal':
+          // 這台電腦保存的分享（同群組的其他電腦彙整「分享管理」用）
+          need('admin', 'member');
+          send({ type: 'shares-local', ...localShares() });
+          break;
+        case 'sharesAll': {
+          // 整個群組的分享：每台電腦各自保存的都列出來
+          need('admin', 'member');
+          const all = [{ host: config.id, hostName: config.name, ...localShares() }];
+          if (config.group && allowRelay) {
+            const others = await Promise.all(
+              directory.list().map((p) =>
+                peerRequest(p, config.group.secret, { type: 'sharesLocal' }, 'shares-local', 5000)
+                  .then(({ type: _t, ...r }) => ({ host: p.id, hostName: p.name || p.addresses[0], ...r }))
+                  .catch(() => null),
+              ),
+            );
+            all.push(...others.filter(Boolean));
+          }
+          send({ type: 'shares-all', hosts: all });
+          break;
+        }
         case 'friendsSync':
           need('member');
           friends.merge(m.friends);
           send({ type: 'friends-ok' });
           break;
 
-        // ---------- 訪客分享（只能分享這台電腦上的模擬器） ----------
+        // ---------- 訪客分享（分享連結）：由模擬器所在的電腦保存 ----------
         case 'guestCreate': {
-          need('admin');
-          if (m.device === DESKTOP_ID) throw new Error('電腦螢幕不能分享給別人');
-          const hours = Number(m.hours) || 0;
-          const g = {
-            id: randomBytes(4).toString('hex'),
-            token: randomBytes(18).toString('base64url'),
-            device: String(m.device),
-            deviceName: String(m.deviceName || ''),
-            mode: m.mode === 'control' ? 'control' : 'view',
-            label: String(m.label || '').trim().slice(0, 40) || '朋友',
-            expires: hours > 0 ? Date.now() + hours * 3600_000 : null,
-            createdAt: Date.now(),
-          };
-          config.guests.push(g);
-          saveConfig();
-          send({ type: 'guest', guest: g, addresses: shareAddresses(), port: config.port, npub: nostrPub });
+          need('admin', 'member');
+          const { type: _t, ...made } = await onHost(m, 'guest', () => createGuest(m), (r) => r);
+          send({ type: 'guest', ...made });
           break;
         }
         case 'guestList':
@@ -760,9 +812,8 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
           send({ type: 'guests', guests: config.guests, addresses: shareAddresses(), port: config.port, npub: nostrPub });
           break;
         case 'guestDelete':
-          need('admin');
-          saveConfig({ guests: config.guests.filter((g) => g.id !== m.id) });
-          for (const c of clients) if (c._guestId === m.id) c.close(4003, 'revoked');
+          need('admin', 'member');
+          await onHost(m, 'guest-deleted', () => deleteGuest(String(m.id)), () => null);
           send({ type: 'guest-deleted', id: m.id });
           break;
         default:

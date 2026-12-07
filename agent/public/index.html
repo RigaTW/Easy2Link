@@ -433,7 +433,7 @@ function cardHtml(h, d, opts = {}) {
     <div class="thumb" data-thumb="${esc(devKey(h, d))}">${d.online && t ? `<img alt="" src="${t}">` : d.online ? '' : ICON_POWER}
       <span class="chip ${st.cls === 'on' ? '' : st.cls}" ${st.tip ? `title="${esc(st.tip)}"` : ''}><span class="dot ${st.cls === 'off' ? '' : st.cls}"></span>${st.text}</span></div>
     <div class="info"><div class="tx"><div class="name" title="${esc(d.name)}">${esc(d.name)}</div><div class="sub">${esc(sub)}</div></div>
-      ${btn}${opts.friend || opts.guest || d.kind === 'desktop' ? '' : `<button class="more" data-more aria-label="${esc(d.name)} 更多動作">${ICON_MORE}</button>`}</div></article>`;
+      ${btn}${opts.friend || opts.guest || (d.kind === 'desktop' && !opts.share) ? '' : `<button class="more" data-more aria-label="${esc(d.name)} 更多動作">${ICON_MORE}</button>`}</div></article>`;
 }
 
 const matches = (h, d) =>
@@ -457,7 +457,7 @@ function render() {
     const devs = h.devices.filter((d) => matches(h, d));
     if (!devs.length && (filter !== 'all' || query) && !h.error) return '';
     const friend = !!h.friend;
-    const cards = devs.map((d) => cardHtml(h, d, { friend, share: admin && h.self })).join('');
+    const cards = devs.map((d) => cardHtml(h, d, { friend, share: admin && !friend })).join('');
     const on = emus(h).filter((d) => d.online).length;
     const title = friend
       ? (h.devices.length ? `${esc(h.friend.name)} 分享給你 <small>${esc(h.name)}</small>` : `${esc(h.friend.name)} <small>好友</small>`)
@@ -574,12 +574,16 @@ function openMenu(card, x, y) {
   const items = [];
   if (card.dataset.online === '1') items.push(['觀看', () => watch(k)]);
   if (card.dataset.shareOk === '1') items.push(['分享…', () => shareDialog(k)]);
+  if (k.device === 'desktop') return showMenu(items, x, y); // 電腦螢幕：只有觀看和分享
   const mon = monitorMap.get(`${k.host}|${k.device}`);
   if (card.dataset.online === '1' && mon?.pkg) items.push(['啟動遊戲', () => launchGame(k)]);
   if (me.group) items.push([mon?.enabled ? '掛機監控設定…' : '開啟掛機監控…', () => monitorDialog(k)]);
   if (me.group && card.dataset.online === '1') items.push(['存成範例畫面…', () => sampleDialog(k)]);
   if (card.dataset.running === '1') items.push(['重新啟動', () => restart(k)], ['關閉', () => power(k, false)]);
   else items.push(['啟動', () => power(k, true)]);
+  showMenu(items, x, y);
+}
+function showMenu(items, x, y) {
   const m = $('menu');
   m.innerHTML = items.map(([t], i) => `${t === '關閉' ? '<hr>' : ''}<button role="menuitem" data-i="${i}" class="${t === '關閉' ? 'danger' : ''}">${t}</button>`).join('');
   m.querySelectorAll('[data-i]').forEach((b) => (b.onclick = () => { closeMenu(); items[b.dataset.i][1](); }));
@@ -1185,7 +1189,9 @@ async function shareDialog(k) {
   const fl = await request({ type: 'friendList' }, 'friends').catch(() => ({ friends: [] }));
   const ok = fl.friends.filter((f) => f.status === 'friend');
   openDialog(`<h3>分享「${esc(k.name)}」</h3>
-    <p class="muted">對方只會看到這一個模擬器，看不到你的其他模擬器和電腦。</p>
+    ${k.device === 'desktop'
+      ? '<p class="err">⚠ 這是分享你整台電腦的主螢幕：對方會看到螢幕上的所有東西（訊息、密碼管理員、檔案…）。選「可以操作」的話，對方能用滑鼠鍵盤操作你的電腦。只分享給信任的人，用完記得在「分享管理」撤銷。</p>'
+      : '<p class="muted">對方只會看到這一個模擬器，看不到你的其他模擬器和電腦。</p>'}
     <label>分享給</label><select id="sTo" style="width:100%">
       ${ok.map((f) => `<option value="${esc(f.pub)}">好友：${esc(f.name)}</option>`).join('')}
       <option value="">產生分享連結（拿到連結的人都能用）</option></select>
@@ -1204,7 +1210,7 @@ async function shareDialog(k) {
   };
   async function makeShare() {
     if ($('sTo').value) {
-      const r = await request({ type: 'friendShareCreate', friend: $('sTo').value, device: k.device, deviceName: k.name, mode: $('sMode').value, hours: Number($('sHours').value) }, 'friend-share');
+      const r = await request({ type: 'friendShareCreate', host: k.host, friend: $('sTo').value, device: k.device, deviceName: k.name, mode: $('sMode').value, hours: Number($('sHours').value) }, 'friend-share');
       openDialog(`<h3>已分享給 ${esc(r.share.friendName)}</h3>
         <p class="muted">對方在 Easy2Link（電腦控制台或手機 App）重新整理就會看到「${esc(k.name)}」。<br>
           ${r.share.mode === 'control' ? '可以操作' : '只能觀看'} · ${r.share.expires ? '到 ' + new Date(r.share.expires).toLocaleString() + ' 為止' : '不限期'}。可以在「分享管理」隨時撤銷。</p>
@@ -1212,7 +1218,7 @@ async function shareDialog(k) {
       $('fsDone').onclick = () => dlg.close();
       return;
     }
-    const r = await request({ type: 'guestCreate', device: k.device, deviceName: k.name, mode: $('sMode').value, hours: Number($('sHours').value), label: $('sLabel').value }, 'guest');
+    const r = await request({ type: 'guestCreate', host: k.host, device: k.device, deviceName: k.name, mode: $('sMode').value, hours: Number($('sHours').value), label: $('sLabel').value }, 'guest');
     showGuestLink(r.guest, r.addresses, r.port, r.npub);
   }
 }
@@ -1231,32 +1237,40 @@ function showGuestLink(g, addresses, port, npub) {
   $('gDone').onclick = () => dlg.close();
 }
 
+// 分享管理：整個群組每台電腦保存的分享（好友、分享連結）
 $('guestsBtn').onclick = async () => {
-  const r = await request({ type: 'guestList' }, 'guests');
-  const fl = await request({ type: 'friendList' }, 'friends').catch(() => ({ shares: [] }));
-  const frows = fl.shares.map((s) => `<tr><td>好友：${esc(s.friendName)}</td><td>${esc(s.deviceName)}</td>
-    <td><span class="pill">${s.mode === 'control' ? '可操作' : '只觀看'}</span></td>
-    <td>${s.expires ? new Date(s.expires).toLocaleString() : '不限期'}</td>
-    <td style="text-align:right"><button class="danger" data-fdel="${esc(s.id)}">撤銷</button></td></tr>`).join('');
-  const rows = r.guests.map((g) => `<tr><td>${esc(g.label)}</td><td>${esc(g.deviceName)}</td>
-    <td><span class="pill">${g.mode === 'control' ? '可操作' : '只觀看'}</span></td>
-    <td>${g.expires ? new Date(g.expires).toLocaleString() : '不限期'}</td>
-    <td style="text-align:right"><button data-show="${esc(g.id)}">QR</button> <button class="danger" data-del="${esc(g.id)}">撤銷</button></td></tr>`).join('');
+  if (!dlg.open) openDialog('<h3>分享管理</h3><p class="muted">讀取群組裡每台電腦的分享…</p>');
+  let r;
+  try { r = await request({ type: 'sharesAll' }, 'shares-all'); } catch (e) { dlg.close(); return alert(`讀取分享失敗：${e.message}`); }
+  const multi = r.hosts.length > 1;
+  const pcCell = (h) => (multi ? `<td class="muted">${esc(h.hostName)}</td>` : '');
+  const tail = (s) => `<td><span class="pill">${s.mode === 'control' ? '可操作' : '只觀看'}</span></td>
+    <td>${s.expires ? new Date(s.expires).toLocaleString() : '不限期'}</td>`;
+  const rows = r.hosts.flatMap((h) => [
+    ...(h.friendShares || []).map((s) => `<tr>${pcCell(h)}<td>好友：${esc(s.friendName)}</td><td>${esc(s.deviceName)}</td>${tail(s)}
+      <td style="text-align:right"><button class="danger" data-fdel="${esc(s.id)}" data-host="${esc(h.host)}">撤銷</button></td></tr>`),
+    ...(h.guests || []).map((g) => `<tr>${pcCell(h)}<td>${esc(g.label)}</td><td>${esc(g.deviceName)}</td>${tail(g)}
+      <td style="text-align:right"><button data-show="${esc(g.id)}" data-host="${esc(h.host)}">QR</button> <button class="danger" data-del="${esc(g.id)}" data-host="${esc(h.host)}">撤銷</button></td></tr>`),
+  ]).join('');
   openDialog(`<h3>分享管理</h3>
-    ${rows || frows ? `<table><tr><th>分享給</th><th>模擬器</th><th>權限</th><th>期限</th><th></th></tr>${frows}${rows}</table>` : '<p class="muted">目前沒有分享。在模擬器卡片的「⋯」選「分享」可以建立。</p>'}
+    ${rows ? `<table><tr>${multi ? '<th>電腦</th>' : ''}<th>分享給</th><th>分享的畫面</th><th>權限</th><th>期限</th><th></th></tr>${rows}</table>` : '<p class="muted">目前沒有分享。在模擬器或電腦螢幕卡片的「⋯」選「分享」可以建立。</p>'}
     <div class="row"><button id="glClose">關閉</button></div>`);
   $('glClose').onclick = () => dlg.close();
+  const fail = (e) => alert(`撤銷失敗：${e.message}`);
   dlg.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
     if (!confirm('撤銷後朋友會立刻斷線，連結也會失效。確定嗎？')) return;
-    await request({ type: 'guestDelete', id: b.dataset.del }, 'guest-deleted');
+    try { await request({ type: 'guestDelete', host: b.dataset.host, id: b.dataset.del }, 'guest-deleted'); } catch (e) { return fail(e); }
     $('guestsBtn').onclick();
   }));
   dlg.querySelectorAll('[data-fdel]').forEach((b) => (b.onclick = async () => {
     if (!confirm('撤銷後對方會立刻斷線。確定嗎？')) return;
-    await request({ type: 'friendShareDelete', id: b.dataset.fdel }, 'friend-share-deleted');
+    try { await request({ type: 'friendShareDelete', host: b.dataset.host, id: b.dataset.fdel }, 'friend-share-deleted'); } catch (e) { return fail(e); }
     $('guestsBtn').onclick();
   }));
-  dlg.querySelectorAll('[data-show]').forEach((b) => (b.onclick = () => showGuestLink(r.guests.find((g) => g.id === b.dataset.show), r.addresses, r.port, r.npub)));
+  dlg.querySelectorAll('[data-show]').forEach((b) => (b.onclick = () => {
+    const h = r.hosts.find((x) => x.host === b.dataset.host);
+    showGuestLink(h.guests.find((g) => g.id === b.dataset.show), h.addresses, h.port, h.npub);
+  }));
 };
 
 $('settingsBtn').onclick = async () => {
