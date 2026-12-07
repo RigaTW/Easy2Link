@@ -456,7 +456,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         : '${h.name} · ${prettyProduct(d.product)}';
     return InkWell(
       onTap: () => _open(store.member!, h.id, d.id, d.name, hostName: h.name),
-      onLongPress: () => _deviceMenu(h, d),
+      onLongPress: d.product == 'desktop' ? null : () => _deviceMenu(h, d),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(children: [

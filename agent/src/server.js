@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { ADB } from './adb.js';
 import { loadConfig, saveConfig, DATA_DIR, newGroupId, newSecret } from './config.js';
-import { discover, resolveSerial, setPower } from './emulators.js';
+import { DESKTOP_ID, desktopAvailable, desktopDevice, desktopThumb } from './desktop.js';
+import { discover, resolveSerial as resolveEmulator, setPower } from './emulators.js';
 import { Friends } from './friends.js';
 import { Monitor } from './monitor.js';
 import { fixFirewall, netCheck, Upnp } from './network.js';
@@ -17,7 +18,7 @@ import { thumbnail } from './thumb.js';
 import { INSTALLED, Updater } from './update.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.8';
+export const VERSION = '0.9.9';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -206,6 +207,9 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+/** 模擬器編號 → adb serial；「電腦螢幕」直接回傳 desktop。 */
+const resolveSerial = (cfg, id) => (id === DESKTOP_ID ? (desktopAvailable() ? DESKTOP_ID : Promise.reject(new Error('這台電腦不能分享螢幕'))) : resolveEmulator(cfg, id));
+
 async function hostsList(allowRelay) {
   const self = { id: config.id, name: config.name, self: true, devices: [] };
   const friendHosts = allowRelay ? friends.friendHosts().catch(() => []) : Promise.resolve([]);
@@ -214,6 +218,8 @@ async function hostsList(allowRelay) {
   } catch (e) {
     self.error = e.message;
   }
+  // 電腦螢幕：只給自己群組的手機和電腦（好友、訪客的清單不經過這裡）
+  if (desktopAvailable()) self.devices.unshift(desktopDevice());
   if (!allowRelay) return [self];
   const others = await Promise.all(
     directory.list().map(async (p) => {
@@ -455,6 +461,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
         case 'power': {
           need('admin', 'member');
           if (remoteHost?.startsWith('friend:')) throw new Error('不能開關朋友的模擬器');
+          if (m.device === DESKTOP_ID) throw new Error('電腦螢幕不能開關');
           if (remoteHost) {
             needGroup();
             const peer = directory.find(remoteHost);
@@ -482,7 +489,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
           } else {
             if (role === 'guest' && m.device !== guest.device) throw new Error('沒有權限');
             if (role === 'friend' && !friends.shares(friend.pub).some((s) => s.device === m.device)) throw new Error('沒有權限');
-            data = await thumbnail(await resolveSerial(config, m.device));
+            data = m.device === DESKTOP_ID ? await desktopThumb() : await thumbnail(await resolveSerial(config, m.device));
           }
           send({ type: 'thumb', host: m.host, device: m.device, data });
           break;
@@ -508,6 +515,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
           break;
         case 'monitorSet':
           need('admin', 'member');
+          if (m.device === DESKTOP_ID) throw new Error('電腦螢幕不能設定掛機監控');
           send({
             type: 'monitor-ok',
             device: m.device,
@@ -708,6 +716,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
           break;
         case 'friendShareCreate': {
           need('admin');
+          if (m.device === DESKTOP_ID) throw new Error('電腦螢幕不能分享給別人');
           const sh = friends.share({ friend: String(m.friend), device: m.device, deviceName: m.deviceName, mode: m.mode, hours: m.hours });
           send({ type: 'friend-share', share: { ...sh, friendName: friends.find(sh.friend)?.name || '' } });
           break;
@@ -726,6 +735,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
         // ---------- 訪客分享（只能分享這台電腦上的模擬器） ----------
         case 'guestCreate': {
           need('admin');
+          if (m.device === DESKTOP_ID) throw new Error('電腦螢幕不能分享給別人');
           const hours = Number(m.hours) || 0;
           const g = {
             id: randomBytes(4).toString('hex'),

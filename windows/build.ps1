@@ -44,6 +44,13 @@ $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     "$PSScriptRoot\tray\Easy2Link.cs"
 if ($LASTEXITCODE -ne 0) { throw 'C# 編譯失敗' }
 
+Write-Host '== 編譯螢幕擷取程式'
+& $csc /nologo /target:exe /platform:x64 /unsafe /optimize+ /codepage:65001 `
+    "/out:$Agent\vendor\e2l-screen.exe" `
+    /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+    "$PSScriptRoot\screen\Screen.cs"
+if ($LASTEXITCODE -ne 0) { throw '螢幕擷取程式編譯失敗' }
+
 Write-Host '== 準備執行環境'
 $node = (Get-Command node).Source
 New-Item -ItemType Directory -Force "$Stage\runtime\adb" | Out-Null
@@ -56,6 +63,7 @@ Copy-Item "$Agent\package.json" "$Stage\agent\"
 Copy-Item "$Agent\src" "$Stage\agent\src" -Recurse
 Copy-Item "$Agent\public" "$Stage\agent\public" -Recurse
 Copy-Item "$Agent\vendor\scrcpy-server" "$Stage\agent\vendor\"
+Copy-Item "$Agent\vendor\e2l-screen.exe" "$Stage\agent\vendor\"
 robocopy "$Agent\node_modules" "$Stage\agent\node_modules" /E /XF *.map *.d.ts *.md /NFL /NDL /NJH /NJS | Out-Null
 Copy-Item "$PSScriptRoot\tray\Easy2Link.ico" "$Stage\"
 Copy-Item "$PSScriptRoot\installer\uninstall.ps1" "$Stage\"

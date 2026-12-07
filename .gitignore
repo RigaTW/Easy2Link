@@ -33,3 +33,4 @@ app/windows/flutter/ephemeral/
 *.log
 .DS_Store
 Thumbs.db
+agent/vendor/e2l-screen.exe

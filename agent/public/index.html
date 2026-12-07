@@ -253,7 +253,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const params = new URLSearchParams(location.search);
 const guestToken = params.get('guest');
-let ws, me = {}, pc = null, dc = null, current = null, viewOnly = false;
+let ws, me = {}, pc = null, dc = null, current = null, viewOnly = false, desktopMode = false;
 const pending = new Map();
 
 $('quality').value = localStorage.getItem('emuremote.quality') || '720';
@@ -402,8 +402,9 @@ async function load() {
 
 const ICON_POWER = '<svg class="i" viewBox="0 0 24 24" style="width:26px;height:26px;stroke-width:2"><path d="M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>';
 const ICON_MORE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
-const prettyProduct = (p) => { const m = /^LDPlayer(\d+)/i.exec(p || ''); return m ? `雷電 ${m[1]}` : p || ''; };
+const prettyProduct = (p) => { if (p === 'desktop') return '這台電腦的畫面，用滑鼠鍵盤操作'; const m = /^LDPlayer(\d+)/i.exec(p || ''); return m ? `雷電 ${m[1]}` : p || ''; };
 const devKey = (h, d) => `${h.id}|${d.id}`;
+const emus = (h) => h.devices.filter((d) => d.kind !== 'desktop'); // 不含「電腦螢幕」的模擬器
 const thumbs = new Map(); // 主機|模擬器 → data URL
 
 function deviceState(d) {
@@ -432,7 +433,7 @@ function cardHtml(h, d, opts = {}) {
     <div class="thumb" data-thumb="${esc(devKey(h, d))}">${d.online && t ? `<img alt="" src="${t}">` : d.online ? '' : ICON_POWER}
       <span class="chip ${st.cls === 'on' ? '' : st.cls}" ${st.tip ? `title="${esc(st.tip)}"` : ''}><span class="dot ${st.cls === 'off' ? '' : st.cls}"></span>${st.text}</span></div>
     <div class="info"><div class="tx"><div class="name" title="${esc(d.name)}">${esc(d.name)}</div><div class="sub">${esc(sub)}</div></div>
-      ${btn}${opts.friend || opts.guest ? '' : `<button class="more" data-more aria-label="${esc(d.name)} 更多動作">${ICON_MORE}</button>`}</div></article>`;
+      ${btn}${opts.friend || opts.guest || d.kind === 'desktop' ? '' : `<button class="more" data-more aria-label="${esc(d.name)} 更多動作">${ICON_MORE}</button>`}</div></article>`;
 }
 
 const matches = (h, d) =>
@@ -443,11 +444,11 @@ function render() {
   const hosts = lastHosts;
   const admin = me.role === 'admin', guest = me.role === 'guest';
   const mine = hosts.filter((h) => !h.friend);
-  const all = mine.flatMap((h) => h.devices);
+  const all = mine.flatMap(emus);
   const online = all.filter((d) => d.online).length;
   $('summary').textContent = guest ? `${me.guest.mode === 'control' ? '可以操作' : '只能觀看'}` : `${online} 台可連線 · 共 ${all.length} 台 · ${mine.length} 部電腦`;
   $('emuCount').textContent = all.length || '';
-  $('pcList').innerHTML = mine.map((h, i) => `<a href="#host-${i}" data-jump="host-${i}"><span class="dot ${h.error ? '' : 'on'}"></span>${esc(h.name)}${h.self ? '（這台）' : ''}<span class="n mono">${h.devices.length}</span></a>`).join('');
+  $('pcList').innerHTML = mine.map((h, i) => `<a href="#host-${i}" data-jump="host-${i}"><span class="dot ${h.error ? '' : 'on'}"></span>${esc(h.name)}${h.self ? '（這台）' : ''}<span class="n mono">${emus(h).length}</span></a>`).join('');
   if (guest) {
     $('list').innerHTML = `<div class="grid">${hosts[0].devices.map((d) => cardHtml(hosts[0], d, { guest: true })).join('')}</div>`;
     return;
@@ -457,10 +458,10 @@ function render() {
     if (!devs.length && (filter !== 'all' || query) && !h.error) return '';
     const friend = !!h.friend;
     const cards = devs.map((d) => cardHtml(h, d, { friend, share: admin && h.self })).join('');
-    const on = h.devices.filter((d) => d.online).length;
+    const on = emus(h).filter((d) => d.online).length;
     const title = friend
       ? (h.devices.length ? `${esc(h.friend.name)} 分享給你 <small>${esc(h.name)}</small>` : `${esc(h.friend.name)} <small>好友</small>`)
-      : `${esc(h.name)} <small>${h.self ? '這台 · ' : ''}${on} 台可連線 · ${h.devices.length} 台</small>`;
+      : `${esc(h.name)} <small>${h.self ? '這台 · ' : ''}${on} 台可連線 · ${emus(h).length} 台</small>`;
     return `<section class="host" id="host-${mine.indexOf(h)}"><h2>${title}</h2>
       ${h.error ? `<p class="err">${esc(h.error)}</p>` : ''}
       ${cards ? `<div class="grid">${cards}</div>` : h.error ? '' : `<p class="muted">${friend ? '還沒有分享模擬器給你' : '沒有找到雷電或 MuMu 模擬器'}</p>`}</section>`;
@@ -522,7 +523,7 @@ function netBoxUi() {
 function guideHtml(hosts) {
   netBoxUi();
   if (localStorage.getItem('easy2link.guideHidden') === '1') return '';
-  const mine = hosts.filter((h) => !h.friend).flatMap((h) => h.devices);
+  const mine = hosts.filter((h) => !h.friend).flatMap(emus);
   const online = mine.filter((d) => d.online).length;
   const fix = mine.filter((d) => d.needRestart);
   const steps = [
@@ -756,6 +757,7 @@ $('alertsBtn').onclick = async () => {
 // ---------- 觀看 ----------
 function watch(k) {
   current = k;
+  setDesktopMode(k.device === 'desktop');
   closeMenu();
   $('viewer').classList.add('show');
   focusViewer();
@@ -768,9 +770,18 @@ function watch(k) {
   setTimeout(() => ($('vfoot').style.opacity = 0), 6000);
   send({ type: 'watch', host: k.host, device: k.device, quality: $('quality').value, fps: Number($('fps').value) });
 }
-// 900p 以上模擬器編碼來不及做 60fps（會越來越延遲），只開放 30fps
+// 900p 以上模擬器編碼來不及做 60fps（會越來越延遲），只開放 30fps；電腦螢幕用顯示卡編碼，只有原始解析度限 30fps
+const EMU_LABELS = { original: '原始（24fps）', 1080: '1080p（24fps）' };
+function setDesktopMode(on) {
+  desktopMode = on;
+  $('viewer').classList.toggle('desktop', on);
+  $('quality').querySelector('[value="original"]').textContent = on ? '原始' : EMU_LABELS.original;
+  $('quality').querySelector('[value="1080"]').textContent = on ? '1080p' : EMU_LABELS[1080];
+  $('vfoot').textContent = on ? '滑鼠、鍵盤直接操作這台電腦 · 滾輪捲動 · Ctrl+W 關閉' : 'Esc＝返回 · 沒有映射的鍵會直接打字';
+  syncFps();
+}
 function syncFps() {
-  const ok60 = ['720', '540'].includes($('quality').value);
+  const ok60 = desktopMode ? $('quality').value !== 'original' : ['720', '540'].includes($('quality').value);
   $('fps').querySelector('[value="60"]').disabled = !ok60;
   if (!ok60) $('fps').value = '30';
 }
@@ -827,7 +838,8 @@ function checkPicture(conn) {
 
 async function answer(m) {
   viewOnly = !!m.viewOnly;
-  document.querySelectorAll('#side .ctl').forEach((b) => (b.hidden = viewOnly));
+  document.querySelectorAll('#side .ctl').forEach((b) => (b.hidden = viewOnly || !!m.desktop));
+  setDesktopMode(!!m.desktop);
   pc?.close();
   // 只用 STUN 打洞（朋友的電腦可能在別的地方），不使用轉送伺服器
   pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] });
@@ -840,7 +852,7 @@ async function answer(m) {
   pc.ondatachannel = (e) => {
     dc = e.channel;
     dc.onmessage = (ev) => { try { onDcMessage(JSON.parse(ev.data)); } catch {} };
-    dc.onopen = () => !viewOnly && dc.send(JSON.stringify({ t: 'keymap?' }));
+    dc.onopen = () => !viewOnly && !desktopMode && dc.send(JSON.stringify({ t: 'keymap?' }));
     if (dc.readyState === 'open') dc.onopen();
   };
   pc.onconnectionstatechange = () => {
@@ -902,6 +914,7 @@ function closeViewer() {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   restoreWindow();
   releaseAllKeys();
+  releaseDeskKeys();
   keymap = null;
   clearInterval(statsTimer);
   send({ type: 'stop' });
@@ -932,7 +945,7 @@ const v = $('v');
 const ACT = { pointerdown: 0, pointerup: 1, pointermove: 2, pointercancel: 1 };
 for (const type of Object.keys(ACT)) {
   v.addEventListener(type, (e) => {
-    if (viewOnly) return;
+    if (viewOnly || desktopMode) return;
     if (type === 'pointermove' && e.buttons === 0 && e.pointerType === 'mouse') return;
     if (e.pointerType === 'mouse' && (type === 'pointerdown' || type === 'pointerup') && e.button !== 0) return;
     if (type === 'pointermove' && e.pointerType === 'mouse' && !(e.buttons & 1)) return;
@@ -943,6 +956,48 @@ for (const type of Object.keys(ACT)) {
           x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
   });
 }
+
+// ---------- 電腦螢幕：滑鼠、滾輪 ----------
+const vpos = (e) => { const r = v.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
+const BTN = { 0: 0, 1: 2, 2: 1 }; // 瀏覽器：0 左、1 中、2 右 → 0 左、1 右、2 中
+let moveQueued = null;
+v.addEventListener('pointerdown', (e) => {
+  if (!desktopMode || viewOnly) return;
+  e.preventDefault(); focusViewer();
+  if (e.pointerType !== 'mouse') { v.setPointerCapture(e.pointerId); return ctl({ t: 'touch', a: 0, id: e.pointerId % 1000, ...vpos(e) }); }
+  if (BTN[e.button] === undefined) return;
+  v.setPointerCapture(e.pointerId);
+  ctl({ t: 'mouse', a: 'd', b: BTN[e.button], ...vpos(e) });
+});
+for (const type of ['pointerup', 'pointercancel']) v.addEventListener(type, (e) => {
+  if (!desktopMode || viewOnly) return;
+  e.preventDefault();
+  if (e.pointerType !== 'mouse') return ctl({ t: 'touch', a: 1, id: e.pointerId % 1000, ...vpos(e) });
+  if (BTN[e.button] !== undefined) ctl({ t: 'mouse', a: 'u', b: BTN[e.button], ...vpos(e) });
+});
+v.addEventListener('pointermove', (e) => {
+  if (!desktopMode || viewOnly) return;
+  if (e.pointerType !== 'mouse') return ctl({ t: 'touch', a: 2, id: e.pointerId % 1000, ...vpos(e) });
+  // 滑鼠移動很頻繁，每個畫面最多送一次
+  const first = !moveQueued;
+  moveQueued = vpos(e);
+  if (first) requestAnimationFrame(() => { if (moveQueued) ctl({ t: 'mouse', a: 'm', b: 0, ...moveQueued }); moveQueued = null; });
+});
+v.addEventListener('wheel', (e) => {
+  if (!desktopMode || viewOnly) return;
+  e.preventDefault();
+  const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1.2; // 一格（100 像素）＝ Windows 的 120
+  ctl({ t: 'wheel', dy: Math.round(-e.deltaY * k), dx: Math.round(e.deltaX * k), ...vpos(e) });
+}, { passive: false });
+const deskHeld = new Set();
+function deskKey(e, down) {
+  const vk = vkOf(e);
+  if (!vk || vk === 229) return;
+  e.preventDefault();
+  if (down) deskHeld.add(vk); else deskHeld.delete(vk);
+  ctl({ t: 'vk', a: down ? 0 : 1, k: vk });
+}
+const releaseDeskKeys = () => { for (const k of deskHeld) ctl({ t: 'vk', a: 1, k }); deskHeld.clear(); };
 
 // ---------- 鍵盤：套用雷電按鍵映射，其他按鍵直接送給 Android ----------
 let keymap = null; // { name, items }
@@ -1064,7 +1119,9 @@ const meta = (e) => (e.shiftKey ? 0x41 : 0) | (e.ctrlKey ? 0x3000 : 0) | (e.altK
 // 實體按鍵位置 → Windows 虛擬鍵碼（中文輸入法開著時 keyCode 會變成 229，改用按鍵位置判斷）
 const VK_BY_CODE = { Space: 32, Enter: 13, Tab: 9, Backspace: 8, Escape: 27, ShiftLeft: 16, ShiftRight: 16, ControlLeft: 17, ControlRight: 17,
   AltLeft: 18, AltRight: 18, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Backquote: 192, Minus: 189, Equal: 187,
-  BracketLeft: 219, BracketRight: 221, Backslash: 220, Semicolon: 186, Quote: 222, Comma: 188, Period: 190, Slash: 191 };
+  BracketLeft: 219, BracketRight: 221, Backslash: 220, Semicolon: 186, Quote: 222, Comma: 188, Period: 190, Slash: 191,
+  Delete: 46, Insert: 45, Home: 36, End: 35, PageUp: 33, PageDown: 34, CapsLock: 20, MetaLeft: 91, MetaRight: 92, ContextMenu: 93,
+  NumpadAdd: 107, NumpadSubtract: 109, NumpadMultiply: 106, NumpadDivide: 111, NumpadDecimal: 110, NumpadEnter: 13, NumLock: 144, PrintScreen: 44, Pause: 19, ScrollLock: 145 };
 function vkOf(e) {
   const c = e.code || '';
   if (/^Key[A-Z]$/.test(c)) return c.charCodeAt(3);
@@ -1075,6 +1132,7 @@ function vkOf(e) {
 }
 function onKey(e, down) {
   if (!viewing() || e.target.closest?.('input, textarea')) return;
+  if (desktopMode) return deskKey(e, down);
   const vk = vkOf(e);
   if (down ? mappedDown(vk) : mappedUp(vk)) { e.preventDefault(); return; }
   // F1 沒有被遊戲映射用掉時，用來開關按鍵映射
@@ -1091,7 +1149,7 @@ document.addEventListener('keydown', (e) => {
   onKey(e, true);
 });
 document.addEventListener('keyup', (e) => onKey(e, false));
-window.addEventListener('blur', releaseAllKeys);
+window.addEventListener('blur', () => { releaseAllKeys(); releaseDeskKeys(); });
 // 滑鼠右鍵、中鍵、側鍵也可以映射（雷電的鍵碼 2、4、5、6）
 const MOUSE_VK = { 1: 4, 2: 2, 3: 5, 4: 6 };
 v.addEventListener('contextmenu', (e) => e.preventDefault());

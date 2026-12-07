@@ -46,6 +46,9 @@ class _ViewerPageState extends State<ViewerPage> {
   int _videoH = 720;
   bool _hasVideo = false;
   bool _viewOnly = false;
+  bool get _desktop => widget.deviceId == 'desktop'; // 電腦螢幕：觸控＝滑鼠左鍵，另外有鍵盤和右鍵
+  bool _rightNext = false; // 下一次點擊當成滑鼠右鍵
+  int? _rightPointer;
   String _path = ''; // 實際使用的連線路徑，例如「IPv6 直連」
   String _latency = '';
   Timer? _statsTimer;
@@ -82,7 +85,7 @@ class _ViewerPageState extends State<ViewerPage> {
 
   void _watch() {
     setState(() {
-      _status = '啟動畫面擷取（${qualityLabels[store.quality]} ${qualityFpsCap[store.quality] ?? store.fps}fps）…';
+      _status = '啟動畫面擷取（${qualityLabels[store.quality]} ${_desktop ? store.fps : qualityFpsCap[store.quality] ?? store.fps}fps）…';
       _hasVideo = false;
     });
     _client.send({
@@ -236,7 +239,47 @@ class _ViewerPageState extends State<ViewerPage> {
   void _touch(int action, PointerEvent e, Size size) {
     final x = (e.localPosition.dx / size.width).clamp(0.0, 1.0);
     final y = (e.localPosition.dy / size.height).clamp(0.0, 1.0);
+    if (_desktop && (_rightNext || _rightPointer == e.pointer)) {
+      // 右鍵模式：這一次點擊送滑鼠右鍵
+      if (action == 0) {
+        _rightPointer = e.pointer;
+        _ctl({'t': 'mouse', 'a': 'm', 'b': 0, 'x': x, 'y': y});
+        _ctl({'t': 'mouse', 'a': 'd', 'b': 1, 'x': x, 'y': y});
+      } else if (action == 1) {
+        _ctl({'t': 'mouse', 'a': 'u', 'b': 1, 'x': x, 'y': y});
+        _rightPointer = null;
+        setState(() => _rightNext = false);
+      }
+      return;
+    }
     _ctl({'t': 'touch', 'a': action, 'id': e.pointer % 1000, 'x': x, 'y': y});
+  }
+
+  void _vk(int vk) {
+    _ctl({'t': 'vk', 'a': 0, 'k': vk});
+    _ctl({'t': 'vk', 'a': 1, 'k': vk});
+  }
+
+  /// 用手機鍵盤（可以打中文）輸入文字到電腦。
+  Future<void> _typeText() async {
+    final ctl = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('輸入到電腦'),
+        content: TextField(
+          controller: ctl,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: '文字會打在電腦目前的游標位置'),
+          onSubmitted: (v) => Navigator.pop(c, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(c, ctl.text), child: const Text('送出')),
+        ],
+      ),
+    );
+    if (text != null && text.isNotEmpty) _ctl({'t': 'text', 's': text});
   }
 
   Future<void> _pickQuality() async {
@@ -300,6 +343,27 @@ class _ViewerPageState extends State<ViewerPage> {
     final landscape = _videoW >= _videoH;
     List<Widget> keyList(bool vertical) {
       final sep = vertical ? Container(width: 48, height: 1, color: p.line) : Container(width: 1, height: 48, color: p.line);
+      if (_desktop) {
+        return [
+          _key(p, Icons.keyboard_outlined, '輸入文字', _typeText),
+          sep,
+          _key(p, Icons.keyboard_return, 'Enter', () => _vk(13)),
+          sep,
+          _key(p, Icons.backspace_outlined, '刪除', () => _vk(8)),
+          sep,
+          Tooltip(
+            message: '下一次點擊＝滑鼠右鍵',
+            child: InkWell(
+              onTap: () => setState(() => _rightNext = !_rightNext),
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: Center(child: Text('右鍵', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _rightNext ? p.accent : p.text))),
+              ),
+            ),
+          ),
+        ];
+      }
       return [
         _key(p, Icons.arrow_back, '返回', () => _ctl({'t': 'key', 'k': 'back'})),
         sep,

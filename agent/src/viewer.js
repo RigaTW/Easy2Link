@@ -5,6 +5,7 @@ import {
   RTCRtpCodecParameters,
 } from 'werift';
 import { ScrcpySession } from './scrcpy.js';
+import { DESKTOP_ID, DesktopSession, normalizeDesktopQuality } from './desktop.js';
 import { keymapFor } from './keymap.js';
 
 const sessions = new Map();
@@ -34,7 +35,8 @@ export const QUALITIES = {
   540: { maxSize: 960, bitRate: 2_000_000, max60: true },
 };
 
-export function normalizeQuality(q = {}) {
+export function normalizeQuality(q = {}, serial) {
+  if (serial === DESKTOP_ID) return normalizeDesktopQuality(q);
   const quality = QUALITIES[q.quality] ? String(q.quality) : '720';
   const fps = Number(q.fps) === 60 && QUALITIES[quality].max60 ? 60 : Math.min(30, QUALITIES[quality].fpsCap || 30);
   return { quality, fps };
@@ -45,11 +47,14 @@ async function getSession(serial, q) {
   let entry = sessions.get(key);
   if (entry) return entry.promise;
   const preset = QUALITIES[q.quality];
-  const s = new ScrcpySession(serial, {
-    maxSize: preset.maxSize,
-    maxFps: q.fps,
-    bitRate: Math.round(preset.bitRate * (q.fps === 60 ? 1.5 : 1)),
-  });
+  const s =
+    serial === DESKTOP_ID
+      ? new DesktopSession(q)
+      : new ScrcpySession(serial, {
+          maxSize: preset.maxSize,
+          maxFps: q.fps,
+          bitRate: Math.round(preset.bitRate * (q.fps === 60 ? 1.5 : 1)),
+        });
   entry = { key, session: s, viewers: new Set(), promise: null };
   entry.promise = s.start().then(() => s);
   sessions.set(key, entry);
@@ -92,7 +97,8 @@ export class Viewer {
   constructor(serial, send, { quality, fps, allowControl = true } = {}) {
     this.serial = serial;
     this.send = send;
-    this.q = normalizeQuality({ quality, fps });
+    this.desktop = serial === DESKTOP_ID;
+    this.q = normalizeQuality({ quality, fps }, serial);
     this.key = `${serial}|${this.q.quality}|${this.q.fps}`;
     this.allowControl = allowControl;
     this.closed = false;
@@ -158,6 +164,7 @@ export class Viewer {
       quality: this.q.quality,
       fps: this.q.fps,
       viewOnly: !this.allowControl,
+      desktop: this.desktop,
     });
     this.onSize = (w, h) => this.send({ type: 'size', width: w, height: h });
     session.on('size', this.onSize);
@@ -177,6 +184,15 @@ export class Viewer {
     try {
       m = JSON.parse(text);
     } catch {
+      return;
+    }
+    if (this.desktop) {
+      // 電腦螢幕：滑鼠、滾輪、鍵盤（Windows 虛擬鍵碼）、文字；手機的觸控當成滑鼠左鍵
+      if (m.t === 'mouse') this.session.mouse(m.a, m.b, m.x, m.y);
+      else if (m.t === 'wheel') this.session.wheel(m.dy, m.dx, m.x, m.y);
+      else if (m.t === 'vk') this.session.vkey(m.a, m.k);
+      else if (m.t === 'text') this.session.text(m.s);
+      else if (m.t === 'touch') this.session.touch(m.a, m.id ?? 0, m.x, m.y);
       return;
     }
     if (m.t === 'touch') this.session.touch(m.a, m.id ?? 0, m.x, m.y);
@@ -208,6 +224,7 @@ export class Viewer {
     clearTimeout(this.keymapTimer);
     if (this.onFrame) this.session?.off('frame', this.onFrame);
     if (this.onSize) this.session?.off('size', this.onSize);
+    if (this.desktop) this.session?.releaseAll?.();
     this.pc?.close().catch?.(() => {});
     releaseSession(this.key, this);
     this.send({ type: 'closed' });

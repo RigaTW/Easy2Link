@@ -110,6 +110,7 @@ class Palette {
 
 /// 雷電的產品名稱改成「雷電 9」「雷電 14」這種好讀的寫法。
 String prettyProduct(String p) {
+  if (p == 'desktop') return '電腦螢幕';
   final m = RegExp(r'^LDPlayer(\d+)', caseSensitive: false).firstMatch(p);
   return m != null ? '雷電 ${m.group(1)}' : p;
 }
