@@ -9,6 +9,7 @@ import 'agent_client.dart';
 import 'alerts_page.dart';
 import 'desktop_picker.dart';
 import 'native.dart';
+import 'prefs.dart';
 import 'scan_page.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -363,10 +364,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _open(Endpoint ep, String hostId, String deviceId, String name, {String hostName = '', bool switchable = false}) async {
+  Future<void> _open(Endpoint ep, String hostId, String deviceId, String name, {String hostName = '', bool switchable = false, String desktopName = '電腦螢幕'}) async {
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ViewerPage(
-          endpoint: ep, hostId: hostId, deviceId: deviceId, deviceName: name, hostName: hostName, switchable: switchable),
+          endpoint: ep, hostId: hostId, deviceId: deviceId, deviceName: name, hostName: hostName, switchable: switchable, desktopName: desktopName),
     ));
     // 連線時可能學到新的位址順序或網路身分，存起來
     if (store.member != null) await store.saveMember(store.member, store.groupName);
@@ -393,7 +394,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     } finally {
       client.close();
     }
-    if (pick != null) _open(store.member!, h.id, pick.$1, pick.$2, hostName: h.name, switchable: true);
+    if (pick != null) _open(store.member!, h.id, pick.$1, pick.$2, hostName: h.name, switchable: true, desktopName: d.name);
+  }
+
+  /// 點電腦螢幕：打開這台電腦上次看的螢幕或視窗（視窗關掉了會自動改看整個螢幕）
+  Future<void> _openDesktop(EmuHost h, EmuDevice d) async {
+    var id = d.id, name = d.name;
+    try {
+      final last = jsonDecode(await Prefs.get('lastDesk.${h.id}') ?? '') as List;
+      if (isDesktopLikeId(last[0] as String) && !(last[0] as String).startsWith('app:')) {
+        id = last[0] as String;
+        name = last[1] as String;
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    _open(store.member!, h.id, id, name, hostName: h.name, switchable: true, desktopName: d.name);
   }
 
   Future<void> _deviceMenu(EmuHost h, EmuDevice d) async {
@@ -474,7 +489,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ? '${h.friendName ?? h.name} 分享 · ${d.mode == 'control' ? '可以操作' : '只能觀看'}'
         : '${h.name} · ${prettyProduct(d.product)}';
     return InkWell(
-      onTap: () => _open(store.member!, h.id, d.id, d.name, hostName: h.name, switchable: !h.friend && d.id == 'desktop'),
+      onTap: () => !h.friend && d.id == 'desktop' ? _openDesktop(h, d) : _open(store.member!, h.id, d.id, d.name, hostName: h.name),
       onLongPress: d.product == 'desktop' ? (h.friend || d.id != 'desktop' ? null : () => _desktopMenu(h, d)) : () => _deviceMenu(h, d),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),

@@ -39,7 +39,7 @@
 
   /* 觀看 */
   #stage { position: fixed; inset: 0; display: grid; place-items: center; background: #000; }
-  #v { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; }
+  #v { transform-origin: 0 0; max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; }
   #bar { position: fixed; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 6px; padding: 8px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
     background: linear-gradient(#000c, #0000); transition: opacity .3s; z-index: 2; }
   #bar.fade { opacity: 0; pointer-events: none; }
@@ -51,6 +51,9 @@
   #bar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
   #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #000c; border: 1px solid var(--line); padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 3; transition: opacity .3s; }
   @media (max-width: 560px) { #bar .metrics { display: none; } }
+  #keys { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;
+    padding: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); background: #000d; max-height: 45vh; overflow-y: auto; }
+  #keys button { min-width: 62px; height: 36px; padding: 0 8px; border-radius: 8px; background: #ffffff14; border: 1px solid #ffffff22; font-size: 13px; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -88,6 +91,7 @@
     <option value="720" selected>720p</option>
     <option value="540">540p</option>
   </select>
+  <button id="keysBtn" title="按鍵與文字輸入" class="hidden"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg></button>
   <button id="soundBtn" title="聲音" class="hidden"><svg viewBox="0 0 24 24"></svg></button>
   <button id="shotBtn" title="截圖"><svg viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg></button>
   <button id="fullBtn" title="全螢幕"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -100,6 +104,8 @@
   <div id="ssub"></div>
   <button class="btn hidden" id="retryBtn">重新連線</button>
 </div></div>
+
+<div id="keys" class="hidden"></div>
 
 <div id="toast" class="hidden"></div>
 
@@ -213,6 +219,9 @@ async function answer(m) {
   viewOnly = !!m.viewOnly;
   desktopMode = !!m.desktop; // 分享的是電腦螢幕：滑鼠、鍵盤操作
   $('ctlBtns').classList.toggle('hidden', viewOnly || desktopMode);
+  $('keysBtn').classList.toggle('hidden', viewOnly || !desktopMode);
+  if (!desktopMode || viewOnly) $('keys').classList.add('hidden');
+  resetZoom();
   // 畫面裡已經有那台電腦的游標：可以操作時藏起這邊的游標，不然會看到兩個
   $('v').style.cursor = desktopMode && !viewOnly ? 'none' : '';
   $('soundBtn').classList.toggle('hidden', !m.audio);
@@ -276,6 +285,7 @@ function cleanup() {
   conn?.close(1000); conn = null;
   pc?.close(); pc = null; dc = null;
   $('v').srcObject = null;
+  $('keys').classList.add('hidden');
   $('stage').classList.add('hidden');
   $('bar').classList.add('hidden');
 }
@@ -317,24 +327,126 @@ $('v').addEventListener('pointerdown', (e) => {
   const p = videoPoint(e);
   if (!p.inside) return;
   e.preventDefault(); $('v').focus({ preventScroll: true }); $('v').setPointerCapture(e.pointerId);
-  if (e.pointerType !== 'mouse') return ctl({ t: 'touch', a: 0, id: e.pointerId % 1000, x: p.x, y: p.y });
+  if (e.pointerType !== 'mouse') return tDown(e);
   if (BTN[e.button] !== undefined) ctl({ t: 'mouse', a: 'd', b: BTN[e.button], x: p.x, y: p.y });
 });
 for (const type of ['pointerup', 'pointercancel']) $('v').addEventListener(type, (e) => {
   if (!desktopMode || viewOnly) return;
   const p = videoPoint(e);
   e.preventDefault();
-  if (e.pointerType !== 'mouse') return ctl({ t: 'touch', a: 1, id: e.pointerId % 1000, x: p.x, y: p.y });
+  if (e.pointerType !== 'mouse') return tUp(e);
   if (BTN[e.button] !== undefined) ctl({ t: 'mouse', a: 'u', b: BTN[e.button], x: p.x, y: p.y });
 });
 $('v').addEventListener('pointermove', (e) => {
   if (!desktopMode || viewOnly) return;
   const p = videoPoint(e);
-  if (e.pointerType !== 'mouse') return ctl({ t: 'touch', a: 2, id: e.pointerId % 1000, x: p.x, y: p.y });
+  if (e.pointerType !== 'mouse') return tMove(e);
   const first = !moveQueued;
   moveQueued = p;
   if (first) requestAnimationFrame(() => { if (moveQueued) ctl({ t: 'mouse', a: 'm', b: 0, x: moveQueued.x, y: moveQueued.y }); moveQueued = null; });
 });
+
+// 電腦螢幕的觸控：一根手指＝左鍵（稍等一下確定不是兩指手勢）；兩指捏合＝放大；
+// 兩指拖曳＝放大時移動畫面、沒放大時捲動；兩指輕點＝右鍵
+let zs = 1, zx = 0, zy = 0;
+function applyZoom() {
+  const W = innerWidth, H = innerHeight;
+  zx = Math.min(0, Math.max(W * (1 - zs), zx)); zy = Math.min(0, Math.max(H * (1 - zs), zy));
+  $('v').style.transform = zs === 1 ? '' : `translate(${zx}px, ${zy}px) scale(${zs})`;
+}
+function resetZoom() { zs = 1; zx = zy = 0; applyZoom(); }
+window.addEventListener('resize', applyZoom);
+const tp = new Map();
+let prim = null, primDown = false, primStart = null, downT = null, gest = null;
+const mouseAt = (a, b, ev) => { const p = videoPoint(ev); ctl({ t: 'mouse', a, b, x: p.x, y: p.y }); };
+function primPress() {
+  clearTimeout(downT);
+  if (!prim || primDown) return;
+  primDown = true; mouseAt('m', 0, primStart); mouseAt('d', 0, primStart);
+}
+function tDown(e) {
+  tp.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+  if (tp.size === 1 && !gest) {
+    prim = e.pointerId; primDown = false; primStart = { clientX: e.clientX, clientY: e.clientY };
+    downT = setTimeout(primPress, 120);
+  } else if (tp.size === 2) {
+    clearTimeout(downT);
+    if (prim != null && primDown) mouseAt('u', 0, tp.get(prim));
+    prim = null; primDown = false;
+    const [a, b] = [...tp.values()];
+    const f = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+    gest = { d: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), s: zs, f, f0: f, moved: false, wx: 0, wy: 0 };
+  }
+}
+function tMove(e) {
+  if (!tp.has(e.pointerId)) return;
+  tp.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+  if (gest) {
+    if (tp.size < 2) return;
+    const [a, b] = [...tp.values()];
+    const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    const f = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+    const dx = f.x - gest.f.x, dy = f.y - gest.f.y;
+    gest.f = f;
+    if (Math.abs(d - gest.d) > 12 || Math.hypot(f.x - gest.f0.x, f.y - gest.f0.y) > 12) gest.moved = true;
+    const ns = Math.min(5, Math.max(1, gest.s * d / gest.d));
+    if (ns !== zs || zs > 1) {
+      const cx = (f.x - dx - zx) / zs, cy = (f.y - dy - zy) / zs;
+      zx = f.x - cx * ns; zy = f.y - cy * ns; zs = ns; applyZoom();
+    } else {
+      gest.wy += dy * 4; gest.wx -= dx * 4;
+      if (Math.abs(gest.wy) >= 40 || Math.abs(gest.wx) >= 40) {
+        const p = videoPoint({ clientX: f.x, clientY: f.y });
+        ctl({ t: 'wheel', dy: Math.round(gest.wy), dx: Math.round(gest.wx), x: p.x, y: p.y });
+        gest.wx = gest.wy = 0;
+      }
+    }
+    return;
+  }
+  if (e.pointerId !== prim) return;
+  if (!primDown) {
+    if (Math.hypot(e.clientX - primStart.clientX, e.clientY - primStart.clientY) < 10) return;
+    primPress();
+  }
+  mouseAt('m', 0, e);
+}
+function tUp(e) {
+  tp.delete(e.pointerId);
+  if (e.pointerId === prim) {
+    clearTimeout(downT);
+    if (!primDown) primPress();
+    mouseAt('u', 0, e);
+    prim = null; primDown = false;
+  }
+  if (gest && tp.size === 0) {
+    const g = gest; gest = null;
+    if (!g.moved) { const at = { clientX: g.f0.x, clientY: g.f0.y }; mouseAt('m', 0, at); mouseAt('d', 1, at); mouseAt('u', 1, at); }
+  }
+}
+
+// 按鍵面板（手機上沒有實體鍵盤時用）
+const KEYS = [['文字…', 'text'], ['Enter', [], 13], ['⌫', [], 8], ['Esc', [], 27], ['Tab', [], 9], ['Space', [], 32], ['Del', [], 46],
+  ['←', [], 37], ['↑', [], 38], ['↓', [], 40], ['→', [], 39], ['Home', [], 36], ['End', [], 35], ['PgUp', [], 33], ['PgDn', [], 34],
+  ['Ctrl+C', [17], 67], ['Ctrl+V', [17], 86], ['Ctrl+X', [17], 88], ['Ctrl+Z', [17], 90], ['Ctrl+A', [17], 65], ['Ctrl+S', [17], 83],
+  ['Alt+Tab', [18], 9], ['Alt+F4', [18], 115], ['Win', [], 91], ...Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, [], 112 + i]), ['還原大小', 'zoom']];
+for (const [label, mods, vk] of KEYS) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = () => {
+    if (mods === 'zoom') return resetZoom();
+    if (mods === 'text') {
+      const t = prompt('輸入到電腦（文字會打在電腦目前的游標位置）');
+      if (t) ctl({ t: 'text', s: t });
+      return;
+    }
+    for (const m of mods) ctl({ t: 'vk', a: 0, k: m });
+    ctl({ t: 'vk', a: 0, k: vk }); ctl({ t: 'vk', a: 1, k: vk });
+    for (const m of [...mods].reverse()) ctl({ t: 'vk', a: 1, k: m });
+  };
+  $('keys').append(b);
+}
+$('keysBtn').onclick = () => $('keys').classList.toggle('hidden');
+
 $('v').addEventListener('wheel', (e) => {
   if (!desktopMode || viewOnly) return;
   e.preventDefault();

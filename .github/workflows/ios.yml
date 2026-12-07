@@ -20,6 +20,10 @@ on:
         description: '上傳到 TestFlight（取消勾選＝只編譯檢查）'
         type: boolean
         default: true
+      xcode:
+        description: 'Xcode 版本（例如 27.0；空白＝機器預設）。App Store 2027 年 4 月起要求 Xcode 27'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -35,7 +39,7 @@ jobs:
       ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
       KEY_P8: ${{ secrets.APPSTORE_KEY_P8 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: 檢查設定
         run: |
@@ -47,8 +51,17 @@ jobs:
           [ -n "$KEY_P8" ] || missing="$missing APPSTORE_KEY_P8"
           if [ -n "$missing" ]; then echo "::error::缺少設定：$missing"; exit 1; fi
 
-      - name: Xcode 版本（App Store 要求 Xcode 26 以上）
-        run: xcodebuild -version
+      - name: 選擇 Xcode 版本
+        env:
+          XCODE: ${{ inputs.xcode }}
+        run: |
+          echo "這台機器上的 Xcode："; ls -d /Applications/Xcode*.app
+          if [ -n "$XCODE" ]; then
+            app="/Applications/Xcode_${XCODE}.app"
+            [ -d "$app" ] || { echo "::error::找不到 $app"; exit 1; }
+            sudo xcode-select -s "$app/Contents/Developer"
+          fi
+          xcodebuild -version
 
       - uses: subosito/flutter-action@v2
         with:

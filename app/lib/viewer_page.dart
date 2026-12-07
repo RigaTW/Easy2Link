@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -26,6 +27,7 @@ class ViewerPage extends StatefulWidget {
     required this.deviceName,
     this.hostName = '',
     this.switchable = false,
+    this.desktopName = '電腦螢幕',
   });
 
   final Endpoint endpoint;
@@ -35,6 +37,8 @@ class ViewerPage extends StatefulWidget {
   final String hostName;
   /// 可以在觀看時切換螢幕或視窗（自己群組的電腦螢幕）
   final bool switchable;
+  /// 上次看的視窗已經關掉時，改看整個螢幕用的名稱
+  final String desktopName;
 
   @override
   State<ViewerPage> createState() => _ViewerPageState();
@@ -42,7 +46,7 @@ class ViewerPage extends StatefulWidget {
 
 class _ViewerPageState extends State<ViewerPage> {
   final _renderer = RTCVideoRenderer();
-  late final AgentClient _client = AgentClient(widget.endpoint);
+  late AgentClient _client = AgentClient(widget.endpoint);
   RTCPeerConnection? _pc;
   RTCDataChannel? _dc;
   StreamSubscription? _sub;
@@ -84,17 +88,72 @@ class _ViewerPageState extends State<ViewerPage> {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     Prefs.keepScreenOn(true);
+    Prefs.get('trackpad').then((v) {
+      if (mounted && v == '1') setState(() => _trackpad = true);
+    });
     _start();
   }
 
   Future<void> _start() async {
     try {
       await _renderer.initialize();
-      await _client.connect();
-      _sub = _client.messages.listen(_onMessage);
-      _watch();
+      await _connect();
     } catch (e) {
       if (mounted) setState(() => _status = '$e');
+    }
+  }
+
+  Future<void> _connect() async {
+    await _client.connect();
+    if (!mounted) return _client.close();
+    _sub = _client.messages.listen(_onMessage);
+    _watch();
+  }
+
+  // ── 斷線自動重連（換 Wi-Fi／行動網路、電腦端重開時）──
+  int _retries = 0;
+  Timer? _retryTimer;
+  Timer? _dropTimer;
+  bool _everConnected = false;
+
+  void _scheduleReconnect(String why) {
+    if (!mounted || _retryTimer != null) return;
+    _dropTimer?.cancel();
+    if (_retries >= 20) {
+      setState(() => _status = '$why，一直連不上，請離開再進來');
+      return;
+    }
+    final wait = math.min(15, 1 << math.min(_retries, 4)); // 1、2、4、8、15 秒
+    _retries++;
+    setState(() {
+      _status = '$why，$wait 秒後重新連線（第 $_retries 次）…';
+      _hasVideo = false;
+    });
+    _retryTimer = Timer(Duration(seconds: wait), _reconnect);
+  }
+
+  Future<void> _reconnect() async {
+    _retryTimer = null;
+    if (!mounted) return;
+    await _sub?.cancel();
+    _sub = null;
+    _client.close();
+    final old = _pc;
+    _pc = null;
+    _dc = null;
+    await old?.close();
+    _client = AgentClient(widget.endpoint);
+    if (mounted) setState(() => _status = '重新連線中…');
+    try {
+      await _connect();
+    } on AgentException catch (e) {
+      if (e.unauthorized) {
+        if (mounted) setState(() => _status = e.message);
+      } else {
+        _scheduleReconnect('連不到電腦');
+      }
+    } catch (_) {
+      _scheduleReconnect('連不到電腦');
     }
   }
 
@@ -110,6 +169,8 @@ class _ViewerPageState extends State<ViewerPage> {
       'quality': store.quality,
       'fps': store.fps,
     });
+    // 記住這台電腦上次看的螢幕或視窗，下次直接打開
+    if (widget.switchable) Prefs.set('lastDesk.${widget.hostId}', jsonEncode([_deviceId, _deviceName]));
   }
 
   void _applyOrientation() {
@@ -138,13 +199,28 @@ class _ViewerPageState extends State<ViewerPage> {
       case 'error':
         // 切換清單之類的請求失敗由那個請求自己處理
         if (m['request'] != null && m['request'] != 'watch') break;
+        if (widget.switchable && !_hasVideo && _deviceId != 'desktop') {
+          // 上次看的視窗已經關掉了：改看整個螢幕
+          setState(() {
+            _deviceId = 'desktop';
+            _deviceName = widget.desktopName;
+            _resetZoom();
+          });
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('原本的視窗已經關閉，改看整個螢幕')));
+          _watch();
+          break;
+        }
         setState(() => _status = '錯誤：${m['message']}');
         break;
       case 'closed':
         setState(() => _status = '串流已關閉');
         break;
       case 'disconnected':
-        setState(() => _status = (m['code'] == 4003) ? '分享已被撤銷' : '與電腦的連線中斷');
+        if (m['code'] == 4003 || m['code'] == 4001) {
+          setState(() => _status = '分享已被撤銷');
+        } else {
+          _scheduleReconnect('與電腦的連線中斷');
+        }
         break;
     }
   }
@@ -187,7 +263,7 @@ class _ViewerPageState extends State<ViewerPage> {
       if (s == RTCIceGatheringState.RTCIceGatheringStateComplete && !gathered.isCompleted) gathered.complete();
     };
     pc.onConnectionState = (s) {
-      if (!mounted) return;
+      if (!mounted || _pc != pc) return;
       setState(() => _status = switch (s) {
             RTCPeerConnectionState.RTCPeerConnectionStateConnected => '',
             RTCPeerConnectionState.RTCPeerConnectionStateConnecting => '建立直接連線…',
@@ -197,9 +273,22 @@ class _ViewerPageState extends State<ViewerPage> {
             _ => _status,
           });
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        _everConnected = true;
+        _retries = 0;
+        _dropTimer?.cancel();
         Future.delayed(const Duration(milliseconds: 500), _detectPath);
         _statsTimer?.cancel();
         _statsTimer = Timer.periodic(const Duration(seconds: 2), (_) => _readLatency());
+      } else if (_everConnected && s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        _scheduleReconnect('直接連線中斷');
+      } else if (_everConnected && s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
+        // 短暫中斷常會自己恢復，等一下還沒恢復再重連
+        _dropTimer?.cancel();
+        _dropTimer = Timer(const Duration(seconds: 6), () {
+          if (_pc == pc && pc.connectionState != RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+            _scheduleReconnect('直接連線中斷');
+          }
+        });
       }
     };
     await pc.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
@@ -287,6 +376,12 @@ class _ViewerPageState extends State<ViewerPage> {
   double _gDist = 1, _gScale = 1;
   Offset _gFocal = Offset.zero, _gStartFocal = Offset.zero;
   double _wheelY = 0, _wheelX = 0;
+  // 觸控板模式：手指滑動＝移動游標，點一下＝按下去；點一下馬上再按住拖曳＝拖曳
+  bool _trackpad = false;
+  Offset _cursor = const Offset(0.5, 0.5); // 游標位置（0～1）
+  Offset _lastPos = Offset.zero;
+  bool _tpMoved = false, _tpDrag = false;
+  DateTime _lastTapUp = DateTime(0);
 
   /// 手機畫面上的點 → 電腦畫面上的位置（0～1）
   Map<String, double> _map(Offset p) {
@@ -295,6 +390,20 @@ class _ViewerPageState extends State<ViewerPage> {
   }
 
   void _mouse(String a, int b, Offset p) => _ctl({'t': 'mouse', 'a': a, 'b': b, ..._map(p)});
+  void _mouseAt(String a, int b) => _ctl({'t': 'mouse', 'a': a, 'b': b, 'x': _cursor.dx, 'y': _cursor.dy});
+
+  /// 放大時游標快跑出畫面，就跟著移動畫面
+  void _followCursor(Size size) {
+    if (_scale <= 1) return;
+    const m = 40.0;
+    final sp = _pan + Offset(_cursor.dx * size.width, _cursor.dy * size.height) * _scale;
+    var d = Offset.zero;
+    if (sp.dx < m) d += Offset(m - sp.dx, 0);
+    if (sp.dx > size.width - m) d += Offset(size.width - m - sp.dx, 0);
+    if (sp.dy < m) d += Offset(0, m - sp.dy);
+    if (sp.dy > size.height - m) d += Offset(0, size.height - m - sp.dy);
+    _pan = _clampPan(_pan + d, size, _scale);
+  }
 
   Offset _clampPan(Offset o, Size size, double s) => Offset(
         o.dx.clamp(size.width * (1 - s), 0.0),
@@ -325,12 +434,22 @@ class _ViewerPageState extends State<ViewerPage> {
         _primaryDown = false;
         _primaryStart = pos;
         _downTimer?.cancel();
+        if (_trackpad) {
+          _lastPos = pos;
+          _tpMoved = false;
+          _tpDrag = DateTime.now().difference(_lastTapUp).inMilliseconds < 350;
+          return;
+        }
         _downTimer = Timer(const Duration(milliseconds: 120), _sendPrimaryDown);
       } else if (_pts.length == 2) {
         // 第二根手指：改成兩指手勢，已經按下的滑鼠先放開
         _downTimer?.cancel();
         if (_primary != null && _primaryDown) {
-          _mouse('u', _rightNext ? 1 : 0, _pts[_primary] ?? _primaryStart);
+          if (_trackpad) {
+            _mouseAt('u', _rightNext ? 1 : 0);
+          } else {
+            _mouse('u', _rightNext ? 1 : 0, _pts[_primary] ?? _primaryStart);
+          }
           if (_rightNext) setState(() => _rightNext = false);
         }
         _primary = null;
@@ -368,7 +487,7 @@ class _ViewerPageState extends State<ViewerPage> {
           // 沒放大：兩指拖曳＝捲動（手指往下＝往上捲）
           _wheelY += delta.dy * 4;
           _wheelX -= delta.dx * 4;
-          final at = _map(focal);
+          final at = _trackpad ? {'x': _cursor.dx, 'y': _cursor.dy} : _map(focal);
           if (_wheelY.abs() >= 40 || _wheelX.abs() >= 40) {
             _ctl({'t': 'wheel', 'dy': _wheelY.round(), 'dx': _wheelX.round(), ...at});
             _wheelX = _wheelY = 0;
@@ -377,6 +496,28 @@ class _ViewerPageState extends State<ViewerPage> {
         return;
       }
       if (e.pointer != _primary) return;
+      if (_trackpad) {
+        final d = pos - _lastPos;
+        _lastPos = pos;
+        if (!_tpMoved) {
+          if ((pos - _primaryStart).distance < 8) return;
+          _tpMoved = true;
+          if (_tpDrag) {
+            _primaryDown = true;
+            _mouseAt('d', _rightNext ? 1 : 0);
+          }
+        }
+        const speed = 1.6;
+        setState(() {
+          _cursor = Offset(
+            (_cursor.dx + d.dx * speed / (size.width * _scale)).clamp(0.0, 1.0),
+            (_cursor.dy + d.dy * speed / (size.height * _scale)).clamp(0.0, 1.0),
+          );
+          _followCursor(size);
+        });
+        _mouseAt('m', 0);
+        return;
+      }
       if (!_primaryDown) {
         if ((pos - _primaryStart).distance < 10) return;
         _sendPrimaryDown();
@@ -386,7 +527,22 @@ class _ViewerPageState extends State<ViewerPage> {
     }
     // 放開或取消
     _pts.remove(e.pointer);
-    if (e.pointer == _primary) {
+    if (e.pointer == _primary && _trackpad) {
+      final b = _rightNext ? 1 : 0;
+      if (_primaryDown) {
+        _mouseAt('u', b);
+        _lastTapUp = DateTime(0);
+      } else if (!_tpMoved) {
+        // 點一下＝在游標位置按一下
+        _mouseAt('m', 0);
+        _mouseAt('d', b);
+        _mouseAt('u', b);
+        _lastTapUp = _tpDrag ? DateTime(0) : DateTime.now();
+      }
+      _primary = null;
+      _primaryDown = false;
+      if (_rightNext) setState(() => _rightNext = false);
+    } else if (e.pointer == _primary) {
       _downTimer?.cancel();
       if (!_primaryDown) _sendPrimaryDown();
       _mouse('u', _rightNext ? 1 : 0, pos);
@@ -398,9 +554,15 @@ class _ViewerPageState extends State<ViewerPage> {
       _gesture = false;
       if (!_gMoved) {
         // 兩指輕點＝滑鼠右鍵
-        _mouse('m', 0, _gStartFocal);
-        _mouse('d', 1, _gStartFocal);
-        _mouse('u', 1, _gStartFocal);
+        if (_trackpad) {
+          _mouseAt('m', 0);
+          _mouseAt('d', 1);
+          _mouseAt('u', 1);
+        } else {
+          _mouse('m', 0, _gStartFocal);
+          _mouse('d', 1, _gStartFocal);
+          _mouse('u', 1, _gStartFocal);
+        }
       }
     }
   }
@@ -559,6 +721,8 @@ class _ViewerPageState extends State<ViewerPage> {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     Prefs.keepScreenOn(false);
     _downTimer?.cancel();
+    _retryTimer?.cancel();
+    _dropTimer?.cancel();
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     _statsTimer?.cancel();
     _hideTimer?.cancel();
@@ -602,6 +766,17 @@ class _ViewerPageState extends State<ViewerPage> {
           _key(p, Icons.keyboard_return, 'Enter', () => _vk(13)),
           sep,
           _key(p, Icons.backspace_outlined, '刪除', () => _vk(8)),
+          sep,
+          _key(p, _trackpad ? Icons.mouse_outlined : Icons.touch_app_outlined,
+              _trackpad ? '觸控板模式：滑動移動游標、點一下按下去（按一下改成直接點）' : '直接點：點哪裡按哪裡（按一下改成觸控板模式）', () {
+            setState(() => _trackpad = !_trackpad);
+            Prefs.set('trackpad', _trackpad ? '1' : '0');
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(SnackBar(
+                  content: Text(_trackpad ? '觸控板模式：滑動移動游標，點一下按下去，點一下馬上按住拖曳＝拖曳' : '直接點：點哪裡就按哪裡'),
+                  duration: const Duration(seconds: 3)));
+          }),
           sep,
           _key(p, Icons.keyboard_command_key, '更多按鍵（Esc、方向鍵、Ctrl+C、F1～F12…）', _moreKeys),
           sep,
@@ -664,14 +839,35 @@ class _ViewerPageState extends State<ViewerPage> {
               onPointerUp: (e) => _touch(1, e, size),
               onPointerCancel: (e) => _touch(1, e, size),
               child: ClipRect(
-                child: Transform.translate(
-                  offset: _pan,
-                  child: Transform.scale(
-                    scale: _scale,
-                    alignment: Alignment.topLeft,
-                    child: RTCVideoView(_renderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain),
+                child: Stack(children: [
+                  Positioned.fill(
+                    child: Transform.translate(
+                      offset: _pan,
+                      child: Transform.scale(
+                        scale: _scale,
+                        alignment: Alignment.topLeft,
+                        child: RTCVideoView(_renderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain),
+                      ),
+                    ),
                   ),
-                ),
+                  if (_desktop && _trackpad)
+                    Positioned(
+                      left: _pan.dx + _cursor.dx * size.width * _scale - 9,
+                      top: _pan.dy + _cursor.dy * size.height * _scale - 9,
+                      child: IgnorePointer(
+                        child: Container(
+                          width: 18,
+                          height: 18,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: const Color(0x33FFFFFF),
+                            border: Border.all(color: Colors.white, width: 2),
+                            boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 3)],
+                          ),
+                        ),
+                      ),
+                    ),
+                ]),
               ),
             );
           },
