@@ -1198,6 +1198,11 @@ async function shareDialog(k) {
   const sync = () => { $('sLabelBox').hidden = !!$('sTo').value; $('sMake').textContent = $('sTo').value ? '分享' : '建立分享連結'; };
   $('sTo').onchange = sync; sync();
   $('sMake').onclick = async () => {
+    $('sMake').disabled = true;
+    try { await makeShare(); }
+    catch (e) { alert(`分享失敗：${e.message}`); $('sMake').disabled = false; }
+  };
+  async function makeShare() {
     if ($('sTo').value) {
       const r = await request({ type: 'friendShareCreate', friend: $('sTo').value, device: k.device, deviceName: k.name, mode: $('sMode').value, hours: Number($('sHours').value) }, 'friend-share');
       openDialog(`<h3>已分享給 ${esc(r.share.friendName)}</h3>
@@ -1209,7 +1214,7 @@ async function shareDialog(k) {
     }
     const r = await request({ type: 'guestCreate', device: k.device, deviceName: k.name, mode: $('sMode').value, hours: Number($('sHours').value), label: $('sLabel').value }, 'guest');
     showGuestLink(r.guest, r.addresses, r.port, r.npub);
-  };
+  }
 }
 
 function showGuestLink(g, addresses, port, npub) {
