@@ -1130,24 +1130,38 @@ v.addEventListener('wheel', (e) => {
 }, { passive: false });
 const deskHeld = new Set();
 // 剪貼簿同步：在畫面上按 Ctrl+V 時，先把這台裝置的剪貼簿送過去再貼上；那台電腦複製文字時放進這裡的剪貼簿
-let lastClip = null, keyChain = null;
+let lastClip = null, keyChain = null, pasteWait = null;
+const chainKey = (p) => { keyChain = p; p.then(() => { if (keyChain === p) keyChain = null; }); };
 function deskKey(e, down) {
   const vk = vkOf(e);
   if (!vk || vk === 229) return;
-  e.preventDefault();
   const sendKey = () => { if (down) deskHeld.add(vk); else deskHeld.delete(vk); ctl({ t: 'vk', a: down ? 0 : 1, k: vk }); };
-  if (down && vk === 86 && (e.ctrlKey || e.metaKey) && !e.repeat && navigator.clipboard?.readText && !keyChain) {
-    const p = navigator.clipboard.readText().then((t) => {
-      if (typeof t === 'string' && t && t !== lastClip && t.length <= 60000) { lastClip = t; ctl({ t: 'clip', s: t }); }
-    }).catch(() => {}).then(sendKey);
-    keyChain = p;
-    p.then(() => { if (keyChain === p) keyChain = null; });
+  if (down && vk === 86 && (e.ctrlKey || e.metaKey) && !e.repeat && !keyChain) {
+    // Ctrl+V：不擋瀏覽器的預設動作，讓它觸發 paste 事件，從事件拿到這邊的剪貼簿（不用另外要權限），
+    // 送過去之後再按 V。等不到 paste 事件就直接按（那台電腦貼上它自己剪貼簿的內容）
+    chainKey(new Promise((res) => { pasteWait = () => res(true); setTimeout(() => res(false), 400); }).then(async (got) => {
+      pasteWait = null;
+      // 沒收到 paste 事件：改用 Clipboard API 讀（可能要權限），最多等 1.5 秒
+      if (!got && navigator.clipboard?.readText) {
+        const t = await Promise.race([navigator.clipboard.readText().catch(() => ''), new Promise((r) => setTimeout(() => r(''), 1500))]);
+        if (t && t !== lastClip && t.length <= 60000) { lastClip = t; ctl({ t: 'clip', s: t }); }
+      }
+      sendKey();
+    }));
     return;
   }
-  // 讀剪貼簿時按下的其他按鍵（例如放開 Ctrl）排在後面，順序才不會亂
-  if (keyChain) { const p = keyChain.then(sendKey); keyChain = p; p.then(() => { if (keyChain === p) keyChain = null; }); return; }
+  e.preventDefault();
+  // 等剪貼簿時按下的其他按鍵（例如放開 Ctrl）排在後面，順序才不會亂
+  if (keyChain) return chainKey(keyChain.then(sendKey));
   sendKey();
 }
+document.addEventListener('paste', (e) => {
+  if (!pasteWait) return;
+  e.preventDefault();
+  const t = e.clipboardData?.getData('text/plain') || '';
+  if (t && t !== lastClip && t.length <= 60000) { lastClip = t; ctl({ t: 'clip', s: t }); }
+  pasteWait();
+});
 function gotClip(s) {
   if (typeof s !== 'string' || !s) return;
   lastClip = s;

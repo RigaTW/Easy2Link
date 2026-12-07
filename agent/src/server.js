@@ -18,7 +18,7 @@ import { thumbnail } from './thumb.js';
 import { DEFAULT_UPDATE_REPO, INSTALLED, Updater } from './update.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.18';
+export const VERSION = '0.9.19';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');

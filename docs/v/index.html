@@ -356,7 +356,14 @@ function vkOf(e) {
   return VK_BY_CODE[c] ?? (e.keyCode && e.keyCode !== 229 ? e.keyCode : 0);
 }
 const deskHeld = new Set();
-let lastClip = null, keyChain = null;
+let lastClip = null, keyChain = null, pasteWait = null;
+document.addEventListener('paste', (e) => {
+  if (!pasteWait) return;
+  e.preventDefault();
+  const t = e.clipboardData?.getData('text/plain') || '';
+  if (t && t !== lastClip && t.length <= 60000) { lastClip = t; ctl({ t: 'clip', s: t }); }
+  pasteWait();
+});
 const releaseDeskKeys = () => { for (const k of deskHeld) ctl({ t: 'vk', a: 1, k }); deskHeld.clear(); };
 window.addEventListener('blur', releaseDeskKeys);
 
@@ -377,16 +384,22 @@ function onKey(e, isDown) {
   if (desktopMode) {
     const vk = vkOf(e);
     if (!vk) return;
-    e.preventDefault();
     const sendKey = () => { if (isDown) deskHeld.add(vk); else deskHeld.delete(vk); ctl({ t: 'vk', a: isDown ? 0 : 1, k: vk }); };
     const chain = (p) => { keyChain = p; p.then(() => { if (keyChain === p) keyChain = null; }); };
-    // Ctrl+V：先把這台裝置的剪貼簿送過去再貼上（讀剪貼簿時按的其他鍵排在後面）
-    if (isDown && vk === 86 && (e.ctrlKey || e.metaKey) && !e.repeat && navigator.clipboard?.readText && !keyChain) {
-      chain(navigator.clipboard.readText().then((t) => {
-        if (typeof t === 'string' && t && t !== lastClip && t.length <= 60000) { lastClip = t; ctl({ t: 'clip', s: t }); }
-      }).catch(() => {}).then(sendKey));
+    // Ctrl+V：不擋預設動作，讓瀏覽器觸發 paste 事件拿到這邊的剪貼簿（不用權限），送過去再按 V
+    if (isDown && vk === 86 && (e.ctrlKey || e.metaKey) && !e.repeat && !keyChain) {
+      chain(new Promise((res) => { pasteWait = () => res(true); setTimeout(() => res(false), 400); }).then(async (got) => {
+        pasteWait = null;
+        // 沒收到 paste 事件：改用 Clipboard API 讀（可能要權限），最多等 1.5 秒
+        if (!got && navigator.clipboard?.readText) {
+          const t = await Promise.race([navigator.clipboard.readText().catch(() => ''), new Promise((r) => setTimeout(() => r(''), 1500))]);
+          if (t && t !== lastClip && t.length <= 60000) { lastClip = t; ctl({ t: 'clip', s: t }); }
+        }
+        sendKey();
+      }));
       return;
     }
+    e.preventDefault();
     if (keyChain) return chain(keyChain.then(sendKey));
     sendKey();
     return;
