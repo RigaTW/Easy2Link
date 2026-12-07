@@ -1,0 +1,110 @@
+# iPhone App：在 GitHub 的 macOS 機器上編譯、簽章，上傳到 App Store Connect（TestFlight）。
+# 不需要自己的 Mac。到 GitHub「Actions → iOS → Run workflow」手動執行。
+#
+# 需要先在 GitHub 專案「Settings → Secrets and variables → Actions」設定：
+#   Secrets：
+#     APPSTORE_ISSUER_ID   App Store Connect API 金鑰的 Issuer ID
+#     APPSTORE_KEY_ID      API 金鑰的 Key ID
+#     APPSTORE_KEY_P8      API 金鑰檔（AuthKey_XXXX.p8）的完整內容
+#     APPLE_TEAM_ID        Apple 開發者帳號的 Team ID（10 碼）
+#   Variables：
+#     IOS_BUNDLE_ID        App 的 Bundle ID（例如 tw.easy2link.app），要和 App Store Connect 裡建立的 App 相同
+#
+# 自己 fork 的人：換成你自己的 Apple 開發者帳號和 Bundle ID 即可。
+name: iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: '上傳到 TestFlight（取消勾選＝只編譯檢查）'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+      ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+      KEY_P8: ${{ secrets.APPSTORE_KEY_P8 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 檢查設定
+        run: |
+          missing=""
+          [ -n "$BUNDLE_ID" ] || missing="$missing IOS_BUNDLE_ID(variable)"
+          [ -n "$TEAM_ID" ] || missing="$missing APPLE_TEAM_ID"
+          [ -n "$KEY_ID" ] || missing="$missing APPSTORE_KEY_ID"
+          [ -n "$ISSUER_ID" ] || missing="$missing APPSTORE_ISSUER_ID"
+          [ -n "$KEY_P8" ] || missing="$missing APPSTORE_KEY_P8"
+          if [ -n "$missing" ]; then echo "::error::缺少設定：$missing"; exit 1; fi
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.41.4
+          cache: true
+
+      - name: 寫入 API 金鑰
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$KEY_P8" > "$RUNNER_TEMP/keys/AuthKey.p8"
+          echo "KEY_PATH=$RUNNER_TEMP/keys/AuthKey.p8" >> "$GITHUB_ENV"
+
+      - name: 套用 Bundle ID
+        run: |
+          sed -i '' -E "s/PRODUCT_BUNDLE_IDENTIFIER = tw\.emuremote\.emuRemote(\.RunnerTests)?;/PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID\1;/" app/ios/Runner.xcodeproj/project.pbxproj
+          grep PRODUCT_BUNDLE_IDENTIFIER app/ios/Runner.xcodeproj/project.pbxproj
+
+      - name: 編譯 Flutter（不簽章）
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign --build-number=${{ github.run_number }}
+
+      - name: 封存並簽章（Xcode 自動簽章，用 API 金鑰向 Apple 取得憑證）
+        working-directory: app/ios
+        run: |
+          xcodebuild archive \
+            -workspace Runner.xcworkspace -scheme Runner -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }}
+
+      - name: 匯出並上傳到 App Store Connect
+        working-directory: app/ios
+        run: |
+          DEST=export
+          [ "${{ inputs.upload }}" = "true" ] && DEST=upload
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>$DEST</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
+
+      - name: 清除金鑰
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"

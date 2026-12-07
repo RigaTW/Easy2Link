@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -172,6 +173,14 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
   }
 
   Widget _setup(Palette p) {
+    if (Platform.isIOS) {
+      // iOS 不允許 App 在背景一直連線，Android 的背景通知服務在這裡沒辦法用
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        child: Text('iPhone 目前還收不到背景通知（iOS 不允許 App 在背景一直連線）。\nApp 開著時，下面會顯示群組裡所有電腦的通知紀錄；推播通知之後會加上。',
+            style: TextStyle(color: p.text2, fontSize: 13)),
+      );
+    }
     final s = _state;
     final on = s?.on ?? false;
     final rows = <Widget>[
