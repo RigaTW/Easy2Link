@@ -17,4 +17,11 @@ class Prefs {
       await _ch.invokeMethod('set', {'key': key, 'value': value});
     } catch (_) {}
   }
+
+  /// 觀看畫面時讓手機螢幕保持亮著（放在同一個通道，Android 與 iOS 都有）。
+  static Future<void> keepScreenOn(bool on) async {
+    try {
+      await _ch.invokeMethod('keepScreenOn', {'on': on});
+    } catch (_) {}
+  }
 }

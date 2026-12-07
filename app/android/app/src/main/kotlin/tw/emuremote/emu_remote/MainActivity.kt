@@ -52,6 +52,12 @@ class MainActivity : FlutterActivity() {
                     val ok = prefs.edit().putString(call.argument<String>("key"), call.argument<String>("value")).commit()
                     if (ok) result.success(null) else result.error("write", "設定寫入失敗", null)
                 }
+                "keepScreenOn" -> {
+                    // 觀看畫面時螢幕不要自己關掉
+                    if (call.argument<Boolean>("on") == true) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }

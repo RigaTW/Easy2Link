@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'agent_client.dart';
+import 'desktop_picker.dart';
+import 'prefs.dart';
 import 'store.dart';
 import 'theme.dart';
 
@@ -23,6 +25,7 @@ class ViewerPage extends StatefulWidget {
     required this.deviceId,
     required this.deviceName,
     this.hostName = '',
+    this.switchable = false,
   });
 
   final Endpoint endpoint;
@@ -30,6 +33,8 @@ class ViewerPage extends StatefulWidget {
   final String deviceId;
   final String deviceName;
   final String hostName;
+  /// 可以在觀看時切換螢幕或視窗（自己群組的電腦螢幕）
+  final bool switchable;
 
   @override
   State<ViewerPage> createState() => _ViewerPageState();
@@ -47,11 +52,17 @@ class _ViewerPageState extends State<ViewerPage> {
   bool _hasVideo = false;
   bool _viewOnly = false;
   // 電腦螢幕（desktop、desktop:螢幕編號）或單一視窗（win:視窗代碼）：觸控＝滑鼠左鍵，另外有鍵盤和右鍵
-  bool get _desktop => isDesktopLikeId(widget.deviceId);
+  bool get _desktop => isDesktopLikeId(_deviceId);
+  // 目前在看的（電腦螢幕可以在觀看時切換）
+  late String _deviceId = widget.deviceId;
+  late String _deviceName = widget.deviceName;
+  // 電腦螢幕的兩指放大：畫面放大倍數與位移（像素）
+  double _scale = 1;
+  Offset _pan = Offset.zero;
+  Size _size = Size.zero;
   bool _rightNext = false; // 下一次點擊當成滑鼠右鍵
   MediaStreamTrack? _audio; // 聲音（電腦，或 Android 11 以上的模擬器）
   bool _muted = false;
-  int? _rightPointer;
   String _path = ''; // 實際使用的連線路徑，例如「IPv6 直連」
   String _latency = '';
   Timer? _statsTimer;
@@ -72,6 +83,7 @@ class _ViewerPageState extends State<ViewerPage> {
   void initState() {
     super.initState();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    Prefs.keepScreenOn(true);
     _start();
   }
 
@@ -94,7 +106,7 @@ class _ViewerPageState extends State<ViewerPage> {
     _client.send({
       'type': 'watch',
       'host': widget.hostId,
-      'device': widget.deviceId,
+      'device': _deviceId,
       'quality': store.quality,
       'fps': store.fps,
     });
@@ -124,6 +136,8 @@ class _ViewerPageState extends State<ViewerPage> {
         _applyOrientation();
         break;
       case 'error':
+        // 切換清單之類的請求失敗由那個請求自己處理
+        if (m['request'] != null && m['request'] != 'watch') break;
         setState(() => _status = '錯誤：${m['message']}');
         break;
       case 'closed':
@@ -254,22 +268,210 @@ class _ViewerPageState extends State<ViewerPage> {
   }
 
   void _touch(int action, PointerEvent e, Size size) {
+    if (_desktop) return _deskTouch(action, e, size);
     final x = (e.localPosition.dx / size.width).clamp(0.0, 1.0);
     final y = (e.localPosition.dy / size.height).clamp(0.0, 1.0);
-    if (_desktop && (_rightNext || _rightPointer == e.pointer)) {
-      // 右鍵模式：這一次點擊送滑鼠右鍵
-      if (action == 0) {
-        _rightPointer = e.pointer;
-        _ctl({'t': 'mouse', 'a': 'm', 'b': 0, 'x': x, 'y': y});
-        _ctl({'t': 'mouse', 'a': 'd', 'b': 1, 'x': x, 'y': y});
-      } else if (action == 1) {
-        _ctl({'t': 'mouse', 'a': 'u', 'b': 1, 'x': x, 'y': y});
-        _rightPointer = null;
-        setState(() => _rightNext = false);
+    _ctl({'t': 'touch', 'a': action, 'id': e.pointer % 1000, 'x': x, 'y': y});
+  }
+
+  // ── 電腦螢幕的觸控 ──
+  // 一根手指＝滑鼠左鍵（按下後稍等一下，確定不是兩指手勢才送出）；
+  // 兩指捏合＝放大縮小；兩指拖曳＝放大時移動畫面、沒放大時捲動；兩指輕點＝滑鼠右鍵。
+  final Map<int, Offset> _pts = {};
+  int? _primary; // 可能變成滑鼠左鍵的那根手指
+  bool _primaryDown = false; // 已經送出滑鼠按下
+  Offset _primaryStart = Offset.zero;
+  Timer? _downTimer;
+  bool _gesture = false; // 兩指手勢進行中（直到手指都放開）
+  bool _gMoved = false;
+  double _gDist = 1, _gScale = 1;
+  Offset _gFocal = Offset.zero, _gStartFocal = Offset.zero;
+  double _wheelY = 0, _wheelX = 0;
+
+  /// 手機畫面上的點 → 電腦畫面上的位置（0～1）
+  Map<String, double> _map(Offset p) {
+    final q = (p - _pan) / _scale;
+    return {'x': (q.dx / _size.width).clamp(0.0, 1.0), 'y': (q.dy / _size.height).clamp(0.0, 1.0)};
+  }
+
+  void _mouse(String a, int b, Offset p) => _ctl({'t': 'mouse', 'a': a, 'b': b, ..._map(p)});
+
+  Offset _clampPan(Offset o, Size size, double s) => Offset(
+        o.dx.clamp(size.width * (1 - s), 0.0),
+        o.dy.clamp(size.height * (1 - s), 0.0),
+      );
+
+  void _resetZoom() {
+    _scale = 1;
+    _pan = Offset.zero;
+  }
+
+  void _sendPrimaryDown() {
+    _downTimer?.cancel();
+    if (_primary == null || _primaryDown) return;
+    _primaryDown = true;
+    final b = _rightNext ? 1 : 0;
+    _mouse('m', 0, _primaryStart);
+    _mouse('d', b, _primaryStart);
+  }
+
+  void _deskTouch(int action, PointerEvent e, Size size) {
+    _size = size;
+    final pos = e.localPosition;
+    if (action == 0) {
+      _pts[e.pointer] = pos;
+      if (_pts.length == 1 && !_gesture) {
+        _primary = e.pointer;
+        _primaryDown = false;
+        _primaryStart = pos;
+        _downTimer?.cancel();
+        _downTimer = Timer(const Duration(milliseconds: 120), _sendPrimaryDown);
+      } else if (_pts.length == 2) {
+        // 第二根手指：改成兩指手勢，已經按下的滑鼠先放開
+        _downTimer?.cancel();
+        if (_primary != null && _primaryDown) {
+          _mouse('u', _rightNext ? 1 : 0, _pts[_primary] ?? _primaryStart);
+          if (_rightNext) setState(() => _rightNext = false);
+        }
+        _primary = null;
+        _primaryDown = false;
+        _gesture = true;
+        _gMoved = false;
+        final v = _pts.values.toList();
+        _gDist = (v[0] - v[1]).distance.clamp(1.0, double.infinity);
+        _gScale = _scale;
+        _gFocal = _gStartFocal = (v[0] + v[1]) / 2;
+        _wheelX = _wheelY = 0;
       }
       return;
     }
-    _ctl({'t': 'touch', 'a': action, 'id': e.pointer % 1000, 'x': x, 'y': y});
+    if (action == 2) {
+      if (!_pts.containsKey(e.pointer)) return;
+      _pts[e.pointer] = pos;
+      if (_gesture) {
+        if (_pts.length < 2) return;
+        final v = _pts.values.take(2).toList();
+        final dist = (v[0] - v[1]).distance;
+        final focal = (v[0] + v[1]) / 2;
+        final delta = focal - _gFocal;
+        _gFocal = focal;
+        if ((dist - _gDist).abs() > 12 || (focal - _gStartFocal).distance > 12) _gMoved = true;
+        final ns = (_gScale * dist / _gDist).clamp(1.0, 5.0);
+        if (ns != _scale || _scale > 1) {
+          // 以兩指中心為準放大，並跟著兩指移動
+          final c = (focal - delta - _pan) / _scale;
+          setState(() {
+            _pan = _clampPan(focal - c * ns, size, ns);
+            _scale = ns;
+          });
+        } else {
+          // 沒放大：兩指拖曳＝捲動（手指往下＝往上捲）
+          _wheelY += delta.dy * 4;
+          _wheelX -= delta.dx * 4;
+          final at = _map(focal);
+          if (_wheelY.abs() >= 40 || _wheelX.abs() >= 40) {
+            _ctl({'t': 'wheel', 'dy': _wheelY.round(), 'dx': _wheelX.round(), ...at});
+            _wheelX = _wheelY = 0;
+          }
+        }
+        return;
+      }
+      if (e.pointer != _primary) return;
+      if (!_primaryDown) {
+        if ((pos - _primaryStart).distance < 10) return;
+        _sendPrimaryDown();
+      }
+      _mouse('m', 0, pos);
+      return;
+    }
+    // 放開或取消
+    _pts.remove(e.pointer);
+    if (e.pointer == _primary) {
+      _downTimer?.cancel();
+      if (!_primaryDown) _sendPrimaryDown();
+      _mouse('u', _rightNext ? 1 : 0, pos);
+      _primary = null;
+      _primaryDown = false;
+      if (_rightNext) setState(() => _rightNext = false);
+    }
+    if (_gesture && _pts.isEmpty) {
+      _gesture = false;
+      if (!_gMoved) {
+        // 兩指輕點＝滑鼠右鍵
+        _mouse('m', 0, _gStartFocal);
+        _mouse('d', 1, _gStartFocal);
+        _mouse('u', 1, _gStartFocal);
+      }
+    }
+  }
+
+  /// 切換要看的螢幕或視窗
+  Future<void> _switchTarget() async {
+    (String, String)? pick;
+    try {
+      pick = await pickDesktopTarget(context, _client,
+          hostId: widget.hostId, hostName: widget.hostName.isEmpty ? '電腦' : widget.hostName, current: _deviceId);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('讀取視窗失敗：$e')));
+      return;
+    }
+    if (pick == null || !mounted || pick.$1 == _deviceId) return;
+    setState(() {
+      _deviceId = pick!.$1;
+      _deviceName = pick.$2;
+      _resetZoom();
+    });
+    _watch();
+  }
+
+  /// 組合鍵：先按住修飾鍵，再按一下按鍵
+  void _combo(List<int> mods, int vk) {
+    for (final m in mods) {
+      _ctl({'t': 'vk', 'a': 0, 'k': m});
+    }
+    _vk(vk);
+    for (final m in mods.reversed) {
+      _ctl({'t': 'vk', 'a': 1, 'k': m});
+    }
+  }
+
+  /// 更多按鍵：點了不會關掉，可以連按
+  void _moreKeys() {
+    const ctrl = 17, alt = 18, shift = 16, win = 91;
+    final keys = <(String, List<int>, int)>[
+      ('Esc', [], 27), ('Tab', [], 9), ('Space', [], 32), ('Del', [], 46),
+      ('←', [], 37), ('↑', [], 38), ('↓', [], 40), ('→', [], 39),
+      ('Home', [], 36), ('End', [], 35), ('PgUp', [], 33), ('PgDn', [], 34),
+      ('Ctrl+C', [ctrl], 67), ('Ctrl+X', [ctrl], 88), ('Ctrl+Z', [ctrl], 90), ('Ctrl+Y', [ctrl], 89),
+      ('Ctrl+A', [ctrl], 65), ('Ctrl+S', [ctrl], 83), ('Ctrl+F', [ctrl], 70), ('Shift+Tab', [shift], 9),
+      ('Alt+Tab', [alt], 9), ('Alt+F4', [alt], 115), ('Win', [], win), ('Win+D', [win], 68),
+      for (var i = 1; i <= 12; i++) ('F$i', <int>[], 111 + i),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      barrierColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (c) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.6),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
+            child: Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final k in keys)
+                SizedBox(
+                  width: 78,
+                  height: 40,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                    onPressed: () => _combo(k.$2, k.$3),
+                    child: Text(k.$1, style: const TextStyle(fontSize: 13)),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
   }
 
   String? _lastClip;
@@ -355,6 +557,8 @@ class _ViewerPageState extends State<ViewerPage> {
   @override
   void dispose() {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    Prefs.keepScreenOn(false);
+    _downTimer?.cancel();
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     _statsTimer?.cancel();
     _hideTimer?.cancel();
@@ -399,6 +603,16 @@ class _ViewerPageState extends State<ViewerPage> {
           sep,
           _key(p, Icons.backspace_outlined, '刪除', () => _vk(8)),
           sep,
+          _key(p, Icons.keyboard_command_key, '更多按鍵（Esc、方向鍵、Ctrl+C、F1～F12…）', _moreKeys),
+          sep,
+          if (_scale > 1) ...[
+            _key(p, Icons.zoom_out_map, '還原大小', () => setState(_resetZoom)),
+            sep,
+          ],
+          if (widget.switchable) ...[
+            _key(p, Icons.swap_horiz, '切換螢幕或視窗', _switchTarget),
+            sep,
+          ],
           if (_audio != null) ...[
             _key(p, _muted ? Icons.volume_off_outlined : Icons.volume_up_outlined, _muted ? '開啟聲音' : '靜音', () {
               setState(() => _muted = !_muted);
@@ -440,13 +654,25 @@ class _ViewerPageState extends State<ViewerPage> {
         child: LayoutBuilder(
           builder: (context, c) {
             final size = Size(c.maxWidth, c.maxHeight);
+            // 畫面大小變了（轉向）時，放大後的位置不要跑出範圍
+            _size = size;
+            _pan = _clampPan(_pan, size, _scale);
             return Listener(
               behavior: HitTestBehavior.opaque,
               onPointerDown: (e) => _touch(0, e, size),
               onPointerMove: (e) => _touch(2, e, size),
               onPointerUp: (e) => _touch(1, e, size),
               onPointerCancel: (e) => _touch(1, e, size),
-              child: RTCVideoView(_renderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain),
+              child: ClipRect(
+                child: Transform.translate(
+                  offset: _pan,
+                  child: Transform.scale(
+                    scale: _scale,
+                    alignment: Alignment.topLeft,
+                    child: RTCVideoView(_renderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain),
+                  ),
+                ),
+              ),
             );
           },
         ),
@@ -474,7 +700,7 @@ class _ViewerPageState extends State<ViewerPage> {
           const SizedBox(width: 10),
           Container(width: 6, height: 6, decoration: BoxDecoration(color: _hasVideo ? p.live : p.text3, shape: BoxShape.circle)),
           const SizedBox(width: 8),
-          Text(widget.deviceName, style: TextStyle(color: p.text, fontWeight: FontWeight.w600, fontSize: 13)),
+          Text(_deviceName, style: TextStyle(color: p.text, fontWeight: FontWeight.w600, fontSize: 13)),
           if (widget.hostName.isNotEmpty) ...[
             const SizedBox(width: 8),
             Text(widget.hostName, style: TextStyle(color: p.text2, fontSize: 13)),
@@ -505,8 +731,9 @@ class _ViewerPageState extends State<ViewerPage> {
     final notePanel = note.isEmpty
         ? null
         : _panel(p, Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7), child: Text(note, style: TextStyle(color: p.text, fontSize: 13))));
-    final keysV = _panel(p, Column(mainAxisSize: MainAxisSize.min, children: keyList(true)));
-    final keysH = _panel(p, Row(mainAxisSize: MainAxisSize.min, children: keyList(false)));
+    // 按鍵多的時候放不下就可以滑動
+    final keysV = _panel(p, SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: keyList(true))));
+    final keysH = _panel(p, SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(mainAxisSize: MainAxisSize.min, children: keyList(false))));
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -636,7 +863,7 @@ class _ViewerPageState extends State<ViewerPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 6, 9),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(widget.deviceName,
+              Text(_deviceName,
                   maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text, fontWeight: FontWeight.w600, fontSize: 13)),
               const SizedBox(height: 2),
               Row(children: [

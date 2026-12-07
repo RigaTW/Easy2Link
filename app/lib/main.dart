@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'agent_client.dart';
 import 'alerts_page.dart';
+import 'desktop_picker.dart';
 import 'native.dart';
 import 'scan_page.dart';
 import 'store.dart';
@@ -362,9 +363,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _open(Endpoint ep, String hostId, String deviceId, String name, {String hostName = ''}) async {
+  Future<void> _open(Endpoint ep, String hostId, String deviceId, String name, {String hostName = '', bool switchable = false}) async {
     await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => ViewerPage(endpoint: ep, hostId: hostId, deviceId: deviceId, deviceName: name, hostName: hostName),
+      builder: (_) => ViewerPage(
+          endpoint: ep, hostId: hostId, deviceId: deviceId, deviceName: name, hostName: hostName, switchable: switchable),
     ));
     // 連線時可能學到新的位址順序或網路身分，存起來
     if (store.member != null) await store.saveMember(store.member, store.groupName);
@@ -380,55 +382,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// 電腦螢幕：選要看的螢幕（有好幾個時）或個別視窗。
   Future<void> _desktopMenu(EmuHost h, EmuDevice d) async {
     final client = AgentClient(store.member!);
-    List monitors = [], windows = [];
+    (String, String)? pick;
     try {
       await client.connect();
-      final r = await Future.wait([
-        client.request({'type': 'monitorList', 'host': h.id}, 'monitors').catchError((_) => <String, dynamic>{}),
-        client.request({'type': 'windowList', 'host': h.id}, 'windows'),
-      ]);
-      monitors = (r[0]['monitors'] as List?) ?? [];
-      windows = (r[1]['windows'] as List?) ?? [];
+      if (!mounted) return;
+      pick = await pickDesktopTarget(context, client, hostId: h.id, hostName: h.name, desktopName: d.name);
     } catch (e) {
       _snack('讀取視窗失敗：$e');
       return;
     } finally {
       client.close();
     }
-    if (!mounted) return;
-    final pick = await showModalBottomSheet<(String, String)>(
-      context: context,
-      isScrollControlled: true,
-      builder: (c) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.8),
-          child: ListView(shrinkWrap: true, children: [
-            ListTile(title: Text(h.name, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: const Text('選要看的螢幕或視窗')),
-            if (monitors.length < 2)
-              ListTile(leading: const Icon(Icons.desktop_windows_outlined), title: const Text('整個螢幕'), onTap: () => Navigator.pop(c, ('desktop', d.name))),
-            if (monitors.length >= 2)
-              for (final m in monitors)
-                ListTile(
-                  leading: const Icon(Icons.desktop_windows_outlined),
-                  title: Text('螢幕 ${(m['index'] as num) + 1}${m['primary'] == true ? '（主螢幕）' : ''}'),
-                  subtitle: Text('${m['width']}×${m['height']}'),
-                  onTap: () => Navigator.pop(c, (m['id'] as String, '電腦螢幕 ${(m['index'] as num) + 1}')),
-                ),
-            const Divider(height: 1),
-            const ListTile(dense: true, title: Text('個別視窗（被擋住也看得到，只傳那個程式的聲音）')),
-            for (final w in windows)
-              ListTile(
-                leading: const Icon(Icons.web_asset_outlined),
-                title: Text('${w['title']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text('${w['exe']}${w['minimized'] == true ? ' · 縮到最小' : ''}${w['elevated'] == true ? ' · 系統管理員權限' : ''}'),
-                onTap: () => Navigator.pop(c, (w['id'] as String, '${w['title']}')),
-              ),
-            if (windows.isEmpty) const ListTile(title: Text('沒有可以觀看的視窗')),
-          ]),
-        ),
-      ),
-    );
-    if (pick != null) _open(store.member!, h.id, pick.$1, pick.$2, hostName: h.name);
+    if (pick != null) _open(store.member!, h.id, pick.$1, pick.$2, hostName: h.name, switchable: true);
   }
 
   Future<void> _deviceMenu(EmuHost h, EmuDevice d) async {
@@ -509,7 +474,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ? '${h.friendName ?? h.name} 分享 · ${d.mode == 'control' ? '可以操作' : '只能觀看'}'
         : '${h.name} · ${prettyProduct(d.product)}';
     return InkWell(
-      onTap: () => _open(store.member!, h.id, d.id, d.name, hostName: h.name),
+      onTap: () => _open(store.member!, h.id, d.id, d.name, hostName: h.name, switchable: !h.friend && d.id == 'desktop'),
       onLongPress: d.product == 'desktop' ? (h.friend || d.id != 'desktop' ? null : () => _desktopMenu(h, d)) : () => _deviceMenu(h, d),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),

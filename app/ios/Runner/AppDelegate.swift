@@ -23,6 +23,10 @@ import UIKit
       case "set":
         UserDefaults.standard.set(args?["value"] as? String, forKey: "emu_remote." + key)
         result(nil)
+      case "keepScreenOn":
+        // 觀看畫面時螢幕不要自己關掉
+        UIApplication.shared.isIdleTimerDisabled = (args?["on"] as? Bool) ?? false
+        result(nil)
       default:
         result(FlutterMethodNotImplemented)
       }
