@@ -1,0 +1,18 @@
+{
+  "name": "emu-agent",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "dependencies": {
+    "qrcode-generator": "^2.0.4",
+    "werift": "^0.29.3",
+    "ws": "^8.23.1"
+  }
+}

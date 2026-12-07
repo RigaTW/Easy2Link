@@ -1,0 +1,11 @@
+﻿Easy2Link 以 GNU General Public License v3.0 授權，原始碼與授權全文見專案網站。
+
+Easy2Link 使用的第三方開源元件
+
+- Node.js (runtime\node.exe) — MIT License — https://nodejs.org
+- Android Debug Bridge (runtime\adb) — Apache License 2.0 — Android Open Source Project，授權全文見 runtime\adb\NOTICE.txt
+- scrcpy server (agent\vendor\scrcpy-server) v5.0.1 — Apache License 2.0 — https://github.com/Genymobile/scrcpy
+- werift — MIT License — https://github.com/shinyoshiaki/werift-webrtc
+- ws — MIT License — https://github.com/websockets/ws
+- qrcode-generator — MIT License — https://github.com/kazuhikoarase/qrcode-generator
+- 其餘 node_modules 內套件的授權見各自資料夾中的 LICENSE 檔

@@ -1,0 +1,291 @@
+import { EventEmitter } from 'node:events';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { adbS, adbSpawn } from './adb.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const SERVER_FILE = process.env.SCRCPY_SERVER || path.resolve(HERE, '..', 'vendor', 'scrcpy-server');
+export const SERVER_VERSION = '5.0.1';
+// 每次啟動用自己的檔名：scrcpy 結束時（cleanup=true）會刪掉自己的伺服器檔，
+// 共用同一個檔名的話，舊的那份結束時會刪到新推上去的檔案，新的就啟動不了
+const devicePath = (scid) => `/data/local/tmp/emu-remote-scrcpy-${scid}.jar`;
+
+const MSG_INJECT_KEYCODE = 0;
+const MSG_INJECT_TOUCH = 2;
+const MSG_BACK_OR_SCREEN_ON = 4;
+const MSG_RESET_VIDEO = 17;
+
+// 編碼器不接受指定 H.264 profile 的模擬器（例如 MuMu 只有舊式 OMX.google.h264.encoder），改用預設設定
+const NO_PROFILE = new Set();
+const WITH_PROFILE = 'profile=1,i-frame-interval:float=2';
+const PLAIN = 'i-frame-interval:float=2';
+
+export const KEYCODES = { home: 3, back: 4, recents: 187, power: 26, volup: 24, voldown: 25 };
+
+class Reader {
+  constructor(socket) {
+    this.chunks = [];
+    this.length = 0;
+    this.waiter = null;
+    this.ended = false;
+    socket.on('data', (d) => {
+      this.chunks.push(d);
+      this.length += d.length;
+      this._wake();
+    });
+    const end = () => {
+      this.ended = true;
+      this._wake();
+    };
+    socket.on('end', end);
+    socket.on('close', end);
+    socket.on('error', end);
+  }
+  _wake() {
+    const w = this.waiter;
+    this.waiter = null;
+    if (w) w();
+  }
+  async read(n) {
+    while (this.length < n) {
+      if (this.ended) throw new Error('socket closed');
+      await new Promise((r) => (this.waiter = r));
+    }
+    const all = this.chunks.length === 1 ? this.chunks[0] : Buffer.concat(this.chunks);
+    const out = all.subarray(0, n);
+    const rest = all.subarray(n);
+    this.chunks = rest.length ? [rest] : [];
+    this.length = rest.length;
+    return Buffer.from(out);
+  }
+}
+
+function connect(port) {
+  return new Promise((resolve, reject) => {
+    const s = net.connect({ host: '127.0.0.1', port }, () => resolve(s));
+    s.once('error', reject);
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export class ScrcpySession extends EventEmitter {
+  constructor(serial, opts = {}) {
+    super();
+    this.serial = serial;
+    this.opts = { maxSize: 1280, maxFps: 30, bitRate: 4_000_000, ...opts };
+    this.scid = Math.floor(Math.random() * 0x7fffffff).toString(16).padStart(8, '0');
+    this.port = 0;
+    this.width = 0;
+    this.height = 0;
+    this.config = null;
+    this.deviceName = '';
+    this.closed = false;
+    this.lastReset = 0;
+  }
+
+  async start() {
+    for (let attempt = 0; ; attempt++) {
+      this.codecError = false;
+      try {
+        await this._startOnce();
+        return this;
+      } catch (e) {
+        this._teardown();
+        if (this.closed) throw e;
+        if (attempt === 0 && this.codecError && !this.opts.codecOptions && !NO_PROFILE.has(this.serial)) {
+          NO_PROFILE.add(this.serial);
+          this.emit('log', '編碼器不支援指定的 H.264 profile，改用預設設定重試');
+          continue;
+        }
+        this.close(e.message);
+        throw e;
+      }
+    }
+  }
+
+  async _startOnce() {
+    this.scid = Math.floor(Math.random() * 0x7fffffff).toString(16).padStart(8, '0');
+    this.starting = true;
+    let failStart;
+    const failed = new Promise((_, reject) => (failStart = reject));
+    failed.catch(() => {});
+    // 啟動途中出錯：讓 start() 決定要不要重試；啟動完成後出錯：關閉連線
+    const fail = (reason) => (this.starting ? failStart(new Error(reason)) : this.close(reason));
+    await adbS(this.serial, ['push', SERVER_FILE, devicePath(this.scid)], { timeout: 30000 });
+    const fwd = await adbS(this.serial, ['forward', 'tcp:0', `localabstract:scrcpy_${this.scid}`]);
+    this.port = Number(fwd.trim());
+    if (!this.port) throw new Error(`adb forward 失敗：${fwd}`);
+
+    const o = this.opts;
+    const args = [
+      'shell',
+      `CLASSPATH=${devicePath(this.scid)}`,
+      'app_process', '/', 'com.genymobile.scrcpy.Server', SERVER_VERSION,
+      `scid=${this.scid}`,
+      'log_level=info',
+      'tunnel_forward=true',
+      'audio=false',
+      'control=true',
+      'video_codec=h264',
+      `max_size=${o.maxSize}`,
+      `max_fps=${o.maxFps}`,
+      `video_bit_rate=${o.bitRate}`,
+      `video_codec_options=${o.codecOptions || (NO_PROFILE.has(this.serial) ? PLAIN : WITH_PROFILE)}`,
+      'stay_awake=true',
+      'cleanup=true',
+    ];
+    const proc = (this.proc = adbSpawn(this.serial, args));
+    const onLog = (d) => {
+      const text = d.toString().trim();
+      if (/CodecException|Capture\/encoding error/.test(text)) this.codecError = true;
+      this.emit('log', text);
+    };
+    proc.stdout.on('data', onLog);
+    proc.stderr.on('data', onLog);
+    proc.on('exit', () => proc === this.proc && fail('server exited'));
+
+    let video;
+    let lastErr;
+    for (let i = 0; i < 50 && !this.closed; i++) {
+      try {
+        const s = await connect(this.port);
+        const r = new Reader(s);
+        await r.read(1);
+        video = { socket: s, reader: r };
+        break;
+      } catch (e) {
+        lastErr = e;
+        await sleep(100);
+      }
+    }
+    if (!video) {
+      throw new Error(`cannot connect to scrcpy server: ${lastErr?.message}`);
+    }
+    this.video = video;
+    this.control = await connect(this.port);
+    this.control.on('data', () => {});
+    this.control.on('error', () => {});
+
+    const meta = await video.reader.read(64);
+    this.deviceName = meta.subarray(0, meta.indexOf(0) >= 0 ? meta.indexOf(0) : 64).toString('utf8');
+    const codec = (await video.reader.read(4)).readUInt32BE(0);
+    if (codec !== 0x68323634) throw new Error(`unexpected codec 0x${codec.toString(16)}`);
+    this._loop(video).catch((e) => video === this.video && fail(e.message));
+    let t;
+    await Promise.race([
+      failed,
+      new Promise((resolve, reject) => {
+        t = setTimeout(() => reject(new Error('no video size')), 10000);
+        this.once('size', resolve);
+      }),
+    ]).finally(() => clearTimeout(t));
+    this.starting = false;
+  }
+
+  async _loop(video) {
+    const r = video.reader;
+    while (!this.closed) {
+      const head = await r.read(12);
+      if (head[0] & 0x80) {
+        this.width = head.readUInt32BE(4);
+        this.height = head.readUInt32BE(8);
+        this.emit('size', this.width, this.height);
+        continue;
+      }
+      const ptsAndFlags = head.readBigUInt64BE(0);
+      const size = head.readUInt32BE(8);
+      const data = await r.read(size);
+      const isConfig = (ptsAndFlags & (1n << 62n)) !== 0n;
+      const isKey = (ptsAndFlags & (1n << 61n)) !== 0n;
+      const pts = Number(ptsAndFlags & ((1n << 61n) - 1n));
+      if (isConfig) {
+        this.config = data;
+        continue;
+      }
+      const payload = isKey && this.config ? Buffer.concat([this.config, data]) : data;
+      this.emit('frame', { data: payload, pts, key: isKey });
+    }
+  }
+
+  _send(buf) {
+    if (this.control && !this.control.destroyed) this.control.write(buf);
+  }
+
+  touch(action, pointerId, nx, ny) {
+    if (!this.width) return;
+    const x = Math.max(0, Math.min(this.width - 1, Math.round(nx * this.width)));
+    const y = Math.max(0, Math.min(this.height - 1, Math.round(ny * this.height)));
+    const b = Buffer.alloc(32);
+    b.writeUInt8(MSG_INJECT_TOUCH, 0);
+    b.writeUInt8(action, 1);
+    b.writeBigUInt64BE(BigInt(pointerId), 2);
+    b.writeInt32BE(x, 10);
+    b.writeInt32BE(y, 14);
+    b.writeUInt16BE(this.width, 18);
+    b.writeUInt16BE(this.height, 20);
+    b.writeUInt16BE(action === 1 ? 0 : 0xffff, 22);
+    b.writeUInt32BE(0, 24);
+    b.writeUInt32BE(0, 28);
+    this._send(b);
+  }
+
+  key(name) {
+    if (name === 'back') {
+      for (const action of [0, 1]) this._send(Buffer.from([MSG_BACK_OR_SCREEN_ON, action]));
+      return;
+    }
+    const code = KEYCODES[name];
+    if (code === undefined) return;
+    for (const action of [0, 1]) {
+      const b = Buffer.alloc(14);
+      b.writeUInt8(MSG_INJECT_KEYCODE, 0);
+      b.writeUInt8(action, 1);
+      b.writeUInt32BE(code, 2);
+      b.writeUInt32BE(0, 6);
+      b.writeUInt32BE(0, 10);
+      this._send(b);
+    }
+  }
+
+  /** 鍵盤按鍵：action 0＝按下、1＝放開；code 是 Android KEYCODE；meta 是 Android metaState。 */
+  keycode(action, code, meta = 0, repeat = 0) {
+    if (!Number.isInteger(code) || code <= 0 || code > 400) return;
+    const b = Buffer.alloc(14);
+    b.writeUInt8(MSG_INJECT_KEYCODE, 0);
+    b.writeUInt8(action ? 1 : 0, 1);
+    b.writeUInt32BE(code, 2);
+    b.writeUInt32BE(repeat >>> 0, 6);
+    b.writeUInt32BE(meta >>> 0, 10);
+    this._send(b);
+  }
+
+  requestKeyframe() {
+    const now = Date.now();
+    if (now - this.lastReset < 1000) return;
+    this.lastReset = now;
+    this._send(Buffer.from([MSG_RESET_VIDEO]));
+  }
+
+  /** 結束這一次的連線（不通知外面；start() 重試時也會用） */
+  _teardown() {
+    const { video, control, proc, port } = this;
+    this.video = this.control = this.proc = null;
+    this.port = 0;
+    video?.socket.destroy();
+    control?.destroy();
+    try {
+      proc?.kill();
+    } catch {}
+    if (port) adbS(this.serial, ['forward', '--remove', `tcp:${port}`]).catch(() => {});
+  }
+
+  close(reason = 'closed') {
+    if (this.closed) return;
+    this.closed = true;
+    this.starting = false;
+    this._teardown();
+    this.emit('close', reason);
+  }
+}

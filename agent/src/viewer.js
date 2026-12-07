@@ -1,0 +1,215 @@
+import {
+  H264Packetizer,
+  MediaStreamTrack,
+  RTCPeerConnection,
+  RTCRtpCodecParameters,
+} from 'werift';
+import { ScrcpySession } from './scrcpy.js';
+import { keymapFor } from './keymap.js';
+
+const sessions = new Map();
+
+// STUN（查對外位址，用來打洞）、IPv6、固定的 UDP 埠範圍（UPnP 開的就是這段）
+let iceConfig = {};
+export function setIceConfig({ stun = [], ports } = {}) {
+  iceConfig = {
+    iceServers: stun.map((urls) => ({ urls })),
+    iceUseIpv4: true,
+    iceUseIpv6: true,
+    ...(ports ? { icePortRange: ports } : {}),
+  };
+}
+
+// 畫質選項：maxSize 0 = 模擬器原始解析度。
+// 模擬器裡只有軟體編碼器，實測（雷電 14、6 核）：
+//   720p：30fps 約 30 ms、60fps 約 40 ms；900p 30fps 約 40 ms；
+//   1080p 30fps 60～600 ms 不穩定，60fps 會一路累積到 0.5 秒以上。
+// 2026-12 再測（雷電 14、遊戲執行中）：1080p 24fps 畫面間隔誤差 p95 約 15 ms（順），30fps 約 120 ms（會頓）。
+// 所以 900p 固定 30fps、1080p 以上壓到 24fps（fpsCap），只有 max60 的可以選 60fps。
+export const QUALITIES = {
+  original: { maxSize: 0, bitRate: 5_000_000, max60: false, fpsCap: 24 },
+  1080: { maxSize: 1920, bitRate: 5_000_000, max60: false, fpsCap: 24 },
+  900: { maxSize: 1600, bitRate: 5_000_000, max60: false },
+  720: { maxSize: 1280, bitRate: 4_000_000, max60: true },
+  540: { maxSize: 960, bitRate: 2_000_000, max60: true },
+};
+
+export function normalizeQuality(q = {}) {
+  const quality = QUALITIES[q.quality] ? String(q.quality) : '720';
+  const fps = Number(q.fps) === 60 && QUALITIES[quality].max60 ? 60 : Math.min(30, QUALITIES[quality].fpsCap || 30);
+  return { quality, fps };
+}
+
+async function getSession(serial, q) {
+  const key = `${serial}|${q.quality}|${q.fps}`;
+  let entry = sessions.get(key);
+  if (entry) return entry.promise;
+  const preset = QUALITIES[q.quality];
+  const s = new ScrcpySession(serial, {
+    maxSize: preset.maxSize,
+    maxFps: q.fps,
+    bitRate: Math.round(preset.bitRate * (q.fps === 60 ? 1.5 : 1)),
+  });
+  entry = { key, session: s, viewers: new Set(), promise: null };
+  entry.promise = s.start().then(() => s);
+  sessions.set(key, entry);
+  s.on('log', (l) => console.log(`[${serial}]`, l));
+  s.on('close', (reason) => {
+    console.log(`[${key}] session closed: ${reason}`);
+    sessions.delete(key);
+    for (const v of entry.viewers) v.close();
+  });
+  try {
+    return await entry.promise;
+  } catch (e) {
+    sessions.delete(key);
+    s.close();
+    throw e;
+  }
+}
+
+function releaseSession(key, viewer) {
+  const entry = sessions.get(key);
+  if (!entry) return;
+  entry.viewers.delete(viewer);
+  if (entry.viewers.size === 0) {
+    setTimeout(() => {
+      const e = sessions.get(key);
+      if (e && e.viewers.size === 0) e.session.close('no viewers');
+    }, 15000);
+  }
+}
+
+const h264 = () =>
+  new RTCRtpCodecParameters({
+    mimeType: 'video/H264',
+    clockRate: 90000,
+    rtcpFeedback: [{ type: 'nack' }, { type: 'nack', parameter: 'pli' }, { type: 'goog-remb' }],
+    parameters: 'profile-level-id=42e02a;packetization-mode=1;level-asymmetry-allowed=1',
+  });
+
+export class Viewer {
+  constructor(serial, send, { quality, fps, allowControl = true } = {}) {
+    this.serial = serial;
+    this.send = send;
+    this.q = normalizeQuality({ quality, fps });
+    this.key = `${serial}|${this.q.quality}|${this.q.fps}`;
+    this.allowControl = allowControl;
+    this.closed = false;
+  }
+
+  async start() {
+    const session = await getSession(this.serial, this.q);
+    this.session = session;
+    sessions.get(this.key)?.viewers.add(this);
+
+    const pc = new RTCPeerConnection({ codecs: { video: [h264()] }, ...iceConfig });
+    this.pc = pc;
+    const track = new MediaStreamTrack({ kind: 'video' });
+    const transceiver = pc.addTransceiver(track, { direction: 'sendonly' });
+    const packetizer = new H264Packetizer({ inputFormat: 'annexb' });
+
+    transceiver.sender.onPictureLossIndication.subscribe(() => session.requestKeyframe());
+
+    let gotKey = false;
+    this.onFrame = ({ data, pts, key }) => {
+      if (pc.connectionState !== 'connected') return;
+      if (!gotKey) {
+        if (!key) return;
+        gotKey = true;
+      }
+      const ts = Math.floor((pts * 9) / 100) >>> 0;
+      for (const p of packetizer.packetize(data, ts, { isKeyframe: key })) track.writeRtp(p);
+    };
+    session.on('frame', this.onFrame);
+
+    const dc = pc.createDataChannel('control');
+    this.dc = dc;
+    dc.onMessage.subscribe((raw) => this.handleControl(raw.toString()));
+
+    pc.connectionStateChange.subscribe((state) => {
+      console.log(`[${this.serial}] viewer ${state}`);
+      if (state === 'connected') {
+        gotKey = false;
+        session.requestKeyframe();
+        setTimeout(() => session.requestKeyframe(), 1200);
+      }
+      if (state === 'failed' || state === 'closed') this.close();
+    });
+
+    await pc.setLocalDescription(await pc.createOffer());
+    if (pc.iceGatheringState !== 'complete') {
+      await new Promise((r) => {
+        const sub = pc.iceGatheringStateChange.subscribe((s) => {
+          if (s === 'complete') {
+            sub.unSubscribe?.();
+            r();
+          }
+        });
+        setTimeout(r, 3000);
+      });
+    }
+    this.send({
+      type: 'offer',
+      sdp: pc.localDescription.sdp,
+      width: session.width,
+      height: session.height,
+      name: session.deviceName,
+      quality: this.q.quality,
+      fps: this.q.fps,
+      viewOnly: !this.allowControl,
+    });
+    this.onSize = (w, h) => this.send({ type: 'size', width: w, height: h });
+    session.on('size', this.onSize);
+  }
+
+  async answer(sdp) {
+    await this.pc.setRemoteDescription({ type: 'answer', sdp });
+  }
+
+  async addCandidate(c) {
+    if (c && c.candidate) await this.pc.addIceCandidate(c).catch(() => {});
+  }
+
+  handleControl(text) {
+    if (!this.allowControl) return;
+    let m;
+    try {
+      m = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (m.t === 'touch') this.session.touch(m.a, m.id ?? 0, m.x, m.y);
+    else if (m.t === 'key') this.session.key(m.k);
+    else if (m.t === 'kc') this.session.keycode(m.a, m.c, m.m, m.r);
+    else if (m.t === 'keymap?') this.pushKeymap(true);
+  }
+
+  /** 送出前景 App 的雷電按鍵映射；之後每 3 秒檢查前景 App 有沒有換。 */
+  async pushKeymap(force = false) {
+    if (this.closed || !this.dc) return;
+    clearTimeout(this.keymapTimer);
+    try {
+      const km = await keymapFor(this.serial);
+      const sig = `${km.package}|${km.name}`;
+      if (force || sig !== this.keymapSig) {
+        this.keymapSig = sig;
+        this.dc.send(JSON.stringify({ t: 'keymap', ...km }));
+      }
+    } catch (e) {
+      console.warn(`[${this.serial}] 按鍵映射讀取失敗`, e.message);
+    }
+    if (!this.closed) this.keymapTimer = setTimeout(() => this.pushKeymap(), 3000);
+  }
+
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    clearTimeout(this.keymapTimer);
+    if (this.onFrame) this.session?.off('frame', this.onFrame);
+    if (this.onSize) this.session?.off('size', this.onSize);
+    this.pc?.close().catch?.(() => {});
+    releaseSession(this.key, this);
+    this.send({ type: 'closed' });
+  }
+}

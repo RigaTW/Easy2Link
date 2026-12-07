@@ -1,0 +1,141 @@
+﻿# 打包 Easy2Link Windows 安裝檔：windows\dist\Easy2LinkSetup.exe
+param(
+    [string]$Work = (Join-Path $env:TEMP 'emuremote-build')
+)
+$ErrorActionPreference = 'Stop'
+$Root = Split-Path $PSScriptRoot -Parent
+$Agent = Join-Path $Root 'agent'
+$Dist = Join-Path $PSScriptRoot 'dist'
+$Stage = Join-Path $Work 'stage'
+$Pkg = Join-Path $Work 'pkg'
+
+Write-Host '== 確認更新簽章金鑰'
+& node (Join-Path $PSScriptRoot 'sign-manifest.mjs') --ensure-key
+if ($LASTEXITCODE -ne 0) { throw '更新簽章金鑰有問題' }
+
+Write-Host '== 準備 adb'
+$AdbDir = Join-Path $Agent 'vendor\adb'
+if (-not (Test-Path (Join-Path $AdbDir 'adb.exe'))) {
+    # adb 不放進原始碼庫，第一次打包時從 Google 官方下載 Android SDK Platform-Tools
+    $zip = Join-Path $env:TEMP 'platform-tools-windows.zip'
+    $tmp = Join-Path $env:TEMP 'platform-tools-extract'
+    Invoke-WebRequest 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip' -OutFile $zip -UseBasicParsing
+    if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+    Expand-Archive $zip $tmp
+    New-Item -ItemType Directory -Force $AdbDir | Out-Null
+    foreach ($f in 'adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll', 'NOTICE.txt') { Copy-Item (Join-Path $tmp "platform-tools\$f") $AdbDir }
+    Remove-Item $zip, $tmp -Recurse -Force
+}
+
+Write-Host '== 產生圖示'
+& (Join-Path $PSScriptRoot 'make-icons.ps1') -Root $Root
+
+Write-Host '== 清理暫存'
+if (Test-Path $Work) { Remove-Item $Work -Recurse -Force }
+New-Item -ItemType Directory -Force $Stage, $Pkg, $Dist | Out-Null
+
+Write-Host '== 編譯工作列程式'
+$csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+& $csc /nologo /target:winexe /optimize+ /codepage:65001 `
+    "/win32icon:$PSScriptRoot\tray\Easy2Link.ico" `
+    "/resource:$PSScriptRoot\tray\Easy2Link.ico,Easy2Link.ico" `
+    "/out:$Stage\Easy2Link.exe" `
+    /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+    "$PSScriptRoot\tray\Easy2Link.cs"
+if ($LASTEXITCODE -ne 0) { throw 'C# 編譯失敗' }
+
+Write-Host '== 準備執行環境'
+$node = (Get-Command node).Source
+New-Item -ItemType Directory -Force "$Stage\runtime\adb" | Out-Null
+Copy-Item $node "$Stage\runtime\node.exe"
+Copy-Item "$Agent\vendor\adb\*" "$Stage\runtime\adb\"
+
+Write-Host '== 複製程式'
+New-Item -ItemType Directory -Force "$Stage\agent\vendor" | Out-Null
+Copy-Item "$Agent\package.json" "$Stage\agent\"
+Copy-Item "$Agent\src" "$Stage\agent\src" -Recurse
+Copy-Item "$Agent\public" "$Stage\agent\public" -Recurse
+Copy-Item "$Agent\vendor\scrcpy-server" "$Stage\agent\vendor\"
+robocopy "$Agent\node_modules" "$Stage\agent\node_modules" /E /XF *.map *.d.ts *.md /NFL /NDL /NJH /NJS | Out-Null
+Copy-Item "$PSScriptRoot\tray\Easy2Link.ico" "$Stage\"
+Copy-Item "$PSScriptRoot\installer\uninstall.ps1" "$Stage\"
+Copy-Item "$PSScriptRoot\installer\THIRD-PARTY.txt" "$Stage\"
+
+Write-Host '== 壓縮'
+Compress-Archive -Path "$Stage\*" -DestinationPath "$Pkg\payload.zip" -CompressionLevel Optimal
+Copy-Item "$PSScriptRoot\installer\install.ps1" "$Pkg\"
+
+Write-Host '== Linux 版'
+$LinuxStage = Join-Path $Work 'linux\easy2link'
+New-Item -ItemType Directory -Force "$LinuxStage\agent\vendor", "$LinuxStage\linux" | Out-Null
+Copy-Item "$Agent\package.json" "$LinuxStage\agent\"
+Copy-Item "$Agent\src" "$LinuxStage\agent\src" -Recurse
+Copy-Item "$Agent\public" "$LinuxStage\agent\public" -Recurse
+Copy-Item "$Agent\vendor\scrcpy-server" "$LinuxStage\agent\vendor\"
+robocopy "$Agent\node_modules" "$LinuxStage\agent\node_modules" /E /XF *.map *.d.ts *.md /NFL /NDL /NJH /NJS | Out-Null
+Copy-Item "$Root\linux\install.sh", "$Root\linux\open.sh", "$Root\linux\uninstall.sh", "$Root\linux\icon.png" "$LinuxStage\linux\"
+$LinuxDist = Join-Path $Root 'linux\dist'
+New-Item -ItemType Directory -Force $LinuxDist | Out-Null
+& tar.exe -czf "$Pkg\Easy2Link-linux.tar.gz" -C (Join-Path $Work 'linux') easy2link
+if ($LASTEXITCODE -ne 0) { throw 'Linux 版打包失敗' }
+Copy-Item "$Pkg\Easy2Link-linux.tar.gz" $LinuxDist -Force
+
+Write-Host '== 手機 App 與更新清單'
+$apk = Join-Path $Root 'app\dist\Easy2Link-arm64.apk'
+if (Test-Path $apk) { Copy-Item $apk "$Pkg\" } else { Write-Host '   （找不到 app\dist\Easy2Link-arm64.apk，這次不附手機 App）' }
+& node (Join-Path $PSScriptRoot 'sign-manifest.mjs') $Pkg
+if ($LASTEXITCODE -ne 0) { throw '更新清單簽章失敗' }
+$pkgFiles = @(Get-ChildItem $Pkg -File | ForEach-Object Name)
+$fileList = (0..($pkgFiles.Count - 1) | ForEach-Object { "FILE$_=`"$($pkgFiles[$_])`"" }) -join "`r`n"
+$fileRefs = (0..($pkgFiles.Count - 1) | ForEach-Object { "%FILE$_%=" }) -join "`r`n"
+
+Write-Host '== 製作安裝檔（IExpress）'
+$out = Join-Path $Dist 'Easy2LinkSetup.exe'
+if (Test-Path $out) { Remove-Item $out -Force }
+$sed = @"
+[Version]
+Class=IEXPRESS
+SEDVersion=3
+[Options]
+PackagePurpose=InstallApp
+ShowInstallProgramWindow=1
+HideExtractAnimation=0
+UseLongFileName=1
+InsideCompressed=0
+CAB_FixedSize=0
+CAB_ResvCodeSigning=0
+RebootMode=N
+InstallPrompt=%InstallPrompt%
+DisplayLicense=%DisplayLicense%
+FinishMessage=%FinishMessage%
+TargetName=%TargetName%
+FriendlyName=%FriendlyName%
+AppLaunched=%AppLaunched%
+PostInstallCmd=%PostInstallCmd%
+AdminQuietInstCmd=%AdminQuietInstCmd%
+UserQuietInstCmd=%UserQuietInstCmd%
+SourceFiles=SourceFiles
+[Strings]
+InstallPrompt=
+DisplayLicense=
+FinishMessage=
+TargetName=$out
+FriendlyName=Easy2Link Setup
+AppLaunched=powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File install.ps1
+PostInstallCmd=<None>
+AdminQuietInstCmd=
+UserQuietInstCmd=
+$fileList
+[SourceFiles]
+SourceFiles0=$Pkg\
+[SourceFiles0]
+$fileRefs
+"@
+$sedFile = Join-Path $Work 'setup.sed'
+[System.IO.File]::WriteAllText($sedFile, $sed, [System.Text.Encoding]::Default)
+$p = Start-Process iexpress.exe -ArgumentList '/N', '/Q', $sedFile -Wait -PassThru
+if (-not (Test-Path $out)) { throw "IExpress 失敗（代碼 $($p.ExitCode)）" }
+
+$mb = '{0:N1}' -f ((Get-Item $out).Length / 1MB)
+Write-Host "== 完成：$out（$mb MB）"
+exit 0

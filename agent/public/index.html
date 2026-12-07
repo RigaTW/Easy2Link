@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Easy2Link 控制台</title>
+<link rel="icon" href="icon.png?v=0.8.1">
+<script>
+  // 先決定白天／黑夜，避免畫面先閃一下別的顏色
+  (() => {
+    const t = localStorage.getItem('easy2link.theme');
+    document.documentElement.dataset.theme = t === 'light' || t === 'dark' ? t : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  })();
+</script>
+<script src="vendor/qrcode.js"></script>
+<style>
+  :root, [data-theme="light"] {
+    --bg:#FFFFFF; --side:#F7F8FA; --card:#FFFFFF; --card-line:#E3E5E8; --card-hover:#C9CED6; --thumb:#F0F2F5; --off-icon:#B4BAC3;
+    --text:#1A1D21; --text2:#5F6670; --text3:#8A9099; --line:#E3E5E8; --input:#F7F8FA; --input-line:#D9DCE1;
+    --seg:#EEF0F3; --seg-sel:#FFFFFF; --seg-shadow:0 1px 2px rgba(16,24,40,.08); --nav-sel:#E6EEFB; --nav-sel-fg:#1D5BD8; --hover:#EEF0F3;
+    --accent:#1D5BD8; --accent-hover:#174BB3; --live:#1F9D55; --warn:#A86A00; --warn-dot:#D9A441; --warn-line:#E8CF9A; --danger:#C4372E;
+    --chip:rgba(255,255,255,.94); --shadow:0 8px 24px rgba(16,24,40,.14); color-scheme:light;
+  }
+  [data-theme="dark"] {
+    --bg:#16181C; --side:#1B1E23; --card:#1F2227; --card-line:#2C3036; --card-hover:#3A3F47; --thumb:#191B1F; --off-icon:#4A5059;
+    --text:#E8EAED; --text2:#A0A6AF; --text3:#7D838C; --line:#2C3036; --input:#1F2227; --input-line:#353A41;
+    --seg:#23262B; --seg-sel:#33373E; --seg-shadow:none; --nav-sel:#1E2B45; --nav-sel-fg:#8AB0F5; --hover:#262A30;
+    --accent:#3B76E8; --accent-hover:#5089F0; --live:#3DBE74; --warn:#E0A93E; --warn-dot:#E0A93E; --warn-line:#5A4520; --danger:#F07167;
+    --chip:rgba(22,24,28,.86); --shadow:0 8px 24px rgba(0,0,0,.45); color-scheme:dark;
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; font-family:"Microsoft JhengHei UI", "Segoe UI", system-ui, sans-serif; font-size:14px; background:var(--bg); color:var(--text); }
+  .mono { font-family:"Cascadia Mono", Consolas, monospace; }
+  button, select { font:inherit; font-size:13px; color:var(--text); background:var(--card); border:1px solid var(--input-line); border-radius:6px; height:32px; padding:0 12px; cursor:pointer; white-space:nowrap; flex-shrink:0; }
+  button:hover:not(:disabled) { background:var(--hover); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.primary:hover:not(:disabled) { background:var(--accent-hover); }
+  button.warn { color:var(--warn); border-color:var(--warn-line); background:transparent; }
+  button.danger { color:var(--danger); }
+  button.ghost { border-color:transparent; background:transparent; color:var(--text2); }
+  button:disabled { opacity:.5; cursor:default; }
+  button:focus-visible, select:focus-visible, input:focus-visible, .card:focus-visible, a:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .muted { color:var(--text2); font-size:13px; line-height:1.6; }
+  .err { color:var(--danger); font-size:13px; }
+  input, textarea { width:100%; font:inherit; color:var(--text); background:var(--input); border:1px solid var(--input-line); border-radius:6px; padding:7px 9px; }
+  label { display:block; font-size:13px; color:var(--text2); margin:12px 0 4px; }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--off-icon); display:inline-block; flex-shrink:0; }
+  .dot.on { background:var(--live); } .dot.warn { background:var(--warn-dot); }
+  svg.i { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
+
+  /* ---------- 版面 ---------- */
+  #app { display:flex; min-height:100vh; }
+  #nav { width:248px; flex-shrink:0; padding:18px 12px; display:flex; flex-direction:column; gap:18px; background:var(--side); border-right:1px solid var(--line); position:sticky; top:0; height:100vh; overflow:auto; }
+  body.bare #nav, body.bare .tools, body.bare #hints { display:none; }
+  .brand { display:flex; align-items:center; gap:10px; padding:0 6px; font-weight:700; font-size:16px; }
+  .brand .logo { width:28px; height:28px; border-radius:7px; background:var(--accent); display:flex; align-items:center; justify-content:center; color:#fff; }
+  .brand .logo svg { width:17px; height:17px; stroke-width:2.4; }
+  .brand button { margin-left:auto; width:32px; padding:0; display:flex; align-items:center; justify-content:center; }
+  #groupBox { display:flex; align-items:center; justify-content:space-between; width:100%; height:auto; padding:8px 12px; text-align:left; border-radius:8px; }
+  #groupBox small { display:block; font-size:11px; color:var(--text3); }
+  #groupBox b { display:block; font-size:14px; }
+  .navlist { display:flex; flex-direction:column; gap:2px; }
+  .navlist button, .navlist a { display:flex; align-items:center; gap:10px; width:100%; height:36px; padding:0 12px; border:0; border-radius:6px; background:none; color:var(--text); font-size:14px; text-decoration:none; cursor:pointer; }
+  .navlist button svg, .navlist a svg { color:var(--text2); }
+  .navlist .sel { background:var(--nav-sel); color:var(--nav-sel-fg); font-weight:600; }
+  .navlist .sel svg { color:var(--nav-sel-fg); }
+  .navlist .n { margin-left:auto; font-size:12px; color:var(--text3); }
+  .navlist .sel .n { color:var(--nav-sel-fg); }
+  .badge { margin-left:auto; font-size:11px; padding:0 6px; border-radius:4px; background:var(--accent); color:#fff; line-height:18px; }
+  .navhead { padding:0 12px 4px; font-size:12px; color:var(--text3); }
+  .navfoot { margin-top:auto; display:flex; flex-direction:column; gap:10px; }
+  #netBox { padding:10px 12px; border-radius:8px; background:var(--card); border:1px solid var(--line); font-size:12px; display:flex; flex-direction:column; gap:3px; cursor:pointer; }
+  #netBox .t { display:flex; align-items:center; gap:6px; }
+  #netBox .s { color:var(--text3); }
+  #pairBtn { height:40px; display:flex; align-items:center; justify-content:center; gap:8px; }
+  #main { flex:1; min-width:0; padding:22px 32px 40px; display:flex; flex-direction:column; gap:22px; }
+  .top { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+  .top .title { margin-right:auto; }
+  .top h1 { margin:0; font-size:22px; }
+  #summary { font-size:13px; color:var(--text2); margin-top:3px; }
+  .search { display:flex; align-items:center; gap:8px; width:260px; height:36px; padding:0 10px; border-radius:6px; background:var(--input); border:1px solid var(--input-line); color:var(--text3); }
+  .search input { border:0; background:none; padding:0; outline:none; }
+  .search kbd { white-space:nowrap; font-family:"Cascadia Mono", Consolas, monospace; font-size:11px; padding:0 5px; border:1px solid var(--input-line); border-radius:3px; }
+  .seg { display:flex; padding:2px; border-radius:6px; background:var(--seg); }
+  .seg button { height:30px; border:0; border-radius:4px; background:none; color:var(--text2); }
+  .seg button:hover:not(:disabled) { background:none; color:var(--text); }
+  .seg button.sel { background:var(--seg-sel); color:var(--text); box-shadow:var(--seg-shadow); }
+  #refresh { width:36px; height:36px; padding:0; display:flex; align-items:center; justify-content:center; color:var(--text2); }
+  #hints { display:flex; flex-wrap:wrap; gap:18px; font-size:12px; color:var(--text3); }
+
+  /* ---------- 模擬器卡片 ---------- */
+  .host { display:flex; flex-direction:column; gap:12px; scroll-margin-top:16px; }
+  .host h2 { margin:0; font-size:15px; display:flex; align-items:baseline; gap:10px; }
+  .host h2 small { font-size:12px; font-weight:400; color:var(--text3); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(232px,1fr)); gap:14px; }
+  .card { display:flex; flex-direction:column; border-radius:8px; background:var(--card); border:1px solid var(--card-line); overflow:hidden; outline:none; }
+  .card:hover { border-color:var(--card-hover); }
+  .thumb { position:relative; aspect-ratio:16/9; background:var(--thumb); display:flex; align-items:center; justify-content:center; color:var(--off-icon); }
+  .card.can { cursor:pointer; }
+  .thumb img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+  .chip { position:absolute; top:8px; left:8px; display:flex; align-items:center; gap:6px; padding:1px 8px; border-radius:4px; background:var(--chip); font-size:11px; line-height:20px; color:var(--text); }
+  .chip.r { left:auto; right:8px; }
+  .chip.off { color:var(--text2); } .chip.warn { color:var(--warn); }
+  .info { display:flex; align-items:center; gap:8px; padding:10px 8px 10px 12px; }
+  .info .tx { min-width:0; margin-right:auto; }
+  .info .name { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .info .sub { font-size:12px; color:var(--text3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .more { width:30px; padding:0; border-color:transparent; background:none; color:var(--text2); display:flex; align-items:center; justify-content:center; }
+  #menu { position:fixed; z-index:20; min-width:160px; padding:4px; border-radius:8px; background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow); display:none; }
+  #menu.show { display:block; }
+  #menu button { display:block; width:100%; text-align:left; border:0; background:none; height:34px; }
+  #menu button:hover { background:var(--hover); }
+  #menu hr { border:0; border-top:1px solid var(--line); margin:4px 0; }
+
+  /* ---------- 開始使用、歡迎畫面 ---------- */
+  .panel { background:var(--card); border:1px solid var(--card-line); border-radius:8px; padding:16px; display:flex; flex-direction:column; gap:8px; }
+  .panel h2 { margin:0; font-size:16px; }
+  #guide ul { list-style:none; padding:0; margin:4px 0 0; }
+  #guide li { display:flex; gap:10px; align-items:center; min-height:38px; border-top:1px solid var(--line); }
+  #guide li:first-child { border-top:0; }
+  .step { width:18px; height:18px; border-radius:50%; border:1.5px solid var(--input-line); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .step.ok { background:var(--live); border-color:var(--live); color:#fff; }
+  .step.ok svg { width:12px; height:12px; stroke-width:3; }
+  .step.wait { border-style:dashed; }
+  .welcome { max-width:760px; margin:40px auto; display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .welcome .panel { padding:20px; gap:10px; }
+  .welcome button { margin-top:8px; }
+
+  /* ---------- 觀看視窗 ---------- */
+  #viewer { position:fixed; inset:0; background:var(--bg); display:none; flex-direction:column; z-index:10; }
+  #viewer.show { display:flex; }
+  #viewer:focus { outline:none; }
+  #vbar { height:36px; flex-shrink:0; display:flex; align-items:center; gap:10px; padding:0 14px; background:var(--side); border-bottom:1px solid var(--line); font-size:12px; color:var(--text2); }
+  #vbar .nm { color:var(--text); font-weight:600; }
+  #vmetrics { margin-left:auto; }
+  #vbody { flex:1; display:flex; min-height:0; }
+  #stage { flex:1; display:flex; align-items:center; justify-content:center; min-width:0; background:#000; position:relative; }
+  #v { max-width:100%; max-height:100%; touch-action:none; background:#000; }
+  #side { width:64px; flex-shrink:0; display:flex; flex-direction:column; gap:4px; align-items:center; padding:12px 0; background:var(--side); border-left:1px solid var(--line); }
+  #side button.ctl, #side .icon { width:44px; height:44px; padding:0; border:0; background:none; color:var(--text2); display:flex; align-items:center; justify-content:center; }
+  #side button.ctl:hover, #side .icon:hover { background:var(--hover); color:var(--text); }
+  #side button.on { background:var(--nav-sel); color:var(--nav-sel-fg); }
+  #side .sep { width:32px; height:1px; background:var(--line); margin:6px 0; }
+  #side select { width:52px; height:30px; padding:0 2px; font-size:12px; text-align:center; font-family:"Cascadia Mono", Consolas, monospace; }
+  #closeViewer { margin-top:auto; }
+  #kmHint { position:absolute; top:14px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:10px; padding:6px 12px; border-radius:6px; background:var(--accent); color:#fff; font-size:13px; pointer-events:none; transition:opacity .4s; white-space:nowrap; }
+  #kmHint kbd { font-family:"Cascadia Mono", Consolas, monospace; font-size:11px; padding:0 6px; border-radius:3px; background:rgba(255,255,255,.2); }
+  #vstatus { position:absolute; left:14px; top:14px; padding:5px 10px; border-radius:6px; background:var(--chip); color:var(--text); font-size:13px; white-space:pre-line; max-width:calc(100% - 100px); line-height:1.6; }
+  #vfoot { position:absolute; right:14px; bottom:14px; padding:5px 10px; border-radius:6px; background:var(--chip); color:var(--text2); font-size:12px; transition:opacity .6s; pointer-events:none; }
+
+  /* ---------- 對話框 ---------- */
+  dialog { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:10px; width:min(560px,94vw); box-shadow:var(--shadow); padding:20px; }
+  dialog::backdrop { background:rgba(10,12,16,.45); }
+  dialog h3 { margin:0 0 6px; font-size:17px; }
+  .row { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; flex-wrap:wrap; }
+  .code { font-size:44px; letter-spacing:10px; font-weight:700; text-align:center; margin:10px 0 4px; font-family:"Cascadia Mono", Consolas, monospace; }
+  .qr { display:flex; justify-content:center; margin:8px 0; }
+  .qr svg { background:#fff; border-radius:8px; }
+  code { background:var(--input); padding:1px 5px; border-radius:4px; word-break:break-all; font-family:"Cascadia Mono", Consolas, monospace; font-size:12px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td, th { text-align:left; padding:8px 4px; border-bottom:1px solid var(--line); }
+  th { color:var(--text3); font-weight:400; }
+  .pill { display:inline-block; font-size:12px; padding:0 8px; border-radius:4px; background:var(--nav-sel); color:var(--nav-sel-fg); line-height:20px; }
+  details summary { cursor:pointer; margin-top:12px; }
+  @media (max-width:760px) {
+    #nav { display:none; }
+    #main { padding:16px; }
+    .welcome { grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body class="bare">
+<div id="app">
+  <aside id="nav" aria-label="側欄">
+    <div class="brand">
+      <span class="logo"><svg class="i" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span>
+      Easy2Link
+      <button id="themeBtn" class="ghost" title="切換白天／黑夜"><svg class="i" viewBox="0 0 24 24"><path id="themeIcon"/></svg></button>
+    </div>
+    <button id="groupBox" title="設定"><span><small>群組</small><b id="groupName">—</b><small id="hostname"></small></span>
+      <svg class="i" viewBox="0 0 24 24" style="color:var(--text2)"><path d="m7 10 5 5 5-5"/></svg></button>
+    <nav class="navlist">
+      <a href="#" class="sel" id="navEmu"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>模擬器<span class="n mono" id="emuCount"></span></a>
+      <button id="friendsBtn" hidden><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg>好友<span class="badge mono" id="friendBadge" hidden></span></button>
+      <button id="guestsBtn" hidden><svg class="i" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>分享管理</button>
+      <button id="alertsBtn" hidden><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>掛機通知<span class="badge mono" id="alertBadge" hidden></span></button>
+      <button id="settingsBtn" hidden><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>設定</button>
+    </nav>
+    <div>
+      <div class="navhead">電腦</div>
+      <div class="navlist" id="pcList"></div>
+    </div>
+    <div class="navfoot">
+      <div id="netBox" role="button" tabindex="0" title="外面連線檢查"><span class="t"><span class="dot" id="netDot"></span>在外面連線</span><span class="s" id="netText">檢查中…</span></div>
+      <button id="pairBtn" class="primary" hidden><svg class="i" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M8 12h8"/></svg>綁定手機／新電腦</button>
+    </div>
+  </aside>
+
+  <main id="main">
+    <header class="top">
+      <div class="title"><h1 id="pageTitle">Easy2Link</h1><div id="summary"></div></div>
+      <label class="search tools"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="search" placeholder="搜尋模擬器" aria-label="搜尋模擬器"><kbd>Ctrl K</kbd></label>
+      <div class="seg tools" id="filter" role="tablist" aria-label="篩選">
+        <button class="sel" data-f="all">全部</button><button data-f="online">可連線</button><button data-f="off">未啟動</button>
+      </div>
+      <button id="refresh" class="tools" title="重新整理" hidden><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/></svg></button>
+    </header>
+    <div id="list" style="display:flex;flex-direction:column;gap:24px"><p class="muted">讀取中…</p></div>
+    <div id="hints"><span>雙擊卡片或 Enter＝觀看</span><span>右鍵＝更多動作</span><span>Ctrl K＝搜尋</span></div>
+  </main>
+</div>
+<div id="menu" role="menu"></div>
+
+<div id="viewer" tabindex="-1">
+  <div id="vbar"><span class="dot on"></span><span class="nm" id="vname"></span><span id="vhost"></span><span id="vmetrics" class="mono"></span></div>
+  <div id="vbody">
+    <div id="stage">
+      <video id="v" autoplay muted playsinline></video>
+      <div id="vstatus"></div>
+      <div id="kmHint" hidden></div>
+      <div id="vfoot">Esc＝返回 · 沒有映射的鍵會直接打字</div>
+    </div>
+    <div id="side">
+      <button data-key="back" class="ctl" title="返回（Esc）"><svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <button data-key="home" class="ctl" title="主畫面"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg></button>
+      <button data-key="recents" class="ctl" title="最近使用"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg></button>
+      <button id="kmBtn" class="ctl" title="鍵盤映射（F1）"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+      <button id="shotBtn" class="icon" title="截圖（存到下載）"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <button id="fullBtn" class="icon" title="全螢幕（F11）"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <div class="sep"></div>
+      <select id="quality" title="畫質">
+        <option value="original">原始（24fps）</option>
+        <option value="1080">1080p（24fps）</option>
+        <option value="900">900p</option>
+        <option value="720">720p</option>
+        <option value="540">540p</option>
+      </select>
+      <select id="fps" title="每秒格數">
+        <option value="30">30</option>
+        <option value="60">60</option>
+      </select>
+      <button id="closeViewer" class="icon" title="關閉（Ctrl+W）"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+  </div>
+</div>
+
+<dialog id="dlg"></dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const params = new URLSearchParams(location.search);
+const guestToken = params.get('guest');
+let ws, me = {}, pc = null, dc = null, current = null, viewOnly = false;
+const pending = new Map();
+
+$('quality').value = localStorage.getItem('emuremote.quality') || '720';
+$('fps').value = localStorage.getItem('emuremote.fps') || '30';
+
+// ---------- 白天／黑夜 ----------
+const SUN = 'M12 17a5 5 0 1 0 0-10a5 5 0 0 0 0 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4';
+const MOON = 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z';
+function themeUi() {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  $('themeIcon').setAttribute('d', dark ? SUN : MOON);
+  $('themeBtn').title = dark ? '切換成白天模式' : '切換成黑夜模式';
+}
+$('themeBtn').onclick = () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem('easy2link.theme', next);
+  themeUi();
+};
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+  if (localStorage.getItem('easy2link.theme')) return; // 使用者自己選過就不跟系統
+  document.documentElement.dataset.theme = e.matches ? 'dark' : 'light';
+  themeUi();
+});
+themeUi();
+
+function connect() {
+  const secret = localStorage.getItem('emuremote.secret') || '';
+  const q = guestToken ? `guest=${encodeURIComponent(guestToken)}` : secret ? `token=${encodeURIComponent(secret)}` : '';
+  ws = new WebSocket(`ws://${location.host}/ws${q ? '?' + q : ''}`);
+  ws.onopen = () => send({ type: 'hello' });
+  ws.onclose = (e) => {
+    for (const p of pending.values()) p.reject(new Error('連線中斷'));
+    pending.clear();
+    if (e.code === 4001 || e.code === 4003) {
+      if (guestToken) { $('list').innerHTML = '<p class="err">這個分享連結已失效或被撤銷。</p>'; return; }
+      localStorage.removeItem('emuremote.secret');
+      setTimeout(connect, 300);
+      return;
+    }
+    $('list').innerHTML = '<p class="err">與 Easy2Link 的連線中斷，3 秒後重試…</p>';
+    setTimeout(connect, 3000);
+  };
+  ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
+}
+const send = (m) => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
+function request(m, expect) {
+  // 每個請求有自己的編號，同時送出兩個相同類型的請求也不會互相覆蓋
+  return new Promise((resolve, reject) => { pending.set(Symbol(), { resolve, reject, expect, type: m.type }); send(m); });
+}
+
+async function onMessage(m) {
+  if (m.type === 'error') {
+    if (m.request === 'thumb') return; // 縮圖抓不到就留空白，不影響其他操作
+    const hit = [...pending].find(([, p]) => p.type === m.request);
+    if (hit) { pending.delete(hit[0]); hit[1].reject(new Error(m.message)); return; }
+    if ($('viewer').classList.contains('show')) { $('vstatus').hidden = false; $('vstatus').textContent = '錯誤：' + m.message; }
+    return;
+  }
+  if (m.type === 'thumb') return gotThumb(m);
+  if (m.type === 'alert') return gotAlert(m.alert);
+  for (const [k, p] of pending) if (p.expect === m.type) { pending.delete(k); p.resolve(m); break; }
+  if (m.type === 'hello') { me = m; route(); }
+  else if (m.type === 'offer') { fitWindow(m.width, m.height); await answer(m); }
+  else if (m.type === 'size') fitWindow(m.width, m.height);
+  else if (m.type === 'closed') { $('vstatus').hidden = false; $('vstatus').textContent = '串流已關閉'; }
+}
+
+function route() {
+  const admin = me.role === 'admin';
+  $('groupName').textContent = me.group ? me.group.name : '—';
+  $('hostname').textContent = me.name ? `${me.name} · v${me.version}` : `v${me.version}`;
+  $('settingsBtn').hidden = !admin;
+  $('groupBox').disabled = !admin;
+  $('pairBtn').hidden = !(admin && me.group);
+  $('guestsBtn').hidden = !admin;
+  $('friendsBtn').hidden = !(admin && me.group);
+  $('netBox').hidden = !admin;
+  $('alertsBtn').hidden = !(me.group && (admin || me.role === 'member'));
+  $('refresh').hidden = me.role === 'none' || (admin && !me.group);
+  document.body.classList.toggle('bare', me.role === 'none' || me.role === 'guest' || (admin && !me.group));
+  if (me.role === 'none') return showLogin();
+  if (admin && !me.group) return showWelcome();
+  $('pageTitle').textContent = me.role === 'guest' ? '朋友分享給你的模擬器' : '所有模擬器';
+  load();
+}
+
+// ---------- 首次設定 ----------
+function showWelcome() {
+  $('pageTitle').textContent = '歡迎使用 Easy2Link';
+  $('summary').textContent = `${me.name || ''} · v${me.version}`;
+  $('list').innerHTML = `<div class="welcome">
+    <div class="panel"><h2>建立我的群組</h2>
+      <p class="muted">第一台電腦選這個。之後其他電腦和手機用配對碼加入這個群組，只有同群組的裝置看得到你的模擬器。</p>
+      <label>群組名稱</label><input id="gName" placeholder="例如：我家">
+      <button class="primary" id="gCreate">建立</button><p class="err" id="gErr1"></p></div>
+    <div class="panel"><h2>加入現有群組</h2>
+      <p class="muted">在已經建立群組的電腦上按「綁定手機／新電腦」取得 6 位數配對碼。</p>
+      <label>配對碼</label><input id="jCode" inputmode="numeric" maxlength="6" placeholder="123456">
+      <label>那台電腦的位址（同一個區域網路可以留空）</label><input id="jAddr" placeholder="例如 192.168.1.20">
+      <button class="primary" id="jJoin">加入</button><p class="err" id="gErr2"></p></div></div>`;
+  $('gCreate').onclick = async () => {
+    try { await request({ type: 'createGroup', name: $('gName').value }, 'group-ok'); send({ type: 'hello' }); }
+    catch (e) { $('gErr1').textContent = e.message; }
+  };
+  $('jJoin').onclick = async () => {
+    $('jJoin').disabled = true; $('gErr2').textContent = '配對中…';
+    try { await request({ type: 'joinGroup', code: $('jCode').value, address: $('jAddr').value }, 'group-ok'); send({ type: 'hello' }); }
+    catch (e) { $('gErr2').textContent = e.message; }
+    finally { $('jJoin').disabled = false; }
+  };
+}
+
+function showLogin() {
+  $('pageTitle').textContent = '綁定這個瀏覽器';
+  $('summary').textContent = '';
+  $('list').innerHTML = `<div class="welcome" style="grid-template-columns:1fr;max-width:420px"><div class="panel">
+    <p class="muted">請在那台電腦的 Easy2Link 控制台按「綁定手機／新電腦」，輸入畫面上的 6 位數配對碼。</p>
+    <label>配對碼</label><input id="lCode" inputmode="numeric" maxlength="6">
+    <button class="primary" id="lOk">綁定</button><p class="err" id="lErr"></p></div></div>`;
+  $('lOk').onclick = async () => {
+    try {
+      const r = await request({ type: 'pair', code: $('lCode').value.trim(), kind: 'browser', name: navigator.userAgent.slice(0, 40) }, 'paired');
+      localStorage.setItem('emuremote.secret', r.group.secret);
+      ws.onclose = null; ws.close(); connect();
+    } catch (e) { $('lErr').textContent = e.message; }
+  };
+}
+
+// ---------- 清單 ----------
+let lastHosts = [], filter = 'all', query = '';
+async function load() {
+  $('refresh').disabled = true;
+  try {
+    const { hosts } = await request({ type: 'list' }, 'hosts');
+    lastHosts = hosts;
+    render();
+    if (me.role === 'admin' && me.group) refreshFriendBadge();
+    if (me.group && me.role !== 'guest') { loadMonitor(hosts); if (!alertCache.length) pollAlerts(); }
+    if (me.role === 'guest' && hosts[0]?.devices[0]?.online && !current) watch({ host: hosts[0].id, device: hosts[0].devices[0].id, name: hosts[0].devices[0].name, hostName: hosts[0].name });
+    loadThumbs();
+  } catch (e) {
+    $('list').innerHTML = `<p class="err">${esc(e.message)}</p>`;
+  } finally { $('refresh').disabled = false; }
+}
+
+const ICON_POWER = '<svg class="i" viewBox="0 0 24 24" style="width:26px;height:26px;stroke-width:2"><path d="M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>';
+const ICON_MORE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
+const prettyProduct = (p) => { const m = /^LDPlayer(\d+)/i.exec(p || ''); return m ? `雷電 ${m[1]}` : p || ''; };
+const devKey = (h, d) => `${h.id}|${d.id}`;
+const thumbs = new Map(); // 主機|模擬器 → data URL
+
+function deviceState(d) {
+  if (d.online) return { cls: 'on', text: '可連線' };
+  if (d.needRestart) return { cls: 'warn', text: '需重新啟動', tip: '已自動開啟 ADB，重新啟動一次就能連線' };
+  if (d.starting) return { cls: 'warn', text: '啟動中' };
+  if (d.running) return { cls: 'warn', text: '開機中…' };
+  return { cls: 'off', text: '未啟動' };
+}
+
+function cardHtml(h, d, opts = {}) {
+  const st = deviceState(d);
+  const k = esc(JSON.stringify({ host: h.id, device: d.id, name: d.name, hostName: h.name }));
+  const t = thumbs.get(devKey(h, d));
+  let btn;
+  if (d.online) btn = `<button class="primary" data-watch='${k}'>觀看</button>`;
+  else if (opts.friend) btn = `<button disabled>未開啟</button>`;
+  else if (d.needRestart) btn = `<button class="warn" data-restart='${k}'>重新啟動</button>`;
+  else if (d.running || d.starting) btn = `<button disabled>${st.text}</button>`;
+  else if (opts.guest) btn = `<button disabled>未開啟</button>`;
+  else btn = `<button data-power='${k}' data-on="1">啟動</button>`;
+  const mon = !opts.friend && monitorMap.get(devKey(h, d));
+  let sub = opts.friend ? (d.mode === 'control' ? '可以操作' : '只能觀看') : prettyProduct(d.product);
+  if (mon?.enabled) sub += mon.problem ? ` · ⚠ ${ALERT_TEXT[mon.problem] || mon.problem}` : ' · 監控中';
+  return `<article class="card${d.online ? ' can' : ''}" tabindex="0" data-card='${k}' data-online="${d.online ? 1 : 0}" data-running="${d.running || d.starting ? 1 : 0}" data-share-ok="${opts.share ? 1 : 0}">
+    <div class="thumb" data-thumb="${esc(devKey(h, d))}">${d.online && t ? `<img alt="" src="${t}">` : d.online ? '' : ICON_POWER}
+      <span class="chip ${st.cls === 'on' ? '' : st.cls}" ${st.tip ? `title="${esc(st.tip)}"` : ''}><span class="dot ${st.cls === 'off' ? '' : st.cls}"></span>${st.text}</span></div>
+    <div class="info"><div class="tx"><div class="name" title="${esc(d.name)}">${esc(d.name)}</div><div class="sub">${esc(sub)}</div></div>
+      ${btn}${opts.friend || opts.guest ? '' : `<button class="more" data-more aria-label="${esc(d.name)} 更多動作">${ICON_MORE}</button>`}</div></article>`;
+}
+
+const matches = (h, d) =>
+  (filter === 'all' || (filter === 'online' ? d.online : !d.online)) &&
+  (!query || `${d.name} ${d.product} ${prettyProduct(d.product)} ${h.name}`.toLowerCase().includes(query));
+
+function render() {
+  const hosts = lastHosts;
+  const admin = me.role === 'admin', guest = me.role === 'guest';
+  const mine = hosts.filter((h) => !h.friend);
+  const all = mine.flatMap((h) => h.devices);
+  const online = all.filter((d) => d.online).length;
+  $('summary').textContent = guest ? `${me.guest.mode === 'control' ? '可以操作' : '只能觀看'}` : `${online} 台可連線 · 共 ${all.length} 台 · ${mine.length} 部電腦`;
+  $('emuCount').textContent = all.length || '';
+  $('pcList').innerHTML = mine.map((h, i) => `<a href="#host-${i}" data-jump="host-${i}"><span class="dot ${h.error ? '' : 'on'}"></span>${esc(h.name)}${h.self ? '（這台）' : ''}<span class="n mono">${h.devices.length}</span></a>`).join('');
+  if (guest) {
+    $('list').innerHTML = `<div class="grid">${hosts[0].devices.map((d) => cardHtml(hosts[0], d, { guest: true })).join('')}</div>`;
+    return;
+  }
+  const sections = hosts.map((h, i) => {
+    const devs = h.devices.filter((d) => matches(h, d));
+    if (!devs.length && (filter !== 'all' || query) && !h.error) return '';
+    const friend = !!h.friend;
+    const cards = devs.map((d) => cardHtml(h, d, { friend, share: admin && h.self })).join('');
+    const on = h.devices.filter((d) => d.online).length;
+    const title = friend
+      ? (h.devices.length ? `${esc(h.friend.name)} 分享給你 <small>${esc(h.name)}</small>` : `${esc(h.friend.name)} <small>好友</small>`)
+      : `${esc(h.name)} <small>${h.self ? '這台 · ' : ''}${on} 台可連線 · ${h.devices.length} 台</small>`;
+    return `<section class="host" id="host-${mine.indexOf(h)}"><h2>${title}</h2>
+      ${h.error ? `<p class="err">${esc(h.error)}</p>` : ''}
+      ${cards ? `<div class="grid">${cards}</div>` : h.error ? '' : `<p class="muted">${friend ? '還沒有分享模擬器給你' : '沒有找到雷電或 MuMu 模擬器'}</p>`}</section>`;
+  }).join('');
+  $('list').innerHTML = (admin ? guideHtml(hosts) : '') + (sections || '<p class="muted">沒有符合的模擬器</p>');
+  if (admin) bindGuide();
+}
+
+// ---------- 縮圖：可連線的模擬器每 20 秒更新一次（觀看時暫停） ----------
+let thumbTimer = null;
+function loadThumbs() {
+  clearTimeout(thumbTimer);
+  if (!current && !document.hidden) {
+    for (const h of lastHosts) {
+      if (h.friend) continue;
+      for (const d of h.devices) if (d.online) send({ type: 'thumb', host: h.id, device: d.id });
+    }
+  }
+  thumbTimer = setTimeout(loadThumbs, 20000);
+}
+function gotThumb(m) {
+  if (!m.data) return;
+  const key = `${m.host}|${m.device}`;
+  const url = 'data:image/jpeg;base64,' + m.data;
+  thumbs.set(key, url);
+  const box = document.querySelector(`[data-thumb="${CSS.escape(key)}"]`);
+  if (!box) return;
+  let img = box.querySelector('img');
+  if (!img) { img = document.createElement('img'); img.alt = ''; box.prepend(img); }
+  img.src = url;
+}
+document.addEventListener('visibilitychange', () => !document.hidden && lastHosts.length && loadThumbs());
+
+// ---------- 搜尋與篩選 ----------
+$('search').addEventListener('input', () => { query = $('search').value.trim().toLowerCase(); render(); });
+$('filter').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-f]'); if (!b) return;
+  filter = b.dataset.f;
+  for (const x of $('filter').children) x.classList.toggle('sel', x === b);
+  render();
+});
+$('pcList').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-jump]'); if (!a) return;
+  e.preventDefault();
+  if (filter !== 'all' || query) { filter = 'all'; query = ''; $('search').value = ''; for (const x of $('filter').children) x.classList.toggle('sel', x.dataset.f === 'all'); render(); }
+  $(a.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+$('navEmu').onclick = (e) => { e.preventDefault(); $('main').scrollIntoView({ behavior: 'smooth' }); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+$('groupBox').onclick = () => $('settingsBtn').click();
+$('netBox').onclick = () => netCheckDialog();
+$('netBox').onkeydown = (e) => (e.key === 'Enter' || e.key === ' ') && netCheckDialog();
+
+// ---------- 開始使用清單（設定完成或按「隱藏」後就不再顯示） ----------
+let netSummary = null, netChecking = false;
+function netBoxUi() {
+  $('netDot').className = 'dot' + (netSummary ? (netSummary.level === 'bad' ? '' : netSummary.level === 'good' ? ' on' : ' warn') : '');
+  $('netText').textContent = netSummary ? netSummary.text : netChecking ? '檢查中…' : '尚未檢查，按這裡檢查';
+}
+function guideHtml(hosts) {
+  netBoxUi();
+  if (localStorage.getItem('easy2link.guideHidden') === '1') return '';
+  const mine = hosts.filter((h) => !h.friend).flatMap((h) => h.devices);
+  const online = mine.filter((d) => d.online).length;
+  const fix = mine.filter((d) => d.needRestart);
+  const steps = [
+    { ok: true, text: `已建立群組「${esc(me.group.name)}」` },
+    ...(netSummary?.firewall === false ? [{ ok: false, text: 'Windows 防火牆還沒開放 Easy2Link，手機可能連不進來', btn: '<button class="primary" data-guide="fw">開放防火牆</button>' }] : []),
+    { ok: me.phones > 0, text: me.phones > 0 ? '手機已綁定' : '綁定手機：在家裡 Wi-Fi 用 Easy2Link App 掃 QR Code', btn: me.phones > 0 ? '' : '<button data-guide="pair">綁定手機</button>' },
+    { ok: netSummary ? netSummary.level !== 'bad' : null,
+      text: netSummary ? `在外面：${esc(netSummary.text)}` : netChecking ? '在外面能不能連：檢查中…' : '在外面能不能連：尚未檢查',
+      btn: `<button data-guide="net">${netSummary ? '詳細' : '檢查'}</button>` },
+    { ok: mine.length ? fix.length === 0 && online > 0 : null,
+      text: !mine.length ? '找不到雷電或 MuMu 模擬器' : fix.length ? `${fix.map((d) => '「' + esc(d.name) + '」').join('')}的 ADB 已自動開啟，需要重新啟動一次` : online ? `${online} 個模擬器可以連線` : '把要遠端操作的模擬器開起來' },
+  ];
+  const done = steps.every((x) => x.ok === true);
+  if (done && !localStorage.getItem('easy2link.guideDoneAt')) localStorage.setItem('easy2link.guideDoneAt', Date.now());
+  const icon = (ok) => `<span class="step ${ok === true ? 'ok' : ok === null ? 'wait' : ''}">${ok === true ? '<svg class="i" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>' : ''}</span>`;
+  return `<div class="panel" id="guide">
+    <div style="display:flex;justify-content:space-between;align-items:center"><h2>${done ? '全部設定好了' : '開始使用'}</h2><button id="guideHide" class="ghost">${done ? '關閉' : '隱藏'}</button></div>
+    <ul>${steps.map((x) => `<li>${icon(x.ok)}<span style="flex:1">${x.text}</span>${x.btn || ''}</li>`).join('')}</ul></div>`;
+}
+function bindGuide() {
+  if (!netSummary && !netChecking) {
+    netChecking = true; netBoxUi();
+    request({ type: 'netCheck' }, 'netcheck').then((r) => { netSummary = { ...r.summary, firewall: r.firewall }; render(); }).catch(() => {}).finally(() => { netChecking = false; netBoxUi(); });
+  }
+  if (!$('guide')) return;
+  $('guideHide').onclick = () => { localStorage.setItem('easy2link.guideHidden', '1'); $('guide').remove(); };
+  for (const b of document.querySelectorAll('[data-guide]')) {
+    b.onclick = () => (b.dataset.guide === 'pair' ? $('pairBtn').click() : b.dataset.guide === 'fw' ? openFirewall(b) : netCheckDialog());
+  }
+}
+
+// ---------- 卡片操作 ----------
+async function restart(k, b) {
+  if (!confirm(`重新啟動「${k.name}」讓 ADB 設定生效？正在進行的遊戲會中斷。`)) return;
+  if (b) { b.disabled = true; b.textContent = '重新啟動中…'; }
+  try { await request({ type: 'power', host: k.host, device: k.device, on: true, restart: true }, 'power-ok'); setTimeout(load, 20000); }
+  catch (err) { alert(err.message); load(); }
+}
+async function power(k, on, b) {
+  if (!on && !confirm(`確定要關閉「${k.name}」嗎？`)) return;
+  if (b) { b.disabled = true; b.textContent = on ? '啟動中…' : '關閉中…'; }
+  try { await request({ type: 'power', host: k.host, device: k.device, on }, 'power-ok'); setTimeout(load, on ? 8000 : 1500); }
+  catch (err) { alert(err.message); load(); }
+}
+
+function openMenu(card, x, y) {
+  const k = JSON.parse(card.dataset.card);
+  const items = [];
+  if (card.dataset.online === '1') items.push(['觀看', () => watch(k)]);
+  if (card.dataset.shareOk === '1') items.push(['分享…', () => shareDialog(k)]);
+  const mon = monitorMap.get(`${k.host}|${k.device}`);
+  if (card.dataset.online === '1' && mon?.pkg) items.push(['啟動遊戲', () => launchGame(k)]);
+  if (me.group) items.push([mon?.enabled ? '掛機監控設定…' : '開啟掛機監控…', () => monitorDialog(k)]);
+  if (me.group && card.dataset.online === '1') items.push(['存成範例畫面…', () => sampleDialog(k)]);
+  if (card.dataset.running === '1') items.push(['重新啟動', () => restart(k)], ['關閉', () => power(k, false)]);
+  else items.push(['啟動', () => power(k, true)]);
+  const m = $('menu');
+  m.innerHTML = items.map(([t], i) => `${t === '關閉' ? '<hr>' : ''}<button role="menuitem" data-i="${i}" class="${t === '關閉' ? 'danger' : ''}">${t}</button>`).join('');
+  m.querySelectorAll('[data-i]').forEach((b) => (b.onclick = () => { closeMenu(); items[b.dataset.i][1](); }));
+  m.classList.add('show');
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.min(x, innerWidth - r.width - 8) + 'px';
+  m.style.top = Math.min(y, innerHeight - r.height - 8) + 'px';
+  m.querySelector('button')?.focus();
+}
+const closeMenu = () => $('menu').classList.remove('show');
+document.addEventListener('click', (e) => { if (!e.target.closest('#menu') && !e.target.closest('[data-more]')) closeMenu(); });
+
+$('list').addEventListener('click', async (e) => {
+  const w = e.target.closest('[data-watch]');
+  if (w) return watch(JSON.parse(w.dataset.watch));
+  const more = e.target.closest('[data-more]');
+  if (more) { const r = more.getBoundingClientRect(); return openMenu(more.closest('.card'), r.left, r.bottom + 4); }
+  const rs = e.target.closest('[data-restart]');
+  if (rs) return restart(JSON.parse(rs.dataset.restart), rs);
+  const b = e.target.closest('[data-power]');
+  if (b) return power(JSON.parse(b.dataset.power), b.dataset.on === '1', b);
+});
+$('list').addEventListener('dblclick', (e) => {
+  const c = e.target.closest('.card');
+  if (c && c.dataset.online === '1' && !e.target.closest('button')) watch(JSON.parse(c.dataset.card));
+});
+$('list').addEventListener('contextmenu', (e) => {
+  const c = e.target.closest('.card');
+  if (!c || me.role === 'guest' || !c.querySelector('[data-more]')) return;
+  e.preventDefault(); openMenu(c, e.clientX, e.clientY);
+});
+$('list').addEventListener('keydown', (e) => {
+  const c = e.target.closest('.card');
+  if (!c || e.target !== c) return;
+  if (e.key === 'Enter' && c.dataset.online === '1') watch(JSON.parse(c.dataset.card));
+  if ((e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) && c.querySelector('[data-more]')) { e.preventDefault(); const r = c.getBoundingClientRect(); openMenu(c, r.left + 12, r.top + 40); }
+});
+document.addEventListener('keydown', (e) => {
+  if ($('viewer').classList.contains('show')) return;
+  if (e.key === 'Escape') closeMenu();
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.body.classList.contains('bare')) { e.preventDefault(); $('search').focus(); $('search').select(); }
+});
+
+// ---------- 掛機監控與通知 ----------
+const ALERT_TEXT = { stopped: '模擬器被關掉了', offline: '模擬器沒有回應', gameExit: '遊戲掉回桌面', netDown: '遊戲連線中斷', screenDc: '畫面顯示斷線', screenDeath: '畫面顯示角色死亡', frozen: '畫面停住不動', recovered: '已恢復正常', relaunched: '已自動重開遊戲', relaunchFailed: '自動重開遊戲失敗' };
+const monitorMap = new Map(); // 主機|模擬器 → 監控設定與狀態
+const screenInfo = new Map(); // 主機 → 畫面辨識的預設關鍵字、能不能用
+async function loadMonitor(hosts) {
+  let changed = false;
+  for (const h of hosts) {
+    if (h.friend || h.error) continue;
+    try {
+      const r = await request({ type: 'monitorGet', host: h.id }, 'monitor');
+      if (r.screen) screenInfo.set(h.id, r.screen);
+      for (const [id, it] of Object.entries(r.items || {})) { monitorMap.set(`${h.id}|${id}`, it); changed = true; }
+    } catch {}
+  }
+  if (changed) render();
+}
+async function launchGame(k) {
+  try { await request({ type: 'launchGame', host: k.host, device: k.device }, 'launch-ok'); }
+  catch (e) { alert('啟動遊戲失敗：' + e.message); }
+}
+async function monitorDialog(k) {
+  const key = `${k.host}|${k.device}`;
+  const it = monitorMap.get(key) || {};
+  const fm = it.frozenMin ?? 10;
+  const sm = it.snapMin ?? 0;
+  openDialog(`<h3>掛機監控：${esc(k.name)}</h3>
+    <p class="muted">每分鐘檢查一次，出狀況時通知綁定的手機（App 要開啟「掛機通知」）和這個控制台。只讀取畫面，不會操作遊戲。</p>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mOn" ${it.enabled ? 'checked' : ''} style="width:auto">開啟監控</label>
+    <p class="muted">要監控的遊戲：<b id="mPkg">${it.pkg ? esc(it.pkg) : '（開啟時會記下目前畫面上的遊戲）'}</b><br>開啟監控時請讓模擬器停在遊戲畫面；遊戲跳回桌面時會通知你。</p>
+    <label>畫面停住多久要通知</label><select id="mFrozen" style="width:100%">
+      ${[[0, '不檢查'], [5, '5 分鐘'], [10, '10 分鐘'], [20, '20 分鐘'], [30, '30 分鐘'], [60, '60 分鐘']].map(([v, t]) => `<option value="${v}" ${v === fm ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <label style="margin-top:10px">定時截圖傳到手機</label><select id="mSnap" style="width:100%">
+      ${[[0, '不傳'], [15, '每 15 分鐘'], [30, '每 30 分鐘'], [60, '每 1 小時'], [120, '每 2 小時']].map(([v, t]) => `<option value="${v}" ${v === sm ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="mNet" ${it.netCheck !== false ? 'checked' : ''} style="width:auto">遊戲和伺服器斷線時通知（畫面還在但已經斷線）</label>
+ ${screenBlock(it, screenInfo.get(k.host))}
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="mAuto" ${it.autoRelaunch ? 'checked' : ''} style="width:auto">自動重開遊戲（遊戲掉回桌面就重新開；模擬器被關掉就開機再開遊戲）</label>
+    <p class="err" id="mErr"></p>
+    <div class="row" style="justify-content:space-between"><span>${it.pkg ? '<button id="mCap">改成目前畫面上的遊戲</button>' : ''}</span>
+      <span><button id="mCancel">取消</button> <button class="primary" id="mSave">儲存</button></span></div>`);
+  $('mCancel').onclick = () => dlg.close();
+  const save = async (capture) => {
+    $('mErr').textContent = '儲存中…';
+    try {
+      const r = await request({ type: 'monitorSet', host: k.host, device: k.device, enabled: $('mOn').checked, frozenMin: Number($('mFrozen').value), snapMin: Number($('mSnap').value), netCheck: $('mNet').checked, ...screenFields(), autoRelaunch: $('mAuto').checked, capture }, 'monitor-ok');
+      monitorMap.set(key, { ...r.item, problem: null });
+      if (r.item.enabled && !r.item.pkg) { $('mErr').textContent = '已開啟。目前不在遊戲畫面，所以只會通知模擬器關掉或畫面停住；進遊戲後再按一次儲存就會記下遊戲。'; render(); return; }
+      if (r.item.enabled && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+      dlg.close(); render();
+    } catch (e) { $('mErr').textContent = e.message; }
+  };
+  $('mSave').onclick = () => save(false);
+  if ($('mCap')) $('mCap').onclick = () => save(true);
+}
+function screenBlock(it, info) {
+  if (!info) return '<p class="muted" style="margin-top:10px">畫面辨識（死亡、斷線）：那台電腦的 Easy2Link 要更新到 0.9.7 以上才能用。</p>';
+  const off = info.unavailable;
+  return `<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="mScr" ${it.screenCheck !== false && !off ? 'checked' : ''} ${off ? 'disabled' : ''} style="width:auto">畫面上出現「死亡」「斷線」之類的字時通知（文字辨識）</label>
+    ${off ? `<p class="muted">那台電腦不能做文字辨識：${esc(off)}。請在 Windows「設定 → 時間與語言 → 語言」加入「中文（繁體，台灣）」。</p>` : `<details style="margin:4px 0 0 26px"><summary class="muted" style="cursor:pointer">自訂關鍵字（用頓號或逗號分開，留空＝預設）</summary>
+      <label>死亡</label><input id="mDW" value="${esc(it.deathWords || '')}" placeholder="${esc(info.defaults.death)}" style="width:100%">
+      <label>斷線</label><input id="mCW" value="${esc(it.dcWords || '')}" placeholder="${esc(info.defaults.dc)}" style="width:100%">
+      <p class="muted">最近三次檢查（約 3 分鐘）裡有兩次看到才會通知。出事時前幾分鐘的截圖會存在那台電腦的「${esc(info.dir)}」。</p></details>`}`;
+}
+function screenFields() {
+  const o = {};
+  if ($('mScr') && !$('mScr').disabled) o.screenCheck = $('mScr').checked;
+  if ($('mDW')) o.deathWords = $('mDW').value.trim();
+  if ($('mCW')) o.dcWords = $('mCW').value.trim();
+  return o;
+}
+async function sampleDialog(k) {
+  openDialog(`<h3>存成範例畫面：${esc(k.name)}</h3>
+    <p class="muted">剛好看到角色死亡、斷線的畫面時，按一下就會把模擬器目前的畫面存到那台電腦，並讀出畫面上的字，看看能不能被認出來。只截圖，不會操作遊戲。</p>
+    <div class="row" style="flex-wrap:wrap;gap:8px"><button data-l="death">角色死亡</button><button data-l="dc">斷線</button><button data-l="normal">正常掛機</button><button data-l="other">其他</button></div>
+    <div id="sRes" style="margin-top:12px"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:8px"><button id="sClose">關閉</button></div>`);
+  $('sClose').onclick = () => dlg.close();
+  dlg.querySelectorAll('[data-l]').forEach((b) => (b.onclick = async () => {
+    dlg.querySelectorAll('[data-l]').forEach((x) => (x.disabled = true));
+    $('sRes').innerHTML = '<p class="muted">截圖、辨識中…</p>';
+    try {
+      const r = await request({ type: 'sampleSave', host: k.host, device: k.device, label: b.dataset.l }, 'sample-ok', 45000);
+      const hit = r.match ? `<p><b>${r.match.kind === 'death' ? '會判定為「角色死亡」' : '會判定為「斷線」'}</b>（認出「${esc(r.match.word)}」）</p>` : '<p><b>沒有命中任何關鍵字</b>（這個畫面不會觸發通知）</p>';
+      $('sRes').innerHTML = `${r.img ? `<img src="data:image/jpeg;base64,${r.img}" style="width:100%;border-radius:6px">` : ''}
+        ${r.unavailable ? `<p class="muted">那台電腦不能做文字辨識：${esc(r.unavailable)}</p>` : hit}
+        <p class="muted">畫面上讀到的字：${r.lines?.length ? r.lines.map(esc).join('｜') : '（沒有）'}</p>
+        <p class="muted">已存到：${esc(r.dir)}</p>`;
+    } catch (e) { $('sRes').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+    dlg.querySelectorAll('[data-l]').forEach((x) => (x.disabled = false));
+  }));
+}
+let alertSeen = Number(localStorage.getItem('easy2link.alertSeen') || 0);
+function alertBadge(list) {
+  const n = list.filter((a) => a.t > alertSeen && !['recovered', 'relaunched', 'test'].includes(a.kind)).length;
+  $('alertBadge').hidden = !n; $('alertBadge').textContent = n;
+}
+let alertCache = [];
+function gotAlert(a) {
+  alertCache.push(a); alertBadge(alertCache);
+  const key = `${a.host}|${a.device}`;
+  const it = monitorMap.get(key);
+  if (it && a.kind !== 'test') { it.problem = ['recovered', 'relaunched'].includes(a.kind) ? null : a.kind === 'relaunchFailed' ? it.problem : a.kind; render(); }
+  if ('Notification' in window && Notification.permission === 'granted') {
+    const n = new Notification(`${a.name}：${a.text}`, { body: `${a.hostName}${a.error ? ' · ' + a.error : ''}`, icon: 'icon.png', tag: a.id });
+    n.onclick = () => { window.focus(); $('alertsBtn').click(); };
+  }
+}
+async function pollAlerts() {
+  if (!me.group || me.role === 'guest' || me.role === 'none') return;
+  try { const r = await request({ type: 'alerts', all: true }, 'alerts'); alertCache = r.alerts; alertBadge(alertCache); } catch {}
+}
+setInterval(pollAlerts, 60000);
+$('alertsBtn').onclick = async () => {
+  await pollAlerts();
+  const list = [...alertCache].reverse();
+  const fmt = (t) => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  openDialog(`<h3>掛機通知</h3>
+    ${list.length ? `<div style="max-height:55vh;overflow:auto"><table style="width:100%;border-collapse:collapse">${list.map((a) => `<tr style="border-bottom:1px solid var(--line)">
+      <td class="mono muted" style="padding:6px 8px 6px 0;white-space:nowrap">${fmt(a.t)}</td>
+      <td style="padding:6px 8px"><b>${esc(a.name)}</b> <small class="muted">${esc(a.hostName || '')}</small></td>
+      <td style="padding:6px 0;color:${['recovered', 'relaunched', 'test'].includes(a.kind) ? 'var(--live)' : 'var(--danger)'}">${esc(a.text)}${a.error ? `<br><small class="muted">${esc(a.error)}</small>` : ''}</td></tr>`).join('')}</table></div>`
+      : '<p class="muted">還沒有通知。在模擬器卡片的「⋯」選單開啟「掛機監控」，出狀況時會通知這裡和手機。</p>'}
+    <div class="row">${list.length ? '<button class="danger" id="aClear">清除紀錄</button>' : ''}<button class="primary" id="aClose">關閉</button></div>`);
+  alertSeen = Date.now(); localStorage.setItem('easy2link.alertSeen', alertSeen); alertBadge(alertCache);
+  $('aClose').onclick = () => dlg.close();
+  if ($('aClear')) $('aClear').onclick = async () => {
+    if (!confirm('清除所有電腦的通知紀錄？（監控設定不受影響）')) return;
+    try { await request({ type: 'alertsClear', all: true }, 'alerts-cleared'); alertCache = []; alertBadge(alertCache); dlg.close(); $('alertsBtn').click(); }
+    catch (e) { alert(e.message); }
+  };
+};
+
+// ---------- 觀看 ----------
+function watch(k) {
+  current = k;
+  closeMenu();
+  $('viewer').classList.add('show');
+  focusViewer();
+  $('vname').textContent = k.name;
+  $('vhost').textContent = k.hostName || '';
+  $('vmetrics').textContent = '';
+  $('vstatus').hidden = false;
+  $('vstatus').textContent = `${k.name}：啟動畫面擷取…`;
+  $('vfoot').style.opacity = 1;
+  setTimeout(() => ($('vfoot').style.opacity = 0), 6000);
+  send({ type: 'watch', host: k.host, device: k.device, quality: $('quality').value, fps: Number($('fps').value) });
+}
+// 900p 以上模擬器編碼來不及做 60fps（會越來越延遲），只開放 30fps
+function syncFps() {
+  const ok60 = ['720', '540'].includes($('quality').value);
+  $('fps').querySelector('[value="60"]').disabled = !ok60;
+  if (!ok60) $('fps').value = '30';
+}
+syncFps();
+for (const id of ['quality', 'fps']) {
+  $(id).onchange = () => {
+    if (id === 'quality') syncFps();
+    localStorage.setItem('emuremote.' + id, $(id).value);
+    if (current) watch(current);
+    focusViewer(); // 選完畫質，鍵盤馬上回到遊戲
+  };
+}
+// 觀看時把鍵盤焦點放在觀看視窗本身（不是搜尋框或選單），按鍵才會送到模擬器
+function focusViewer() {
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  $('viewer').focus({ preventScroll: true });
+}
+
+// 標題列顯示延遲、畫質、每秒格數（從 WebRTC 統計資料讀）
+let statsTimer = null;
+function startStats() {
+  clearInterval(statsTimer);
+  statsTimer = setInterval(async () => {
+    if (!pc) return;
+    try {
+      let rtt = null, fps = null, h = null;
+      (await pc.getStats()).forEach((s) => {
+        if (s.type === 'candidate-pair' && s.nominated && s.currentRoundTripTime != null) rtt = s.currentRoundTripTime;
+        if (s.type === 'inbound-rtp' && s.kind === 'video') { fps = s.framesPerSecond; h = s.frameHeight; }
+      });
+      $('vmetrics').textContent = [rtt != null ? `${Math.round(rtt * 1000)} ms` : '', h ? `${h}p` : '', fps ? `${Math.round(fps)} fps` : ''].filter(Boolean).join(' · ');
+    } catch {}
+  }, 2000);
+}
+
+// 連上了卻一直沒有畫面：通常是瀏覽器不能播放 H.264（例如 Linux 的 Firefox 還沒裝好 OpenH264）
+const canH264 = () => {
+  try { return RTCRtpReceiver.getCapabilities('video').codecs.some((c) => /h264/i.test(c.mimeType)); } catch { return true; }
+};
+function noPictureHelp() {
+  const ff = /firefox/i.test(navigator.userAgent);
+  return (canH264() ? '連上了但沒有收到畫面。' : '這個瀏覽器不能播放 H.264 影像，所以畫面是黑的。') +
+    (ff
+      ? '\nFirefox：網址列輸入 about:addons →「外掛程式」→ OpenH264 選「永遠啟用」，等一分鐘後重開觀看；\n或改用 Chrome／Chromium（Ubuntu：sudo snap install chromium）。'
+      : '\n請改用 Chrome、Chromium 或 Edge 再試一次。');
+}
+function checkPicture(conn) {
+  setTimeout(() => {
+    if (pc !== conn || pc.connectionState !== 'connected' || $('v').videoWidth) return;
+    $('vstatus').textContent = noPictureHelp();
+    $('vstatus').hidden = false;
+  }, 8000);
+}
+
+async function answer(m) {
+  viewOnly = !!m.viewOnly;
+  document.querySelectorAll('#side .ctl').forEach((b) => (b.hidden = viewOnly));
+  pc?.close();
+  // 只用 STUN 打洞（朋友的電腦可能在別的地方），不使用轉送伺服器
+  pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] });
+  pc.ontrack = (e) => {
+    // 不要為了平順而多緩衝：遊戲要的是即時
+    try { e.receiver.playoutDelayHint = 0; } catch {}
+    try { e.receiver.jitterBufferTarget = 0; } catch {}
+    $('v').srcObject = e.streams[0] || new MediaStream([e.track]);
+  };
+  pc.ondatachannel = (e) => {
+    dc = e.channel;
+    dc.onmessage = (ev) => { try { onDcMessage(JSON.parse(ev.data)); } catch {} };
+    dc.onopen = () => !viewOnly && dc.send(JSON.stringify({ t: 'keymap?' }));
+    if (dc.readyState === 'open') dc.onopen();
+  };
+  pc.onconnectionstatechange = () => {
+    const s = pc.connectionState;
+    $('vstatus').textContent = s === 'connected' ? (viewOnly ? '只能觀看' : '') : s === 'failed' ? '無法直接連線：目前的網路不允許點對點連線' : s === 'connecting' ? '建立連線…' : s;
+    $('vstatus').hidden = s === 'connected' && !viewOnly;
+    if (s === 'connected') { startStats(); checkPicture(pc); }
+  };
+  await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+  await pc.setLocalDescription(await pc.createAnswer());
+  // 收集完候選位址再一次送出（經過 Nostr 時比逐一送出快且可靠）
+  if (pc.iceGatheringState !== 'complete') {
+    await new Promise((r) => {
+      pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && r();
+      setTimeout(r, 3000);
+    });
+  }
+  send({ type: 'answer', sdp: pc.localDescription.sdp });
+}
+
+// ---------- 視窗配合模擬器比例（工作列開啟的 Edge 應用程式視窗才會生效；一般分頁瀏覽器不允許） ----------
+let savedWin = null, fitted = false;
+const BAR = 36, SIDE = 64; // 觀看視窗的標題列高度、右邊工具列寬度
+function fitWindow(w, h) {
+  if (!w || !h) return;
+  // 視窗外框大小；視窗被遮住時瀏覽器可能回報 0 或舊值，這時用一般 Edge 應用程式視窗的估計值
+  const ok = window.outerWidth > 200 && window.outerWidth >= window.innerWidth && window.outerHeight >= window.innerHeight;
+  const chromeW = ok ? Math.min(window.outerWidth - window.innerWidth, 40) : 16;
+  const chromeH = ok ? Math.min(window.outerHeight - window.innerHeight, 120) : 40;
+  const maxW = screen.availWidth - chromeW, maxH = screen.availHeight - chromeH - BAR;
+  const curH = ok ? window.innerHeight - BAR : Math.round(screen.availHeight * 0.75);
+  let ih = Math.min(Math.max(curH, 480), maxH); // 畫面本身的高度
+  let iw = Math.round((ih * w) / h) + SIDE;
+  if (iw > maxW) { iw = maxW; ih = Math.round(((iw - SIDE) * h) / w); }
+  if (iw < 320 || ih < 240) return;
+  if (!savedWin && ok) savedWin = { w: window.outerWidth, h: window.outerHeight, x: window.screenX, y: window.screenY };
+  const winW = iw + chromeW, winH = ih + BAR + chromeH;
+  try {
+    window.resizeTo(winW, winH);
+    fitted = true;
+    // 超出螢幕時往內移
+    if (!ok) return;
+    const x = Math.min(window.screenX, screen.availLeft + screen.availWidth - winW);
+    const y = Math.min(window.screenY, screen.availTop + screen.availHeight - winH);
+    if (x !== window.screenX || y !== window.screenY) window.moveTo(Math.max(screen.availLeft, x), Math.max(screen.availTop, y));
+  } catch {}
+}
+function restoreWindow() {
+  if (!fitted) return;
+  try {
+    if (savedWin) { window.resizeTo(savedWin.w, savedWin.h); window.moveTo(savedWin.x, savedWin.y); }
+    else window.resizeTo(1100, 760); // 和工作列開啟控制台時的大小一樣
+  } catch {}
+  savedWin = null; fitted = false;
+}
+
+function closeViewer() {
+  current = null;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  restoreWindow();
+  releaseAllKeys();
+  keymap = null;
+  clearInterval(statsTimer);
+  send({ type: 'stop' });
+  pc?.close(); pc = null; dc = null;
+  $('v').srcObject = null;
+  $('viewer').classList.remove('show');
+  loadThumbs();
+}
+$('closeViewer').onclick = closeViewer;
+document.querySelectorAll('[data-key]').forEach((b) => (b.onclick = () => ctl({ t: 'key', k: b.dataset.key })));
+const ctl = (m) => !viewOnly && dc && dc.readyState === 'open' && dc.send(JSON.stringify(m));
+$('fullBtn').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $('viewer').requestFullscreen()).catch(() => {});
+$('shotBtn').onclick = () => {
+  const vid = $('v');
+  if (!vid.videoWidth) return;
+  const c = document.createElement('canvas');
+  c.width = vid.videoWidth; c.height = vid.videoHeight;
+  c.getContext('2d').drawImage(vid, 0, 0);
+  const a = document.createElement('a');
+  const t = new Date(), p = (n) => String(n).padStart(2, '0');
+  a.download = `${current?.name || 'Easy2Link'}-${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.png`;
+  a.href = c.toDataURL('image/png');
+  a.click();
+  hint('已存到下載資料夾');
+};
+
+const v = $('v');
+const ACT = { pointerdown: 0, pointerup: 1, pointermove: 2, pointercancel: 1 };
+for (const type of Object.keys(ACT)) {
+  v.addEventListener(type, (e) => {
+    if (viewOnly) return;
+    if (type === 'pointermove' && e.buttons === 0 && e.pointerType === 'mouse') return;
+    if (e.pointerType === 'mouse' && (type === 'pointerdown' || type === 'pointerup') && e.button !== 0) return;
+    if (type === 'pointermove' && e.pointerType === 'mouse' && !(e.buttons & 1)) return;
+    if (type === 'pointerdown') v.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    const r = v.getBoundingClientRect();
+    ctl({ t: 'touch', a: ACT[type], id: e.pointerType === 'mouse' ? 0 : e.pointerId % 1000,
+          x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
+  });
+}
+
+// ---------- 鍵盤：套用雷電按鍵映射，其他按鍵直接送給 Android ----------
+let keymap = null; // { name, items }
+let kmOn = localStorage.getItem('easy2link.keymap') !== '0';
+const held = new Map(); // 按住中的映射：鍵碼 → 觸控編號
+const discKeys = new Set();
+let discId = null, nextId = 100, discTarget = null, discRamp = false, discTimer = null;
+const viewing = () => $('viewer').classList.contains('show') && !viewOnly;
+
+function onDcMessage(m) {
+  if (m.t !== 'keymap') return;
+  releaseAllKeys();
+  keymap = m.name && m.items.length ? m : null;
+  kmUi(true);
+}
+function kmUi(announce) {
+  $('kmBtn').classList.toggle('on', !!keymap && kmOn);
+  $('kmBtn').title = keymap ? `鍵盤映射：${keymap.name}（${kmOn ? '開' : '關'}，F1 切換）` : '這個遊戲在雷電裡沒有設定按鍵映射，鍵盤會直接打字';
+  if (announce) hint(keymap ? `已套用雷電按鍵映射：${keymap.name}（${keymap.items.length} 鍵）${kmOn ? '' : '　目前關閉'}${keymap.skipped ? `，${keymap.skipped} 個巨集按鍵不支援` : ''}` : '鍵盤直接輸入到模擬器', !!keymap);
+}
+let hintTimer;
+function hint(text, f1) {
+  const h = $('kmHint');
+  h.innerHTML = `<svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>${esc(text)}${f1 ? '<kbd>F1</kbd>' : ''}`;
+  h.hidden = false; h.style.opacity = 1;
+  clearTimeout(hintTimer); hintTimer = setTimeout(() => (h.style.opacity = 0), 3500);
+}
+function toggleKeymap() {
+  if (!keymap) return hint('這個遊戲在雷電裡沒有設定按鍵映射，鍵盤會直接打字');
+  releaseAllKeys(); kmOn = !kmOn; localStorage.setItem('easy2link.keymap', kmOn ? '1' : '0'); kmUi(true);
+}
+$('kmBtn').onclick = toggleKeymap;
+
+const touch = (a, id, x, y) => ctl({ t: 'touch', a, id, x, y });
+function mappedDown(vk) {
+  if (!keymap || !kmOn) return false;
+  let used = false;
+  for (const it of keymap.items) {
+    if (it.type === 'disc') {
+      if (!Object.values(it.keys).includes(vk)) continue;
+      used = true; discKeys.add(vk); updateDisc(it);
+    } else if (it.key === vk) {
+      used = true;
+      if (it.type === 'point') { if (!held.has(vk)) { const id = nextId++; held.set(vk, id); touch(0, id, it.x, it.y); } }
+      else if (it.type === 'curve') playCurve(it);
+    }
+  }
+  return used;
+}
+function mappedUp(vk) {
+  if (!keymap || !kmOn) return false;
+  let used = false;
+  for (const it of keymap.items) {
+    if (it.type === 'disc' && Object.values(it.keys).includes(vk)) { used = true; discKeys.delete(vk); updateDisc(it); }
+    else if (it.key === vk) used = true;
+  }
+  if (held.has(vk)) { const it = keymap.items.find((i) => i.type === 'point' && i.key === vk); touch(1, held.get(vk), it?.x ?? 0, it?.y ?? 0); held.delete(vk); }
+  return used;
+}
+function updateDisc(it) {
+  const k = it.keys;
+  const dx = (discKeys.has(k.right) ? 1 : 0) - (discKeys.has(k.left) ? 1 : 0);
+  const dy = (discKeys.has(k.down) ? 1 : 0) - (discKeys.has(k.up) ? 1 : 0);
+  const ar = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 16 / 9; // 半徑以寬度計，換成高度比例
+  if (!dx && !dy) {
+    // 手指在目前位置放開（跳回中心再放開，有些遊戲會多走一步）
+    if (discId !== null) { touch(1, discId, discTarget?.x ?? it.x, discTarget?.y ?? it.y); discId = null; clearInterval(discTimer); }
+    return;
+  }
+  const len = Math.hypot(dx, dy);
+  const x = it.x + (dx / len) * it.r, y = it.y + (dy / len) * it.r * ar;
+  discTarget = { x, y };
+  if (discId === null) {
+    // 像手指一樣：按在搖桿中心，再分幾段拖到方向位置。
+    // 只送一次移動的話，經過網路時「按下」和「移動」常常同時到，遊戲會當成點一下而不動。
+    const id = (discId = nextId++);
+    touch(0, id, it.x, it.y);
+    discRamp = true;
+    const steps = [0.15, 0.4, 0.7, 1];
+    steps.forEach((f, i) => setTimeout(() => {
+      if (discId !== id) return;
+      touch(2, id, it.x + (discTarget.x - it.x) * f, it.y + (discTarget.y - it.y) * f);
+      if (i === steps.length - 1) discRamp = false;
+    }, 35 * (i + 1)));
+    // 有些遊戲要持續收到移動才會一直走：按住時每 250 毫秒再送一次目前位置
+    clearInterval(discTimer);
+    discTimer = setInterval(() => {
+      if (discId !== id) return clearInterval(discTimer);
+      if (!discRamp) touch(2, id, discTarget.x, discTarget.y);
+    }, 250);
+  } else if (!discRamp) touch(2, discId, x, y);
+}
+function playCurve(it) {
+  const id = nextId++, p = it.path, end = Math.max(30, p.at(-1).t);
+  touch(0, id, p[0].x, p[0].y);
+  for (const q of p.slice(1)) setTimeout(() => touch(2, id, q.x, q.y), q.t);
+  setTimeout(() => touch(1, id, p.at(-1).x, p.at(-1).y), end);
+}
+function releaseAllKeys() {
+  for (const [vk, id] of held) { const it = keymap?.items.find((i) => i.type === 'point' && i.key === vk); touch(1, id, it?.x ?? 0, it?.y ?? 0); }
+  held.clear();
+  if (discId !== null) { touch(1, discId, discTarget?.x ?? 0, discTarget?.y ?? 0); discId = null; }
+  clearInterval(discTimer);
+  discKeys.clear();
+}
+
+// 瀏覽器按鍵 → Android KEYCODE（沒有映射的按鍵直接打字）
+const AKEY = { Space: 62, Enter: 66, NumpadEnter: 66, Backspace: 67, Tab: 61, Escape: 4, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22,
+  Delete: 112, Home: 122, End: 123, PageUp: 92, PageDown: 93, Minus: 69, Equal: 70, BracketLeft: 71, BracketRight: 72, Backslash: 73,
+  Semicolon: 74, Quote: 75, Slash: 76, Comma: 55, Period: 56, Backquote: 68, ShiftLeft: 59, ShiftRight: 60, ControlLeft: 113, ControlRight: 114,
+  AltLeft: 57, AltRight: 58 };
+function androidKey(code) {
+  if (/^Key[A-Z]$/.test(code)) return 29 + code.charCodeAt(3) - 65;
+  if (/^(Digit|Numpad)[0-9]$/.test(code)) return 7 + Number(code.at(-1));
+  if (/^F([1-9]|1[0-2])$/.test(code)) return 130 + Number(code.slice(1));
+  return AKEY[code];
+}
+const meta = (e) => (e.shiftKey ? 0x41 : 0) | (e.ctrlKey ? 0x3000 : 0) | (e.altKey ? 0x12 : 0);
+// 實體按鍵位置 → Windows 虛擬鍵碼（中文輸入法開著時 keyCode 會變成 229，改用按鍵位置判斷）
+const VK_BY_CODE = { Space: 32, Enter: 13, Tab: 9, Backspace: 8, Escape: 27, ShiftLeft: 16, ShiftRight: 16, ControlLeft: 17, ControlRight: 17,
+  AltLeft: 18, AltRight: 18, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Backquote: 192, Minus: 189, Equal: 187,
+  BracketLeft: 219, BracketRight: 221, Backslash: 220, Semicolon: 186, Quote: 222, Comma: 188, Period: 190, Slash: 191 };
+function vkOf(e) {
+  const c = e.code || '';
+  if (/^Key[A-Z]$/.test(c)) return c.charCodeAt(3);
+  if (/^Digit[0-9]$/.test(c)) return 48 + Number(c[5]);
+  if (/^Numpad[0-9]$/.test(c)) return 96 + Number(c[6]);
+  if (/^F([1-9]|1[0-2])$/.test(c)) return 111 + Number(c.slice(1));
+  return VK_BY_CODE[c] ?? e.keyCode;
+}
+function onKey(e, down) {
+  if (!viewing() || e.target.closest?.('input, textarea')) return;
+  const vk = vkOf(e);
+  if (down ? mappedDown(vk) : mappedUp(vk)) { e.preventDefault(); return; }
+  // F1 沒有被遊戲映射用掉時，用來開關按鍵映射
+  if (e.code === 'F1') { if (down && !e.repeat) toggleKeymap(); e.preventDefault(); return; }
+  if (e.key === 'Escape' && down && !e.repeat) { ctl({ t: 'key', k: 'back' }); e.preventDefault(); return; }
+  const c = androidKey(e.code);
+  if (c && e.code !== 'Escape') { ctl({ t: 'kc', a: down ? 0 : 1, c, m: meta(e), r: e.repeat ? 1 : 0 }); e.preventDefault(); }
+}
+document.addEventListener('keydown', (e) => {
+  if ($('viewer').classList.contains('show') && e.ctrlKey && e.key.toLowerCase() === 'w') { e.preventDefault(); return closeViewer(); }
+  if ($('viewer').classList.contains('show') && viewOnly && e.key === 'Escape') return closeViewer();
+  const vk = vkOf(e);
+  if (e.repeat && keymap && kmOn && keymap.items.some((i) => i.key === vk || (i.type === 'disc' && Object.values(i.keys).includes(vk)))) return e.preventDefault();
+  onKey(e, true);
+});
+document.addEventListener('keyup', (e) => onKey(e, false));
+window.addEventListener('blur', releaseAllKeys);
+// 滑鼠右鍵、中鍵、側鍵也可以映射（雷電的鍵碼 2、4、5、6）
+const MOUSE_VK = { 1: 4, 2: 2, 3: 5, 4: 6 };
+v.addEventListener('contextmenu', (e) => e.preventDefault());
+v.addEventListener('mousedown', (e) => { focusViewer(); if (viewing() && MOUSE_VK[e.button] && mappedDown(MOUSE_VK[e.button])) e.preventDefault(); });
+v.addEventListener('mouseup', (e) => { if (viewing() && MOUSE_VK[e.button] && mappedUp(MOUSE_VK[e.button])) e.preventDefault(); });
+
+// ---------- 對話框 ----------
+const dlg = $('dlg');
+function openDialog(html) { dlg.innerHTML = html; if (!dlg.open) dlg.showModal(); }
+function qrSvg(text, cell = 4) { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: cell, margin: 3 }); }
+let pairTimer = null;
+dlg.addEventListener('close', () => clearInterval(pairTimer));
+
+$('pairBtn').onclick = async () => {
+  const p = await request({ type: 'pairStart' }, 'pairing');
+  const uri = `easy2link://pair?h=${p.addresses.join(',')}&p=${p.port}&c=${p.code}&n=${p.npub}`;
+  openDialog(`<h3>綁定手機或新電腦</h3>
+    <p class="muted">手機：打開 Easy2Link App，掃描下面的 QR Code。<br>新電腦：在那台電腦的控制台選「加入現有群組」，輸入配對碼。</p>
+    <div class="qr">${qrSvg(uri)}</div>
+    <div class="code">${p.code}</div>
+    <p class="muted" style="text-align:center">配對碼只能用一次，<span id="left"></span> 後失效<br>這台電腦的位址：${p.addresses.map((a) => `<code>${esc(a)}</code>`).join(' ')}</p>
+    <div class="row"><button id="dClose">關閉</button></div>`);
+  $('dClose').onclick = () => { dlg.close(); load(); };
+  const tick = () => {
+    const s = Math.max(0, Math.round((p.expires - Date.now()) / 1000));
+    if ($('left')) $('left').textContent = `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
+    if (!s) clearInterval(pairTimer);
+  };
+  clearInterval(pairTimer); tick(); pairTimer = setInterval(tick, 1000);
+};
+
+async function shareDialog(k) {
+  const fl = await request({ type: 'friendList' }, 'friends').catch(() => ({ friends: [] }));
+  const ok = fl.friends.filter((f) => f.status === 'friend');
+  openDialog(`<h3>分享「${esc(k.name)}」</h3>
+    <p class="muted">對方只會看到這一個模擬器，看不到你的其他模擬器和電腦。</p>
+    <label>分享給</label><select id="sTo" style="width:100%">
+      ${ok.map((f) => `<option value="${esc(f.pub)}">好友：${esc(f.name)}</option>`).join('')}
+      <option value="">產生分享連結（拿到連結的人都能用）</option></select>
+    <p class="muted" id="sToHint">${ok.length ? '分享給好友最安全：只有對方的 Easy2Link 能用，不怕連結外流。' : '還沒有好友。可以在左邊「好友」交換好友碼，或先用分享連結。'}</p>
+    <div id="sLabelBox"><label>朋友的名稱</label><input id="sLabel" placeholder="例如：小明"></div>
+    <label>權限</label><select id="sMode" style="width:100%"><option value="view">只能觀看</option><option value="control">可以操作</option></select>
+    <label>有效期限</label><select id="sHours" style="width:100%"><option value="1">1 小時</option><option value="24" selected>1 天</option><option value="168">7 天</option><option value="0">不限期（直到撤銷）</option></select>
+    <div class="row"><button id="sCancel">取消</button><button class="primary" id="sMake">建立分享連結</button></div>`);
+  $('sCancel').onclick = () => dlg.close();
+  const sync = () => { $('sLabelBox').hidden = !!$('sTo').value; $('sMake').textContent = $('sTo').value ? '分享' : '建立分享連結'; };
+  $('sTo').onchange = sync; sync();
+  $('sMake').onclick = async () => {
+    if ($('sTo').value) {
+      const r = await request({ type: 'friendShareCreate', friend: $('sTo').value, device: k.device, deviceName: k.name, mode: $('sMode').value, hours: Number($('sHours').value) }, 'friend-share');
+      openDialog(`<h3>已分享給 ${esc(r.share.friendName)}</h3>
+        <p class="muted">對方在 Easy2Link（電腦控制台或手機 App）重新整理就會看到「${esc(k.name)}」。<br>
+          ${r.share.mode === 'control' ? '可以操作' : '只能觀看'} · ${r.share.expires ? '到 ' + new Date(r.share.expires).toLocaleString() + ' 為止' : '不限期'}。可以在「分享管理」隨時撤銷。</p>
+        <div class="row"><button class="primary" id="fsDone">完成</button></div>`);
+      $('fsDone').onclick = () => dlg.close();
+      return;
+    }
+    const r = await request({ type: 'guestCreate', device: k.device, deviceName: k.name, mode: $('sMode').value, hours: Number($('sHours').value), label: $('sLabel').value }, 'guest');
+    showGuestLink(r.guest, r.addresses, r.port, r.npub);
+  };
+}
+
+function showGuestLink(g, addresses, port, npub) {
+  const uri = `easy2link://guest?h=${addresses.join(',')}&p=${port}&t=${g.token}&n=${npub}`;
+  const ts = addresses.find((a) => a.startsWith('100.')) || addresses[0];
+  const web = `http://${ts}:${port}/?guest=${g.token}`;
+  openDialog(`<h3>分享給 ${esc(g.label)}</h3>
+    <p class="muted">${g.mode === 'control' ? '可以操作' : '只能觀看'} · ${g.expires ? '到 ' + new Date(g.expires).toLocaleString() + ' 為止' : '不限期'}</p>
+    <div class="qr">${qrSvg(uri, 3)}</div>
+    <p class="muted">朋友用 Easy2Link App 掃描上面的 QR Code，在哪裡都能連（直接點對點連到這台電腦，不經過伺服器）。<br>
+      同一個 Wi-Fi 也可以用瀏覽器打開：<code>${esc(web)}</code></p>
+    <div class="row"><button id="gCopy">複製網址</button><button class="primary" id="gDone">完成</button></div>`);
+  $('gCopy').onclick = () => navigator.clipboard.writeText(web).then(() => ($('gCopy').textContent = '已複製'));
+  $('gDone').onclick = () => dlg.close();
+}
+
+$('guestsBtn').onclick = async () => {
+  const r = await request({ type: 'guestList' }, 'guests');
+  const fl = await request({ type: 'friendList' }, 'friends').catch(() => ({ shares: [] }));
+  const frows = fl.shares.map((s) => `<tr><td>好友：${esc(s.friendName)}</td><td>${esc(s.deviceName)}</td>
+    <td><span class="pill">${s.mode === 'control' ? '可操作' : '只觀看'}</span></td>
+    <td>${s.expires ? new Date(s.expires).toLocaleString() : '不限期'}</td>
+    <td style="text-align:right"><button class="danger" data-fdel="${esc(s.id)}">撤銷</button></td></tr>`).join('');
+  const rows = r.guests.map((g) => `<tr><td>${esc(g.label)}</td><td>${esc(g.deviceName)}</td>
+    <td><span class="pill">${g.mode === 'control' ? '可操作' : '只觀看'}</span></td>
+    <td>${g.expires ? new Date(g.expires).toLocaleString() : '不限期'}</td>
+    <td style="text-align:right"><button data-show="${esc(g.id)}">QR</button> <button class="danger" data-del="${esc(g.id)}">撤銷</button></td></tr>`).join('');
+  openDialog(`<h3>分享管理</h3>
+    ${rows || frows ? `<table><tr><th>分享給</th><th>模擬器</th><th>權限</th><th>期限</th><th></th></tr>${frows}${rows}</table>` : '<p class="muted">目前沒有分享。在模擬器卡片的「⋯」選「分享」可以建立。</p>'}
+    <div class="row"><button id="glClose">關閉</button></div>`);
+  $('glClose').onclick = () => dlg.close();
+  dlg.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+    if (!confirm('撤銷後朋友會立刻斷線，連結也會失效。確定嗎？')) return;
+    await request({ type: 'guestDelete', id: b.dataset.del }, 'guest-deleted');
+    $('guestsBtn').onclick();
+  }));
+  dlg.querySelectorAll('[data-fdel]').forEach((b) => (b.onclick = async () => {
+    if (!confirm('撤銷後對方會立刻斷線。確定嗎？')) return;
+    await request({ type: 'friendShareDelete', id: b.dataset.fdel }, 'friend-share-deleted');
+    $('guestsBtn').onclick();
+  }));
+  dlg.querySelectorAll('[data-show]').forEach((b) => (b.onclick = () => showGuestLink(r.guests.find((g) => g.id === b.dataset.show), r.addresses, r.port, r.npub)));
+};
+
+$('settingsBtn').onclick = async () => {
+  const s = await request({ type: 'getSettings' }, 'settings');
+  const members = s.members.length ? s.members.map((d) => `${esc(d.name)}（${esc(d.address)}）`).join('、') : '目前沒有找到';
+  const theme = localStorage.getItem('easy2link.theme') || 'system';
+  openDialog(`<h3>設定</h3>
+    <label>這台電腦的名稱</label><input id="sName" value="${esc(s.name)}">
+    <label>外觀</label><select id="sTheme" style="width:100%">
+      <option value="system" ${theme === 'system' ? 'selected' : ''}>跟隨 Windows</option>
+      <option value="light" ${theme === 'light' ? 'selected' : ''}>白天</option>
+      <option value="dark" ${theme === 'dark' ? 'selected' : ''}>黑夜</option></select>
+    <label>其他電腦的位址（同一個區域網路會自動找到；不同網段才需要填，一行一個）</label>
+    <textarea id="sPeers" rows="2">${esc((s.peers || []).join('\n'))}</textarea>
+    <p class="muted">群組：${s.group ? esc(s.group.name) : '（沒有）'}<br>同群組的其他電腦：${members}<br>
+      這台電腦的位址：${s.addresses.map((a) => `<code>${esc(a)}</code>`).join(' ')}</p>
+    <div class="panel" style="padding:10px 12px;margin:8px 0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <span>版本 <b>${esc(s.version)}</b> <small class="muted" id="uMsg">自動更新：同群組有電腦裝了新版，其他電腦會自動跟著更新</small></span>
+      <button id="uCheck">檢查更新</button></div></div>
+    <div class="row" style="justify-content:space-between">
+      <span><button id="sNet">外面連線檢查</button> <button class="danger" id="sRotate">重設群組密鑰</button> <button class="danger" id="sLeave">離開群組</button></span>
+      <span><button id="sCancel">取消</button> <button class="primary" id="sSave">儲存</button></span></div>`);
+  $('sCancel').onclick = () => dlg.close();
+  $('sTheme').onchange = () => {
+    const t = $('sTheme').value;
+    if (t === 'system') localStorage.removeItem('easy2link.theme'); else localStorage.setItem('easy2link.theme', t);
+    document.documentElement.dataset.theme = t === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : t;
+    themeUi();
+  };
+  $('sSave').onclick = async () => {
+    await request({ type: 'setSettings', name: $('sName').value, peers: $('sPeers').value.split(/\n/) }, 'settings-ok');
+    dlg.close(); send({ type: 'hello' });
+  };
+  $('sNet').onclick = netCheckDialog;
+  const uShow = (u) => { if (u.message) $('uMsg').textContent = u.message; };
+  request({ type: 'updateStatus' }, 'update-status').then(uShow).catch(() => {});
+  $('uCheck').onclick = async () => {
+    $('uCheck').disabled = true; $('uMsg').textContent = '詢問同群組的其他電腦…';
+    try { uShow(await request({ type: 'updateCheck' }, 'update-status')); } catch (e) { $('uMsg').textContent = e.message; }
+    finally { $('uCheck').disabled = false; }
+  };
+  $('sRotate').onclick = async () => {
+    if (!confirm('重設後，所有已綁定的手機和瀏覽器都要重新配對。目前在線的電腦會自動更新，不在線的電腦要重新加入群組。確定嗎？')) return;
+    const r = await request({ type: 'rotateSecret' }, 'rotate-ok');
+    alert(`已重設。自動更新了 ${r.updated} 台電腦${r.failed ? `，${r.failed} 台失敗，需要重新加入` : ''}。`);
+    dlg.close(); load();
+  };
+  $('sLeave').onclick = async () => {
+    if (!confirm('離開群組後，這台電腦的模擬器不會再出現在群組裡。確定嗎？')) return;
+    await request({ type: 'leaveGroup' }, 'group-ok');
+    dlg.close(); send({ type: 'hello' });
+  };
+};
+async function refreshFriendBadge() {
+  try {
+    const r = await request({ type: 'friendList' }, 'friends');
+    const n = r.friends.filter((f) => f.status === 'pending-in').length;
+    $('friendBadge').hidden = !n;
+    $('friendBadge').textContent = n;
+    $('friendsBtn').title = n ? `${n} 個好友邀請` : '好友';
+  } catch {}
+}
+
+async function friendsDialog() {
+  const [c, r] = await Promise.all([request({ type: 'friendCode' }, 'friend-code'), request({ type: 'friendList' }, 'friends')]);
+  const STATUS = { friend: '好友', 'pending-in': '邀請你成為好友', 'pending-out': '等待對方接受' };
+  const rows = r.friends.map((f) => `<tr><td>${esc(f.name)}</td><td>${STATUS[f.status] || ''}</td><td style="text-align:right">
+    ${f.status === 'pending-in' ? `<button class="primary" data-acc="${esc(f.pub)}">接受</button> <button data-rej="${esc(f.pub)}">拒絕</button>`
+      : `<button class="danger" data-rm="${esc(f.pub)}">${f.status === 'friend' ? '刪除好友' : '取消'}</button>`}</td></tr>`).join('');
+  openDialog(`<h3>好友</h3>
+    <p class="muted">交換好友碼之後，就可以互相分享模擬器。分享只有對方的 Easy2Link 能用，連結外流也沒用。</p>
+    ${rows ? `<table>${rows}</table>` : '<p class="muted">還沒有好友。</p>'}
+    <label>加好友：貼上朋友給你的好友碼</label>
+    <div style="display:flex;gap:6px"><input id="fCode" placeholder="easy2link://friend?..."><button class="primary" id="fAdd" style="height:auto">加入</button></div>
+    <p class="err" id="fErr"></p>
+    <details><summary class="muted">我的好友碼（給朋友）</summary>
+      <div class="qr">${qrSvg(c.code, 3)}</div>
+      <p class="muted">朋友用 Easy2Link App 掃描，或把下面這段複製給他（例如用 LINE 傳）：</p>
+      <div style="display:flex;gap:6px"><input id="fMy" readonly value="${esc(c.code)}"><button id="fCopy" style="height:auto">複製</button></div></details>
+    <div class="row"><button id="fClose">關閉</button></div>`);
+  $('fClose').onclick = () => { dlg.close(); load(); };
+  $('fCopy').onclick = () => navigator.clipboard.writeText(c.code).then(() => ($('fCopy').textContent = '已複製'));
+  $('fAdd').onclick = async () => {
+    $('fAdd').disabled = true; $('fErr').textContent = '送出邀請中…';
+    try {
+      const x = await request({ type: 'friendAdd', code: $('fCode').value }, 'friend-ok');
+      $('fErr').textContent = '';
+      alert(x.friend.status === 'friend' ? `已和「${x.friend.name}」成為好友。` : `已送出邀請給「${x.friend.name}」，對方接受後就能互相分享。`);
+      friendsDialog();
+    } catch (e) { $('fErr').textContent = e.message; $('fAdd').disabled = false; }
+  };
+  const act = async (sel, fn) => dlg.querySelectorAll(sel).forEach((b) => (b.onclick = async () => { b.disabled = true; try { await fn(b); } catch (e) { alert(e.message); } friendsDialog(); refreshFriendBadge(); }));
+  act('[data-acc]', (b) => request({ type: 'friendRespond', pub: b.dataset.acc, accept: true }, 'friend-ok'));
+  act('[data-rej]', (b) => request({ type: 'friendRespond', pub: b.dataset.rej, accept: false }, 'friend-ok'));
+  act('[data-rm]', (b) => confirm('刪除後，你分享給對方的模擬器都會被撤銷，對方分享給你的也看不到了。確定嗎？') && request({ type: 'friendDelete', pub: b.dataset.rm }, 'friend-ok'));
+}
+$('friendsBtn').onclick = friendsDialog;
+
+async function netCheckDialog() {
+  openDialog(`<h3>外面連線檢查</h3><p class="muted">檢查中，約 10 秒…</p>`);
+  let r;
+  try { r = await request({ type: 'netCheck' }, 'netcheck'); }
+  catch (e) { openDialog(`<h3>外面連線檢查</h3><p>${esc(e.message)}</p><div class="row"><button id="nClose">關閉</button></div>`); $('nClose').onclick = () => dlg.close(); return; }
+  netSummary = { ...r.summary, firewall: r.firewall };
+  netBoxUi();
+  const mark = (ok) => `<span class="dot ${ok === true ? 'on' : ok === false ? '' : 'warn'}" style="margin-right:8px"></span>`;
+  const color = { good: 'var(--live)', ok: 'var(--warn)', bad: 'var(--danger)' }[r.summary.level];
+  openDialog(`<h3>外面連線檢查</h3>
+    <p style="font-size:1.1em;font-weight:600;color:${color}">${esc(r.summary.text)}</p>
+    <ul style="padding-left:0;list-style:none;line-height:1.9">${r.items.map((i) => `<li>${mark(i.ok)}${esc(i.text)}</li>`).join('')}</ul>
+    <p class="muted">手機在外面時，App 會經由公共中繼站交換加密過的連線資訊，之後畫面直接從這台電腦傳到手機，不經過任何伺服器，也不需要 Tailscale。<br>
+      中繼站：${r.relays.map((x) => `<span style="white-space:nowrap">${mark(x.ok)}${esc(x.url.replace('wss://', ''))}</span>`).join('　')}</p>
+    <div class="row">${r.firewall === false ? '<button class="primary" id="nFw">開放防火牆</button>' : ''}<button id="nAgain">重新檢查</button><button class="primary" id="nClose">關閉</button></div>`);
+  $('nClose').onclick = () => dlg.close();
+  $('nAgain').onclick = netCheckDialog;
+  if ($('nFw')) $('nFw').onclick = () => openFirewall($('nFw'), true);
+}
+
+async function openFirewall(btn, again) {
+  btn.disabled = true; btn.textContent = '請在 Windows 跳出的視窗按「是」…';
+  try {
+    const r = await request({ type: 'fixFirewall' }, 'firewall');
+    if (netSummary) netSummary.firewall = r.ok === false ? false : true;
+    if (r.ok === false) alert('防火牆還是沒有開放，請再試一次。');
+  } catch (e) { alert(e.message); }
+  if (again) netCheckDialog(); else load();
+}
+$('refresh').onclick = load;
+
+connect();
+</script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+# ── 簽章金鑰：絕對不要公開 ──
+windows/release-key.pem
+*.pem
+*.jks
+*.keystore
+key.properties
+
+# ── 打包產物（放到 Releases，不放原始碼庫）──
+windows/dist/
+linux/dist/
+app/dist/
+app/build/
+
+# ── 第三方程式：打包時自動下載或安裝 ──
+node_modules/
+agent/vendor/adb/
+
+# ── 開發參考資料 ──
+/vendor/
+
+# ── 本機產生、含電腦路徑的檔案 ──
+local.properties
+.flutter-plugins-dependencies
+.dart_tool/
+app/ios/Flutter/Generated.xcconfig
+app/ios/Flutter/flutter_export_environment.sh
+app/ios/Flutter/ephemeral/
+app/windows/flutter/ephemeral/
+.gradle/
+.idea/
+*.iml
+.vscode/
+*.log
+.DS_Store
+Thumbs.db
