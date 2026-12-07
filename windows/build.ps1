@@ -1,6 +1,8 @@
 ﻿# 打包 Easy2Link Windows 安裝檔：windows\dist\Easy2LinkSetup.exe
+#   -Rebuild：同一個版本號再編譯一次（只在這個版本還沒裝到任何電腦時使用）
 param(
-    [string]$Work = (Join-Path $env:TEMP 'emuremote-build')
+    [string]$Work = (Join-Path $env:TEMP 'emuremote-build'),
+    [switch]$Rebuild
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -8,6 +10,26 @@ $Agent = Join-Path $Root 'agent'
 $Dist = Join-Path $PSScriptRoot 'dist'
 $Stage = Join-Path $Work 'stage'
 $Pkg = Join-Path $Work 'pkg'
+
+Write-Host '== 檢查版本號'
+$ver = @{
+    'agent\src\server.js'           = [regex]::Match([IO.File]::ReadAllText("$Agent\src\server.js"), "VERSION = '([\d.]+)'").Groups[1].Value
+    'installer\install.ps1'         = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\installer\install.ps1"), "\`$Version = '([\d.]+)'").Groups[1].Value
+    'tray\Easy2Link.cs'             = [regex]::Match([IO.File]::ReadAllText("$PSScriptRoot\tray\Easy2Link.cs"), 'AssemblyVersion\("([\d.]+)\.0"\)').Groups[1].Value
+}
+$Version = $ver['agent\src\server.js']
+if (@($ver.Values | Sort-Object -Unique).Count -ne 1) {
+    throw ("三個地方的版本號不一樣：" + (($ver.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '、') + "。請用 windows\set-version.ps1 一起改")
+}
+# 同群組的電腦只會從「版本號比較新」的電腦拿更新：同一個版本號重新編譯，已經拿過這個版本的電腦不會再更新
+$lastManifest = Join-Path $Dist 'release\manifest.json'
+if ((Test-Path $lastManifest) -and -not $Rebuild) {
+    $last = ((Get-Content $lastManifest -Raw -Encoding UTF8 | ConvertFrom-Json).body | ConvertFrom-Json).version
+    if ($last -eq $Version) {
+        throw "版本 $Version 已經編譯過了，可能已經傳到其他電腦（它們不會再拿同版本的新內容）。`n請先換版本號：powershell -File windows\set-version.ps1 -Next`n確定這個版本還沒裝到任何電腦，才加 -Rebuild 重新編譯。"
+    }
+}
+Write-Host "   版本 $Version"
 
 Write-Host '== 確認更新簽章金鑰'
 & node (Join-Path $PSScriptRoot 'sign-manifest.mjs') --ensure-key

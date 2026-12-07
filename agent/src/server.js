@@ -18,7 +18,7 @@ import { thumbnail } from './thumb.js';
 import { DEFAULT_UPDATE_REPO, INSTALLED, Updater } from './update.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.15';
+export const VERSION = '0.9.17';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -624,6 +624,38 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
         case 'updateInfo':
           need('admin', 'member');
           send({ type: 'update-info', ...updater.info() });
+          break;
+        // 群組裡每台電腦的版本（舊版也回答 updateInfo，所以都問得到）
+        case 'groupVersions': {
+          need('admin');
+          needGroup();
+          const hosts = await Promise.all(
+            directory.list().map(async (p) => {
+              try {
+                const r = await peerRequest(p, config.group.secret, { type: 'updateInfo' }, 'update-info', 8000);
+                return { id: p.id, name: p.name || p.addresses[0], version: r.version || null, online: true };
+              } catch (e) {
+                return { id: p.id, name: p.name || p.addresses[0], version: null, online: false, error: e.message };
+              }
+            }),
+          );
+          send({ type: 'group-versions', self: { id: config.id, name: config.name, version: VERSION }, hosts });
+          break;
+        }
+        // 叫群組裡的另一台電腦檢查更新（有新版就自動安裝、重新啟動）：先回答，再在背景檢查
+        case 'updateCheckHost':
+          need('admin', 'member');
+          await onHost(
+            m,
+            'update-started',
+            () => {
+              setTimeout(() => updater.check({ manual: true }).catch(() => {}), 200);
+              return null;
+            },
+            () => null,
+            8000,
+          );
+          send({ type: 'update-started', host: m.host || config.id });
           break;
         case 'updateStatus':
           need('admin');

@@ -1392,7 +1392,8 @@ $('settingsBtn').onclick = async () => {
       這台電腦的位址：${s.addresses.map((a) => `<code>${esc(a)}</code>`).join(' ')}</p>
     <div class="panel" style="padding:10px 12px;margin:8px 0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
       <span>版本 <b>${esc(s.version)}</b> <small class="muted" id="uMsg">自動更新：同群組有電腦裝了新版，其他電腦會自動跟著更新</small></span>
-      <button id="uCheck">檢查更新</button></div></div>
+      <button id="uCheck">檢查更新</button></div>
+      <div id="gVers" class="muted" style="margin-top:8px;font-size:12px"></div></div>
     <div class="row" style="justify-content:space-between">
       <span><button id="sNet">外面連線檢查</button> <button class="danger" id="sRotate">重設群組密鑰</button> <button class="danger" id="sLeave">離開群組</button></span>
       <span><button id="sCancel">取消</button> <button class="primary" id="sSave">儲存</button></span></div>`);
@@ -1410,6 +1411,36 @@ $('settingsBtn').onclick = async () => {
   $('sNet').onclick = netCheckDialog;
   const uShow = (u) => { if (u.message) $('uMsg').textContent = u.message; };
   request({ type: 'updateStatus' }, 'update-status').then(uShow).catch(() => {});
+  // 群組裡其他電腦的版本：比這台舊的可以直接叫它檢查更新（那台要 0.9.16 以上才能遠端觸發）
+  const cmpV = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
+  async function loadVers() {
+    if (!s.group) return;
+    $('gVers').textContent = '讀取群組其他電腦的版本…';
+    let r;
+    try { r = await request({ type: 'groupVersions' }, 'group-versions'); } catch (e) { $('gVers').textContent = e.message; return; }
+    if (!r.hosts.length) { $('gVers').textContent = ''; return; }
+    $('gVers').innerHTML = '<div style="margin-bottom:4px">群組其他電腦：</div>' + r.hosts.map((h) => {
+      const old = h.version && cmpV(h.version, r.self.version) < 0;
+      const state = !h.online ? '離線' : old ? `<span class="err">${esc(h.version)}（比這台舊）</span>` : esc(h.version || '?');
+      return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:2px 0">
+        <span>${esc(h.name)}：${state}</span>${h.online ? `<button data-uhost="${esc(h.id)}" data-uname="${esc(h.name)}" style="height:26px">檢查更新</button>` : ''}</div>`;
+    }).join('');
+    $('gVers').querySelectorAll('[data-uhost]').forEach((b) => (b.onclick = async () => {
+      b.disabled = true; b.textContent = '要求中…';
+      try {
+        await request({ type: 'updateCheckHost', host: b.dataset.uhost }, 'update-started');
+        b.textContent = '已要求';
+        $('uMsg').textContent = `${b.dataset.uname} 正在檢查更新：有新版會自動安裝，那台的 Easy2Link 會重新啟動（約 1 分鐘）`;
+        setTimeout(() => dlg.open && $('gVers') && loadVers(), 60000);
+      } catch (e) {
+        b.disabled = false; b.textContent = '檢查更新';
+        $('uMsg').textContent = /timeout|逾時|沒有回應/i.test(e.message)
+          ? `${b.dataset.uname} 的版本還不支援遠端檢查更新（要 0.9.16 以上）：請在那台按一次「設定 → 檢查更新」（最晚 6 小時內也會自己更新）`
+          : `${b.dataset.uname}：${e.message}`;
+      }
+    }));
+  }
+  loadVers();
   $('uCheck').onclick = async () => {
     $('uCheck').disabled = true; $('uMsg').textContent = '詢問同群組的其他電腦…';
     try { uShow(await request({ type: 'updateCheck' }, 'update-status')); } catch (e) { $('uMsg').textContent = e.message; }
