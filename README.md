@@ -86,6 +86,7 @@ bash easy2link/linux/install.sh
 - 更新檔由發行者的金鑰簽章，電腦之間只會互傳正式版本。
 - 有人正在觀看畫面時會等看完再更新（更新時 Easy2Link 會重新啟動幾秒）。
 - 控制台「設定」可以看到目前版本，按「檢查更新」立刻檢查。
+- 「設定」也會列出群組其他電腦的版本，比這台舊的可以直接按它旁邊的「檢查更新」，叫那台立刻更新（那台要 0.9.16 以上）。
 - 手機要在家裡 Wi-Fi 才能下載新版 App（從自己的電腦下載）。第一次會要求允許「安裝不明應用程式」。
 
 ## 掛機監控與通知
@@ -225,6 +226,12 @@ Tailscale 仍然可以用（QR Code 會帶上 Tailscale 位址），但已經不
 | `app/` | 手機 App（Flutter，同一份程式碼支援 Android 和 iPhone） |
 
 ### 重新打包
+
+每次要給其他電腦的版本都要換新的版本號（同群組的電腦只會從版本比較新的電腦拿更新，同一個版本號重新編譯不會再傳出去）。先改版本號再編譯；同一個版本已經編譯過時，`build.ps1` 會停下來提醒。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\set-version.ps1 -Next
+```
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\build.ps1
