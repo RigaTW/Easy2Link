@@ -231,6 +231,7 @@
       <button data-key="home" class="ctl" title="主畫面"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg></button>
       <button data-key="recents" class="ctl" title="最近使用"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg></button>
       <button id="kmBtn" class="ctl" title="鍵盤映射（F1）"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+      <button id="soundBtn" class="icon" title="聲音" hidden><svg class="i" viewBox="0 0 24 24"></svg></button>
       <button id="shotBtn" class="icon" title="截圖（存到下載）"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg></button>
       <button id="fullBtn" class="icon" title="全螢幕（F11）"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <div class="sep"></div>
@@ -915,6 +916,18 @@ async function answer(m) {
   viewOnly = !!m.viewOnly;
   document.querySelectorAll('#side .ctl').forEach((b) => (b.hidden = viewOnly || !!m.desktop));
   setDesktopMode(!!m.desktop);
+  // 畫面裡已經有那台電腦的游標：可以操作時藏起這邊的游標，不然會看到兩個
+  $('v').style.cursor = m.desktop && !viewOnly ? 'none' : '';
+  $('soundBtn').hidden = !m.audio;
+  if (m.audio) {
+    syncSound();
+    // 在這台電腦上看自己的螢幕：放出來的聲音會又被錄進去（回音），先靜音
+    if (current?.host === selfHost && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+      $('v').muted = true;
+      $('soundBtn').querySelector('svg').innerHTML = SOUND_OFF;
+      $('soundBtn').title = '開啟聲音（在同一台電腦上會有回音）';
+    }
+  } else $('v').muted = true;
   pc?.close();
   // 只用 STUN 打洞（朋友的電腦可能在別的地方），不使用轉送伺服器
   pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] });
@@ -922,7 +935,12 @@ async function answer(m) {
     // 不要為了平順而多緩衝：遊戲要的是即時
     try { e.receiver.playoutDelayHint = 0; } catch {}
     try { e.receiver.jitterBufferTarget = 0; } catch {}
-    $('v').srcObject = e.streams[0] || new MediaStream([e.track]);
+    const v = $('v');
+    // 畫面和聲音放進同一個 MediaStream（兩條軌道可能屬於不同的串流）
+    if (v._pc !== pc || !(v.srcObject instanceof MediaStream)) { v.srcObject = new MediaStream(); v._pc = pc; }
+    v.srcObject.addTrack(e.track);
+    // 有聲音時瀏覽器可能不讓自動播放：先靜音播，按喇叭再開
+    v.play().catch(() => { v.muted = true; $('soundBtn').querySelector('svg').innerHTML = SOUND_OFF; v.play().catch(() => {}); });
   };
   pc.ondatachannel = (e) => {
     dc = e.channel;
@@ -1001,6 +1019,20 @@ function closeViewer() {
 $('closeViewer').onclick = closeViewer;
 document.querySelectorAll('[data-key]').forEach((b) => (b.onclick = () => ctl({ t: 'key', k: b.dataset.key })));
 const ctl = (m) => !viewOnly && dc && dc.readyState === 'open' && dc.send(JSON.stringify(m));
+// 聲音（電腦螢幕、視窗才有）：記住要不要靜音
+const SOUND_ON = '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>', SOUND_OFF = '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>';
+function syncSound() {
+  const muted = localStorage.getItem('emuremote.muted') === '1';
+  $('v').muted = muted;
+  $('soundBtn').querySelector('svg').innerHTML = muted ? SOUND_OFF : SOUND_ON;
+  $('soundBtn').title = muted ? '開啟聲音' : '靜音';
+}
+$('soundBtn').onclick = () => {
+  localStorage.setItem('emuremote.muted', localStorage.getItem('emuremote.muted') === '1' ? '0' : '1');
+  syncSound();
+  $('v').play().catch(() => {});
+  focusViewer();
+};
 $('fullBtn').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $('viewer').requestFullscreen()).catch(() => {});
 $('shotBtn').onclick = () => {
   const vid = $('v');

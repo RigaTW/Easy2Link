@@ -48,6 +48,8 @@ class _ViewerPageState extends State<ViewerPage> {
   bool _viewOnly = false;
   bool get _desktop => widget.deviceId == 'desktop'; // 電腦螢幕：觸控＝滑鼠左鍵，另外有鍵盤和右鍵
   bool _rightNext = false; // 下一次點擊當成滑鼠右鍵
+  MediaStreamTrack? _audio; // 電腦的聲音（電腦螢幕才有）
+  bool _muted = false;
   int? _rightPointer;
   String _path = ''; // 實際使用的連線路徑，例如「IPv6 直連」
   String _latency = '';
@@ -145,6 +147,12 @@ class _ViewerPageState extends State<ViewerPage> {
     });
     _pc = pc;
     pc.onTrack = (e) {
+      if (e.track.kind == 'audio') {
+        _audio = e.track;
+        e.track.enabled = !_muted;
+        if (mounted) setState(() {});
+        return;
+      }
       if (e.track.kind != 'video') return;
       _renderer.srcObject = e.streams.isNotEmpty ? e.streams.first : null;
       if (mounted) setState(() => _hasVideo = true);
@@ -351,6 +359,13 @@ class _ViewerPageState extends State<ViewerPage> {
           sep,
           _key(p, Icons.backspace_outlined, '刪除', () => _vk(8)),
           sep,
+          if (_audio != null) ...[
+            _key(p, _muted ? Icons.volume_off_outlined : Icons.volume_up_outlined, _muted ? '開啟聲音' : '靜音', () {
+              setState(() => _muted = !_muted);
+              _audio?.enabled = !_muted;
+            }),
+            sep,
+          ],
           Tooltip(
             message: '下一次點擊＝滑鼠右鍵',
             child: InkWell(

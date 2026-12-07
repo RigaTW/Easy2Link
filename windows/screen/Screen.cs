@@ -774,6 +774,138 @@ namespace Easy2Link.Screen
         }
     }
 
+    // ---------------- 聲音（WASAPI loopback：錄下這台電腦正在播放的聲音）----------------
+    // 轉成 48kHz、立體聲、16 位元，每 20ms（960 個取樣）一包交給 Easy2Link 編成 Opus。
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int DefaultEndpointD(IntPtr s, int flow, int role, out IntPtr dev);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int ActivateDevD(IntPtr s, ref Guid iid, uint ctx, IntPtr p, out IntPtr o);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int AcInitD(IntPtr s, int mode, uint flags, long buffer, long period, IntPtr fmt, IntPtr session);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int GetMixD(IntPtr s, out IntPtr fmt);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int ServiceD(IntPtr s, ref Guid iid, out IntPtr o);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int CapGetD(IntPtr s, out IntPtr data, out uint frames, out uint flags, out ulong pos, out ulong qpc);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int CapRelD(IntPtr s, uint frames);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int CapNextD(IntPtr s, out uint frames);
+
+    static class AudioNative
+    {
+        [DllImport("ole32.dll")] public static extern int CoCreateInstance(ref Guid clsid, IntPtr outer, uint ctx, ref Guid iid, out IntPtr o);
+        public static readonly Guid CLSID_MMDeviceEnumerator = new Guid("bcde0395-e52f-467c-8e3d-c4579291692e");
+        public static readonly Guid IMMDeviceEnumerator = new Guid("a95664d2-9614-4f35-a746-de8db63617e6");
+        public static readonly Guid IAudioClient = new Guid("1cb9ad4c-dbfa-4c32-b178-c2f568a703b2");
+        public static readonly Guid IAudioCaptureClient = new Guid("c8adbd64-e71e-48a0-a4de-185c395cd317");
+        public static readonly Guid SubFloat = new Guid("00000003-0000-0010-8000-00aa00389b71");
+    }
+
+    static unsafe class AudioLoop
+    {
+        const int OUT_RATE = 48000, FRAME = 960;
+        public static Action<byte[]> OnPacket;
+
+        public static void Start()
+        {
+            var t = new Thread(() =>
+            {
+                Native.CoInitializeEx(IntPtr.Zero, 0);
+                while (true)
+                {
+                    try { Run(); }
+                    catch (Exception e) { Console.Error.WriteLine("聲音：" + e.Message); }
+                    Thread.Sleep(2000); // 沒有喇叭、換了預設輸出裝置等：等一下重來
+                }
+            }) { IsBackground = true, Name = "audio" };
+            t.Start();
+        }
+
+        static void Run()
+        {
+            IntPtr en = IntPtr.Zero, dev = IntPtr.Zero, client = IntPtr.Zero, cap = IntPtr.Zero, fmt = IntPtr.Zero;
+            try
+            {
+                Guid clsid = AudioNative.CLSID_MMDeviceEnumerator, iid = AudioNative.IMMDeviceEnumerator;
+                Com.Check(AudioNative.CoCreateInstance(ref clsid, IntPtr.Zero, 0x17, ref iid, out en), "MMDeviceEnumerator");
+                Com.Check(Com.F<DefaultEndpointD>(en, 4)(en, 0, 0, out dev), "預設的播放裝置");
+                Guid ac = AudioNative.IAudioClient;
+                Com.Check(Com.F<ActivateDevD>(dev, 3)(dev, ref ac, 0x17, IntPtr.Zero, out client), "IAudioClient");
+                Com.Check(Com.F<GetMixD>(client, 8)(client, out fmt), "GetMixFormat");
+                int tag = Marshal.ReadInt16(fmt, 0), ch = Marshal.ReadInt16(fmt, 2), rate = Marshal.ReadInt32(fmt, 4);
+                int align = Marshal.ReadInt16(fmt, 12), bits = Marshal.ReadInt16(fmt, 14);
+                bool isFloat = tag == 3;
+                if (tag == unchecked((short)0xFFFE))
+                {
+                    var sub = new byte[16];
+                    Marshal.Copy(fmt + 24, sub, 0, 16);
+                    isFloat = new Guid(sub) == AudioNative.SubFloat;
+                }
+                if (isFloat ? bits != 32 : (bits != 16 && bits != 32)) throw new Fail("不支援的聲音格式（" + bits + " 位元）");
+                // 共用模式 + LOOPBACK：錄下送到喇叭的聲音；緩衝 100ms
+                Com.Check(Com.F<AcInitD>(client, 3)(client, 0, 0x00020000, 1000000, 0, fmt, IntPtr.Zero), "IAudioClient.Initialize");
+                Guid cc = AudioNative.IAudioCaptureClient;
+                Com.Check(Com.F<ServiceD>(client, 14)(client, ref cc, out cap), "IAudioCaptureClient");
+                var getBuf = Com.F<CapGetD>(cap, 3);
+                var relBuf = Com.F<CapRelD>(cap, 4);
+                var next = Com.F<CapNextD>(cap, 5);
+                Com.Check(Com.F<NoArgD>(client, 10)(client), "IAudioClient.Start");
+
+                var outBuf = new short[FRAME * 2];
+                int outN = 0;
+                double step = (double)rate / OUT_RATE, pos = 0; // 重新取樣（線性內插）
+                float prevL = 0, prevR = 0;
+                while (true)
+                {
+                    uint n;
+                    Com.Check(next(cap, out n), "GetNextPacketSize");
+                    if (n == 0) { Thread.Sleep(5); continue; }
+                    IntPtr data; uint frames, flags; ulong p1, p2;
+                    Com.Check(getBuf(cap, out data, out frames, out flags, out p1, out p2), "GetBuffer");
+                    try
+                    {
+                        bool silent = (flags & 0x2) != 0;
+                        byte* b = (byte*)data;
+                        for (int i = 0; i < frames; i++)
+                        {
+                            float l = 0, r = 0;
+                            if (!silent)
+                            {
+                                byte* f = b + i * align;
+                                if (isFloat) { l = ((float*)f)[0]; r = ch > 1 ? ((float*)f)[1] : l; }
+                                else if (bits == 16) { l = ((short*)f)[0] / 32768f; r = ch > 1 ? ((short*)f)[1] / 32768f : l; }
+                                else { l = ((int*)f)[0] / 2147483648f; r = ch > 1 ? ((int*)f)[1] / 2147483648f : l; }
+                            }
+                            // 輸出取樣落在 prev 和這一點之間的，都內插出來
+                            while (pos <= 1)
+                            {
+                                float a = (float)pos;
+                                outBuf[outN * 2] = Clip(prevL + (l - prevL) * a);
+                                outBuf[outN * 2 + 1] = Clip(prevR + (r - prevR) * a);
+                                pos += step;
+                                if (++outN == FRAME)
+                                {
+                                    var pkt = new byte[FRAME * 4];
+                                    Buffer.BlockCopy(outBuf, 0, pkt, 0, pkt.Length);
+                                    if (OnPacket != null) OnPacket(pkt);
+                                    outN = 0;
+                                }
+                            }
+                            pos -= 1;
+                            prevL = l; prevR = r;
+                        }
+                    }
+                    finally { relBuf(cap, frames); }
+                }
+            }
+            finally
+            {
+                if (fmt != IntPtr.Zero) Native.CoTaskMemFree(fmt);
+                Com.Rel(ref cap); Com.Rel(ref client); Com.Rel(ref dev); Com.Rel(ref en);
+            }
+        }
+
+        static short Clip(float v)
+        {
+            int x = (int)Math.Round(v * 32767);
+            return (short)(x > 32767 ? 32767 : x < -32768 ? -32768 : x);
+        }
+    }
+
     // ---------------- 顏色轉換（BGRA → NV12，BT.601 limited range）----------------
     static unsafe class Convert
     {
@@ -1366,14 +1498,18 @@ namespace Easy2Link.Screen
             }
         }
 
-        static int RunStream(string[] args)
+        static int RunStream(string[] all)
         {
+            // audio：另外錄下電腦的聲音（可以放在任何位置）
+            var list = new List<string>(all);
+            bool audio = list.Remove("audio");
+            string[] args = list.ToArray();
             int maxSize = args.Length > 1 ? int.Parse(args[1]) : 1920;
             int fps = args.Length > 2 ? int.Parse(args[2]) : 30;
             int bitrate = args.Length > 3 ? int.Parse(args[3]) : 6000000;
             bool hw = !(args.Length > 4 && args[4] == "sw");
             long hwnd = args.Length > 5 ? long.Parse(args[5]) : 0;
-            return Stream(maxSize, Math.Max(1, Math.Min(60, fps)), bitrate, hw, new IntPtr(hwnd));
+            return Stream(maxSize, Math.Max(1, Math.Min(60, fps)), bitrate, hw, new IntPtr(hwnd), audio);
         }
 
         // 系統管理員模式：排程工作啟動這個程式，領一個請求檔（連接埠、密語、參數），連回 Easy2Link
@@ -1479,7 +1615,7 @@ namespace Easy2Link.Screen
             return found;
         }
 
-        static int Stream(int maxSize, int fps, int bitrate, bool hw, IntPtr hwnd)
+        static int Stream(int maxSize, int fps, int bitrate, bool hw, IntPtr hwnd, bool audio)
         {
             Native.CoInitializeEx(IntPtr.Zero, 0); // MTA
             Com.Check(Native.MFStartup(0x00020070, 0), "MFStartup");
@@ -1512,6 +1648,19 @@ namespace Easy2Link.Screen
             size[0] = 0x80;
             BE32(size, 4, (uint)w); BE32(size, 8, (uint)h);
             WriteHeader(size);
+
+            if (audio)
+            {
+                // 聲音封包：第一個位元組 0x10，長度放在 8～11，內容是 48kHz 立體聲 16 位元 PCM
+                AudioLoop.OnPacket = (pcm) =>
+                {
+                    var head = new byte[12];
+                    head[0] = 0x10;
+                    BE32(head, 8, (uint)pcm.Length);
+                    try { lock (outLock) { stdout.Write(head, 0, 12); stdout.Write(pcm, 0, pcm.Length); stdout.Flush(); } } catch { }
+                };
+                AudioLoop.Start();
+            }
 
             var reader = new Thread(ReadCommands) { IsBackground = true, Name = "stdin" };
             reader.Start();

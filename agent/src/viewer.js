@@ -3,6 +3,8 @@ import {
   MediaStreamTrack,
   RTCPeerConnection,
   RTCRtpCodecParameters,
+  RtpHeader,
+  RtpPacket,
 } from 'werift';
 import { ScrcpySession } from './scrcpy.js';
 import { DesktopSession, isDesktopLike, normalizeDesktopQuality } from './desktop.js';
@@ -93,6 +95,9 @@ const h264 = () =>
     parameters: 'profile-level-id=42e02a;packetization-mode=1;level-asymmetry-allowed=1',
   });
 
+const opusCodec = () =>
+  new RTCRtpCodecParameters({ mimeType: 'audio/opus', clockRate: 48000, channels: 2, parameters: 'minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1' });
+
 export class Viewer {
   constructor(serial, send, { quality, fps, allowControl = true } = {}) {
     this.serial = serial;
@@ -109,7 +114,8 @@ export class Viewer {
     this.session = session;
     sessions.get(this.key)?.viewers.add(this);
 
-    const pc = new RTCPeerConnection({ codecs: { video: [h264()] }, ...iceConfig });
+    const withAudio = this.desktop && session.audio;
+    const pc = new RTCPeerConnection({ codecs: { video: [h264()], ...(withAudio ? { audio: [opusCodec()] } : {}) }, ...iceConfig });
     this.pc = pc;
     const track = new MediaStreamTrack({ kind: 'video' });
     const transceiver = pc.addTransceiver(track, { direction: 'sendonly' });
@@ -128,6 +134,19 @@ export class Viewer {
       for (const p of packetizer.packetize(data, ts, { isKeyframe: key })) track.writeRtp(p);
     };
     session.on('frame', this.onFrame);
+
+    if (withAudio) {
+      // 這台電腦的聲音（Opus，每包 20ms）
+      const audioTrack = new MediaStreamTrack({ kind: 'audio' });
+      pc.addTransceiver(audioTrack, { direction: 'sendonly' });
+      let seq = Math.floor(Math.random() * 65535);
+      this.onOpus = ({ data, ts }) => {
+        if (pc.connectionState !== 'connected') return;
+        seq = (seq + 1) & 0xffff;
+        audioTrack.writeRtp(new RtpPacket(new RtpHeader({ payloadType: 111, sequenceNumber: seq, timestamp: ts, marker: false }), data));
+      };
+      session.on('opus', this.onOpus);
+    }
 
     const dc = pc.createDataChannel('control');
     this.dc = dc;
@@ -165,6 +184,7 @@ export class Viewer {
       fps: this.q.fps,
       viewOnly: !this.allowControl,
       desktop: this.desktop,
+      audio: !!withAudio,
     });
     this.onSize = (w, h) => this.send({ type: 'size', width: w, height: h });
     session.on('size', this.onSize);
@@ -231,6 +251,7 @@ export class Viewer {
     if (this.onFrame) this.session?.off('frame', this.onFrame);
     if (this.onSize) this.session?.off('size', this.onSize);
     if (this.onBlocked) this.session?.off('blocked', this.onBlocked);
+    if (this.onOpus) this.session?.off('opus', this.onOpus);
     if (this.desktop) this.session?.releaseAll?.();
     this.pc?.close().catch?.(() => {});
     releaseSession(this.key, this);

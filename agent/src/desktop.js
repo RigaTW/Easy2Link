@@ -5,12 +5,18 @@ import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+let OpusScript = null; // 電腦聲音的 Opus 編碼器（libopus 的 JavaScript 版）；載入失敗就只傳畫面
+try {
+  OpusScript = require('opusscript');
+} catch {}
 export const SCREEN_EXE = process.env.E2L_SCREEN || path.resolve(HERE, '..', 'vendor', 'e2l-screen.exe');
 export const DESKTOP_ID = 'desktop';
 /** 單一視窗的裝置代碼：win:<視窗代碼> */
@@ -59,6 +65,8 @@ export class DesktopSession extends EventEmitter {
     this.height = 0;
     this.deviceName = this.hwnd ? '視窗' : '電腦螢幕';
     this.blocked = null; // 前景是系統管理員權限的視窗（一般模式無法操作）
+    this.audio = !!OpusScript; // 一起傳這台電腦的聲音
+    this.audioTs = 0;
     this.closed = false;
     this.lastReset = 0;
     this.buttons = new Set(); // 按住中的滑鼠鍵（關閉時放開，避免卡住）
@@ -70,6 +78,7 @@ export class DesktopSession extends EventEmitter {
     const bitRate = Math.round(preset.bitRate * (this.q.fps === 60 ? 1.5 : 1));
     const a = ['stream', String(preset.maxSize), String(this.q.fps), String(bitRate), 'hw'];
     if (this.hwnd) a.push(this.hwnd);
+    if (this.audio) a.push('audio');
     return a;
   }
 
@@ -110,6 +119,12 @@ export class DesktopSession extends EventEmitter {
         }
         const size = buf.readUInt32BE(8);
         if (buf.length < 12 + size) break;
+        if (buf[0] === 0x10) {
+          // 聲音：20ms 的 48kHz 立體聲 PCM → Opus
+          this._audio(buf.subarray(12, 12 + size));
+          buf = buf.subarray(12 + size);
+          continue;
+        }
         if (buf[0] & 0x40) {
           // 文字通知：error／log／blocked
           const t = buf.subarray(12, 12 + size).toString('utf8');
@@ -155,6 +170,26 @@ export class DesktopSession extends EventEmitter {
         if (proc === this.proc) this.close(reason);
       });
     });
+  }
+
+  _audio(pcm) {
+    if (!this.audio) return;
+    try {
+      if (!this.opus) {
+        this.opus = new OpusScript(48000, 2, OpusScript.Application.AUDIO);
+        this.opus.setBitrate(128000);
+        this.audioStart = performance.now();
+      }
+      // RTP 時間戳記：照取樣數往前走；沒有聲音一段時間（Windows 不送封包）後，跳到現在的時間
+      const now = Math.round((performance.now() - this.audioStart) * 48);
+      if (now - this.audioTs > 48 * 200) this.audioTs = now;
+      const data = Buffer.from(this.opus.encode(pcm, 960));
+      this.emit('opus', { data, ts: this.audioTs >>> 0 });
+      this.audioTs += 960;
+    } catch (e) {
+      this.audio = false;
+      this.emit('log', `聲音編碼失敗，只傳畫面：${e.message}`);
+    }
   }
 
   _cmd(line) {
@@ -237,6 +272,10 @@ export class DesktopSession extends EventEmitter {
     if (this.closed) return;
     this.releaseAll();
     this.closed = true;
+    try {
+      this.opus?.delete();
+    } catch {}
+    this.opus = null;
     const p = this.proc;
     this.proc = null;
     try {

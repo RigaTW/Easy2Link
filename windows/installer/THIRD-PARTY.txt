@@ -7,5 +7,6 @@ Easy2Link 使用的第三方開源元件
 - scrcpy server (agent\vendor\scrcpy-server) v5.0.1 — Apache License 2.0 — https://github.com/Genymobile/scrcpy
 - werift — MIT License — https://github.com/shinyoshiaki/werift-webrtc
 - ws — MIT License — https://github.com/websockets/ws
+- opusscript（內含 libopus）— MIT License；libopus 為 BSD 3-Clause License — https://github.com/abalabahaha/opusscript、https://opus-codec.org
 - qrcode-generator — MIT License — https://github.com/kazuhikoarase/qrcode-generator
 - 其餘 node_modules 內套件的授權見各自資料夾中的 LICENSE 檔

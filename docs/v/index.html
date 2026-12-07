@@ -88,6 +88,7 @@
     <option value="720" selected>720p</option>
     <option value="540">540p</option>
   </select>
+  <button id="soundBtn" title="聲音" class="hidden"><svg viewBox="0 0 24 24"></svg></button>
   <button id="shotBtn" title="截圖"><svg viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg></button>
   <button id="fullBtn" title="全螢幕"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   <button id="quitBtn" title="中斷連線"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
@@ -212,12 +213,20 @@ async function answer(m) {
   viewOnly = !!m.viewOnly;
   desktopMode = !!m.desktop; // 分享的是電腦螢幕：滑鼠、鍵盤操作
   $('ctlBtns').classList.toggle('hidden', viewOnly || desktopMode);
+  // 畫面裡已經有那台電腦的游標：可以操作時藏起這邊的游標，不然會看到兩個
+  $('v').style.cursor = desktopMode && !viewOnly ? 'none' : '';
+  $('soundBtn').classList.toggle('hidden', !m.audio);
+  if (m.audio) syncSound(true); else $('v').muted = true;
   pc?.close();
   pc = new RTCPeerConnection({ iceServers: STUN });
   pc.ontrack = (e) => {
     try { e.receiver.playoutDelayHint = 0; } catch {}
     try { e.receiver.jitterBufferTarget = 0; } catch {}
-    $('v').srcObject = e.streams[0] || new MediaStream([e.track]);
+    // 畫面和聲音放進同一個 MediaStream（兩條軌道可能屬於不同的串流）
+    const v = $('v');
+    if (v._pc !== pc || !(v.srcObject instanceof MediaStream)) { v.srcObject = new MediaStream(); v._pc = pc; }
+    v.srcObject.addTrack(e.track);
+    v.play().catch(() => { v.muted = true; drawSound(); v.play().catch(() => {}); });
   };
   pc.ondatachannel = (e) => { dc = e.channel; };
   pc.onconnectionstatechange = () => {
@@ -404,6 +413,27 @@ function setupQuality() {
   sel.value = localStorage.getItem(qKey()) || (isDesk() ? '1080' : '720');
   if (!sel.value) sel.value = isDesk() ? '1080' : '720';
 }
+// 聲音（分享電腦螢幕時才有）。瀏覽器規定要使用者點過頁面才能自動播放聲音：被擋時顯示靜音，按一下就開
+const SOUND_ON = '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>', SOUND_OFF = '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>';
+let wantSound = localStorage.getItem('e2l.web.muted') !== '1';
+function syncSound(tryPlay) {
+  $('v').muted = !wantSound;
+  if (tryPlay && wantSound) {
+    $('v').play().catch(() => { $('v').muted = true; drawSound(); $('v').play().catch(() => {}); toast('按喇叭圖示開啟聲音'); });
+  }
+  drawSound();
+}
+function drawSound() {
+  const on = !$('v').muted;
+  $('soundBtn').querySelector('svg').innerHTML = on ? SOUND_ON : SOUND_OFF;
+  $('soundBtn').title = on ? '靜音' : '開啟聲音';
+}
+$('soundBtn').onclick = () => {
+  wantSound = $('v').muted;
+  localStorage.setItem('e2l.web.muted', wantSound ? '0' : '1');
+  syncSound(true);
+  $('v').focus();
+};
 $('quality').onchange = () => { localStorage.setItem(qKey(), $('quality').value); $('v').focus(); watch(); };
 $('quality').value = localStorage.getItem('e2l.web.quality') || '720';
 $('fullBtn').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
