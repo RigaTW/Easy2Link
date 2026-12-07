@@ -320,7 +320,11 @@ async function onMessage(m) {
   if (m.type === 'thumb') return gotThumb(m);
   if (m.type === 'alert') return gotAlert(m.alert);
   for (const [k, p] of pending) if (p.expect === m.type) { pending.delete(k); p.resolve(m); break; }
-  if (m.type === 'hello') { me = m; route(); }
+  if (m.type === 'hello') {
+    // 程式更新後（版本變了）自動重新載入，才會用到新版的控制台
+    if (me?.version && m.version && me.version !== m.version) return location.reload();
+    me = m; route();
+  }
   else if (m.type === 'offer') { fitWindow(m.width, m.height); await answer(m); }
   else if (m.type === 'size') fitWindow(m.width, m.height);
   else if (m.type === 'desk-blocked') deskBlocked(m);
@@ -584,7 +588,7 @@ function openMenu(card, x, y) {
   if (k.device === 'desktop') {
     // 電腦螢幕：觀看、分享、個別視窗、系統管理員模式
     if (card.dataset.online === '1') items.push(['觀看個別視窗…', () => windowPicker(k)]);
-    if (me.role === 'admin' && k.host === selfHost) items.push(['系統管理員模式…', () => elevationDialog(k)]);
+    if (me.role === 'admin') items.push(['系統管理員模式…', () => elevationDialog(k)]);
     return showMenu(items, x, y);
   }
   const mon = monitorMap.get(`${k.host}|${k.device}`);
@@ -791,6 +795,7 @@ async function windowPicker(k) {
 }
 
 async function elevationDialog(k) {
+  const here = k.host === selfHost && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   openDialog('<h3>系統管理員模式</h3><p class="muted">讀取中…</p>');
   let st;
   try { st = await request({ type: 'desktopElevation', host: k.host }, 'desktop-elevation'); }
@@ -799,11 +804,11 @@ async function elevationDialog(k) {
     <p>雷電模擬器這類程式是用系統管理員權限執行的，Windows 不讓一般程式操作它們：遠端點到這種視窗之後，滑鼠鍵盤就沒反應了。</p>
     <p>開啟後，Easy2Link 會建立一個最高權限的排程工作，觀看電腦螢幕或視窗時改用它擷取和操作，就能操作這些程式（Windows 的 UAC 確認畫面仍然無法操作）。</p>
     <p class="err">⚠ 開啟後，能遠端操作這台電腦的人（群組成員、你分享「可以操作」的人）也能操作系統管理員權限的程式。</p>
-    <p>目前：<b>${st.on ? '已開啟' : '未開啟'}</b></p>
-    <p class="muted">按下按鈕後 Windows 會跳出確認視窗，要在這台電腦前按「是」。正在觀看的畫面，重新開啟後才會套用。</p>
-    <div class="row"><button id="elClose">關閉</button><button id="elSet" class="${st.on ? 'danger' : 'primary'}">${st.on ? '關閉系統管理員模式' : '開啟系統管理員模式'}</button></div>`);
+    <p>${esc(k.hostName || '')}目前：<b>${st.on ? '已開啟' : '未開啟'}</b></p>
+    ${here ? '<p class="muted">按下按鈕後 Windows 會跳出確認視窗，要在這台電腦前按「是」。正在觀看的畫面，重新開啟後才會套用。</p>' : `<p class="muted">Windows 的確認視窗只能在那台電腦前按，請到「${esc(k.hostName || '那台電腦')}」打開 Easy2Link 控制台（雙擊工作列右下角的圖示），在「電腦螢幕」卡片的「⋯」開啟。</p>`}
+    <div class="row"><button id="elClose">關閉</button>${here ? `<button id="elSet" class="${st.on ? 'danger' : 'primary'}">${st.on ? '關閉系統管理員模式' : '開啟系統管理員模式'}</button>` : ''}</div>`);
   $('elClose').onclick = () => dlg.close();
-  $('elSet').onclick = async () => {
+  if (here) $('elSet').onclick = async () => {
     $('elSet').disabled = true; $('elSet').textContent = '請在 Windows 的確認視窗按「是」…';
     try { await request({ type: 'desktopElevationSet', on: !st.on }, 'desktop-elevation'); elevationDialog(k); }
     catch (e) { alert(e.message); elevationDialog(k); }
