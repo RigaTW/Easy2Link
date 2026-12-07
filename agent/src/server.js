@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { ADB } from './adb.js';
 import { loadConfig, saveConfig, DATA_DIR, newGroupId, newSecret } from './config.js';
-import { DESKTOP_ID, desktopAvailable, desktopDevice, desktopThumb, elevatedReady, isDesktopLike, listWindows, setElevated } from './desktop.js';
+import { DESKTOP_ID, desktopAvailable, desktopDevice, desktopThumb, elevatedStatus, appDevice, isAppId, resolveAppWindow, isDesktopLike, listMonitors, listWindows, setElevated } from './desktop.js';
 import { discover, resolveSerial as resolveEmulator, setPower } from './emulators.js';
 import { Friends } from './friends.js';
 import { Monitor } from './monitor.js';
@@ -18,7 +18,7 @@ import { thumbnail } from './thumb.js';
 import { DEFAULT_UPDATE_REPO, INSTALLED, Updater } from './update.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.17';
+export const VERSION = '0.9.18';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -211,7 +211,15 @@ const server = http.createServer(async (req, res) => {
 });
 
 /** 模擬器編號 → adb serial；「電腦螢幕」直接回傳 desktop。 */
-const resolveSerial = (cfg, id) => (isDesktopLike(id) ? (desktopAvailable() ? id : Promise.reject(new Error('這台電腦不能分享螢幕'))) : resolveEmulator(cfg, id));
+const resolveSerial = (cfg, id) =>
+  isDesktopLike(id)
+    ? desktopAvailable()
+      ? isAppId(id) ? resolveAppWindow(id) : id
+      : Promise.reject(new Error('這台電腦不能分享螢幕'))
+    : resolveEmulator(cfg, id);
+
+/** 分享出去的電腦螢幕或視窗，在對方卡片上的樣子。 */
+const sharedDesktop = (id, name) => (!desktopAvailable() ? null : isAppId(id) ? appDevice(id, name) : desktopDevice());
 
 /** 建立訪客分享（分享連結），回傳要給對方的資訊（這台電腦的位址與 Nostr 公鑰）。 */
 function createGuest(m) {
@@ -279,7 +287,7 @@ async function friendDevices(pub) {
   const all = await discover(config);
   return shares
     .map((s) => {
-      const d = s.device === DESKTOP_ID ? (desktopAvailable() ? desktopDevice() : null) : all.find((x) => x.id === s.device);
+      const d = s.device === DESKTOP_ID || isAppId(s.device) ? sharedDesktop(s.device, s.deviceName) : all.find((x) => x.id === s.device);
       return d ? { ...d, mode: s.mode, expires: s.expires } : null;
     })
     .filter(Boolean);
@@ -416,8 +424,8 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
           need('admin', 'member', 'guest');
           if (role === 'guest') {
             const devices =
-              guest.device === DESKTOP_ID
-                ? desktopAvailable() ? [desktopDevice()] : []
+              guest.device === DESKTOP_ID || isAppId(guest.device)
+                ? [sharedDesktop(guest.device, guest.deviceName)].filter(Boolean)
                 : (await discover(config)).filter((d) => d.id === guest.device);
             send({ type: 'hosts', hosts: [{ id: config.id, name: config.name, self: true, devices }] });
           } else {
@@ -435,7 +443,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
             if (!share) throw new Error('沒有權限');
             const serial = await resolveSerial(config, m.device);
             ws._watching = m.device;
-            viewer = new Viewer(serial, send, { ...q, allowControl: share.mode === 'control' });
+            viewer = new Viewer(serial, send, { ...q, allowControl: share.mode === 'control', restricted: true });
             await viewer.start();
           } else if (remoteHost?.startsWith('friend:')) {
             // 朋友分享給我們的模擬器：由這台電腦經由 Nostr 代為協商，畫面由朋友的電腦直接傳給觀看的裝置
@@ -457,7 +465,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
           } else if (role === 'guest') {
             if (remoteHost || m.device !== guest.device) throw new Error('沒有權限');
             const serial = await resolveSerial(config, m.device);
-            viewer = new Viewer(serial, send, { ...q, allowControl: guest.mode === 'control' });
+            viewer = new Viewer(serial, send, { ...q, allowControl: guest.mode === 'control', restricted: true });
             await viewer.start();
           } else if (remoteHost) {
             needGroup();
@@ -473,7 +481,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
             p.send(JSON.stringify({ type: 'watch', device: m.device, ...q }));
           } else {
             const serial = await resolveSerial(config, m.device);
-            viewer = new Viewer(serial, send, q);
+            viewer = new Viewer(serial, send, { ...q, clipboard: true });
             await viewer.start();
           }
           break;
@@ -499,18 +507,23 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
           need('admin', 'member');
           send({ type: 'windows', host: m.host || config.id, windows: await onHost(m, 'windows', () => listWindows(), (r) => r.windows) });
           break;
+        case 'monitorList':
+          need('admin', 'member');
+          send({ type: 'monitors', host: m.host || config.id, monitors: await onHost(m, 'monitors', () => listMonitors(), (r) => r.monitors) });
+          break;
         case 'desktopElevation':
           need('admin', 'member');
           send({
             type: 'desktop-elevation',
             host: m.host || config.id,
-            ...(await onHost(m, 'desktop-elevation', async () => ({ available: desktopAvailable(), on: await elevatedReady(true) }), ({ type, host, ...r }) => r)),
+            ...(await onHost(m, 'desktop-elevation', async () => ({ available: desktopAvailable(), ...(await elevatedStatus()) }), ({ type, host, ...r }) => r)),
           });
           break;
         case 'desktopElevationSet':
           need('admin');
           if (!local) throw new Error('要在那台電腦前面操作（Windows 會跳出系統管理員確認視窗）');
-          send({ type: 'desktop-elevation', host: config.id, available: true, on: await setElevated(!!m.on) });
+          await setElevated(!!m.on);
+          send({ type: 'desktop-elevation', host: config.id, available: true, ...(await elevatedStatus()) });
           break;
         case 'fixFirewall':
           need('admin');
@@ -548,6 +561,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
           } else {
             if (role === 'guest' && m.device !== guest.device) throw new Error('沒有權限');
             if (role === 'friend' && !friends.shares(friend.pub).some((s) => s.device === m.device)) throw new Error('沒有權限');
+            if (isAppId(m.device)) throw new Error('視窗沒有縮圖');
             data = m.device === DESKTOP_ID ? await desktopThumb() : await thumbnail(await resolveSerial(config, m.device));
           }
           send({ type: 'thumb', host: m.host, device: m.device, data });

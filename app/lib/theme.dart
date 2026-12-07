@@ -108,6 +108,9 @@ class Palette {
   }
 }
 
+/// 電腦螢幕（desktop、desktop:螢幕編號）或單一視窗（win:視窗代碼）：用滑鼠鍵盤操作的畫面。
+bool isDesktopLikeId(String id) => id == 'desktop' || RegExp(r'^(desktop:\d{1,2}|win:\d{1,20}|app:.+)$').hasMatch(id);
+
 /// 雷電的產品名稱改成「雷電 9」「雷電 14」這種好讀的寫法。
 String prettyProduct(String p) {
   if (p == 'desktop') return '電腦螢幕';

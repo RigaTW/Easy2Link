@@ -356,6 +356,7 @@ function vkOf(e) {
   return VK_BY_CODE[c] ?? (e.keyCode && e.keyCode !== 229 ? e.keyCode : 0);
 }
 const deskHeld = new Set();
+let lastClip = null, keyChain = null;
 const releaseDeskKeys = () => { for (const k of deskHeld) ctl({ t: 'vk', a: 1, k }); deskHeld.clear(); };
 window.addEventListener('blur', releaseDeskKeys);
 
@@ -377,8 +378,17 @@ function onKey(e, isDown) {
     const vk = vkOf(e);
     if (!vk) return;
     e.preventDefault();
-    if (isDown) deskHeld.add(vk); else deskHeld.delete(vk);
-    ctl({ t: 'vk', a: isDown ? 0 : 1, k: vk });
+    const sendKey = () => { if (isDown) deskHeld.add(vk); else deskHeld.delete(vk); ctl({ t: 'vk', a: isDown ? 0 : 1, k: vk }); };
+    const chain = (p) => { keyChain = p; p.then(() => { if (keyChain === p) keyChain = null; }); };
+    // Ctrl+V：先把這台裝置的剪貼簿送過去再貼上（讀剪貼簿時按的其他鍵排在後面）
+    if (isDown && vk === 86 && (e.ctrlKey || e.metaKey) && !e.repeat && navigator.clipboard?.readText && !keyChain) {
+      chain(navigator.clipboard.readText().then((t) => {
+        if (typeof t === 'string' && t && t !== lastClip && t.length <= 60000) { lastClip = t; ctl({ t: 'clip', s: t }); }
+      }).catch(() => {}).then(sendKey));
+      return;
+    }
+    if (keyChain) return chain(keyChain.then(sendKey));
+    sendKey();
     return;
   }
   if (e.key === 'Escape') { if (isDown && !e.repeat) ctl({ t: 'key', k: 'back' }); e.preventDefault(); return; }
@@ -399,7 +409,7 @@ document.addEventListener('mousemove', (e) => { if (e.clientY < 80) showBar(); }
 $('bar').addEventListener('pointerenter', showBar);
 
 // 電腦螢幕多一個「原始畫質」（例如 4K 螢幕就是 4K）；模擬器維持原本的選項
-const isDesk = () => device?.id === 'desktop';
+const isDesk = () => device?.id === 'desktop' || /^(desktop:\d{1,2}|(win|app):.+)$/.test(device?.id || '');
 const qKey = () => (isDesk() ? 'e2l.web.dquality' : 'e2l.web.quality');
 function setupQuality() {
   const sel = $('quality');

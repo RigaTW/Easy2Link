@@ -154,6 +154,9 @@
   .winlist button { display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; padding:8px 10px; }
   .winlist button b { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
   .winlist button span { font-size:12px; }
+  .winrow { display:flex; gap:6px; }
+  .winrow > button:first-child { flex:1; min-width:0; }
+  .winlist button.wshare { flex:none; align-items:center; justify-content:center; padding:8px 12px; }
   dialog { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:10px; width:min(560px,94vw); box-shadow:var(--shadow); padding:20px; }
   dialog::backdrop { background:rgba(10,12,16,.45); }
   dialog h3 { margin:0 0 6px; font-size:17px; }
@@ -231,6 +234,7 @@
       <button data-key="home" class="ctl" title="主畫面"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg></button>
       <button data-key="recents" class="ctl" title="最近使用"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg></button>
       <button id="kmBtn" class="ctl" title="鍵盤映射（F1）"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+      <select id="monSel" title="切換螢幕" hidden></select>
       <button id="soundBtn" class="icon" title="聲音" hidden><svg class="i" viewBox="0 0 24 24"></svg></button>
       <button id="shotBtn" class="icon" title="截圖（存到下載）"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg></button>
       <button id="fullBtn" class="icon" title="全螢幕（F11）"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -588,10 +592,11 @@ function openMenu(card, x, y) {
   if (card.dataset.shareOk === '1') items.push(['分享…', () => shareDialog(k)]);
   if (k.device === 'desktop') {
     // 電腦螢幕：觀看、分享、個別視窗、系統管理員模式
-    if (card.dataset.online === '1') items.push(['觀看個別視窗…', () => windowPicker(k)]);
+    if (card.dataset.online === '1') items.push(['觀看個別視窗…', () => windowPicker(k, card.dataset.shareOk === '1')]);
     if (me.role === 'admin') items.push(['系統管理員模式…', () => elevationDialog(k)]);
     return showMenu(items, x, y);
   }
+  if (isDesktopLikeId(k.device)) return showMenu(items, x, y); // 好友分享來的視窗
   const mon = monitorMap.get(`${k.host}|${k.device}`);
   if (card.dataset.online === '1' && mon?.pkg) items.push(['啟動遊戲', () => launchGame(k)]);
   if (me.group) items.push([mon?.enabled ? '掛機監控設定…' : '開啟掛機監控…', () => monitorDialog(k)]);
@@ -776,13 +781,13 @@ $('alertsBtn').onclick = async () => {
 };
 
 // ---------- 電腦螢幕：個別視窗、系統管理員模式 ----------
-async function windowPicker(k) {
+async function windowPicker(k, canShare) {
   openDialog(`<h3>觀看個別視窗</h3><p class="muted">讀取${esc(k.hostName || '')}的視窗…</p>`);
   let r;
   try { r = await request({ type: 'windowList', host: k.host }, 'windows'); }
   catch (e) { dlg.close(); return alert(`讀取視窗失敗：${e.message}`); }
-  const rows = r.windows.map((w, i) => `<button data-i="${i}"><b>${esc(w.title)}</b>
-    <span class="muted">${esc(w.exe)} · ${w.minimized ? '縮到最小（觀看時會還原）' : `${w.width}×${w.height}`}${w.elevated ? ' · 系統管理員權限' : ''}</span></button>`).join('');
+  const rows = r.windows.map((w, i) => `<div class="winrow"><button data-i="${i}"><b>${esc(w.title)}</b>
+    <span class="muted">${esc(w.exe)} · ${w.minimized ? '縮到最小（觀看時會還原）' : `${w.width}×${w.height}`}${w.elevated ? ' · 系統管理員權限' : ''}</span></button>${canShare && w.shareId ? `<button class="wshare" data-s="${i}" title="分享這個視窗給好友或用連結分享">分享</button>` : ''}</div>`).join('');
   openDialog(`<h3>觀看個別視窗</h3>
     <p class="muted">只傳這個視窗的畫面，被其他視窗擋住也看得到。按滑鼠或鍵盤時，會先把它拉到最前面。</p>
     <div class="winlist">${rows || '<p class="muted">沒有可以觀看的視窗</p>'}</div>
@@ -792,6 +797,10 @@ async function windowPicker(k) {
     const w = r.windows[b.dataset.i];
     dlg.close();
     watch({ host: k.host, hostName: k.hostName, device: w.id, name: w.title });
+  }));
+  dlg.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => {
+    const w = r.windows[b.dataset.s];
+    shareDialog({ host: k.host, hostName: k.hostName, device: w.shareId, name: w.title, exe: w.exe });
   }));
 }
 
@@ -805,15 +814,18 @@ async function elevationDialog(k) {
     <p>雷電模擬器這類程式是用系統管理員權限執行的，Windows 不讓一般程式操作它們：遠端點到這種視窗之後，滑鼠鍵盤就沒反應了。</p>
     <p>開啟後，Easy2Link 會建立一個最高權限的排程工作，觀看電腦螢幕或視窗時改用它擷取和操作，就能操作這些程式（Windows 的 UAC 確認畫面仍然無法操作）。</p>
     <p class="err">⚠ 開啟後，能遠端操作這台電腦的人（群組成員、你分享「可以操作」的人）也能操作系統管理員權限的程式。</p>
-    <p>${esc(k.hostName || '')}目前：<b>${st.on ? '已開啟' : '未開啟'}</b></p>
+    <p class="muted">只有這台電腦上的 Easy2Link 能使用這個權限，其他程式無法借用。</p>
+    <p>${esc(k.hostName || '')}目前：<b>${st.on ? (st.stale ? '需要重新確認' : '已開啟') : '未開啟'}</b></p>
+    ${st.on && st.stale ? '<p class="err">Easy2Link 更新了（或是從舊版開啟的），為了安全要再確認一次才會繼續使用系統管理員模式；確認前會用一般模式。</p>' : ''}
     ${here ? '<p class="muted">按下按鈕後 Windows 會跳出確認視窗，要在這台電腦前按「是」。正在觀看的畫面，重新開啟後才會套用。</p>' : `<p class="muted">Windows 的確認視窗只能在那台電腦前按，請到「${esc(k.hostName || '那台電腦')}」打開 Easy2Link 控制台（雙擊工作列右下角的圖示），在「電腦螢幕」卡片的「⋯」開啟。</p>`}
-    <div class="row"><button id="elClose">關閉</button>${here ? `<button id="elSet" class="${st.on ? 'danger' : 'primary'}">${st.on ? '關閉系統管理員模式' : '開啟系統管理員模式'}</button>` : ''}</div>`);
+    <div class="row"><button id="elClose">關閉</button>${here && st.on ? '<button id="elOff" class="danger">關閉系統管理員模式</button>' : ''}${here && (!st.on || st.stale) ? `<button id="elOn" class="primary">${st.on ? '重新確認' : '開啟系統管理員模式'}</button>` : ''}</div>`);
   $('elClose').onclick = () => dlg.close();
-  if (here) $('elSet').onclick = async () => {
-    $('elSet').disabled = true; $('elSet').textContent = '請在 Windows 的確認視窗按「是」…';
-    try { await request({ type: 'desktopElevationSet', on: !st.on }, 'desktop-elevation'); elevationDialog(k); }
+  const set = (btn, on) => btn && (btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = '請在 Windows 的確認視窗按「是」…';
+    try { await request({ type: 'desktopElevationSet', on }, 'desktop-elevation'); elevationDialog(k); }
     catch (e) { alert(e.message); elevationDialog(k); }
-  };
+  });
+  if (here) { set($('elOn'), true); set($('elOff'), false); }
 }
 
 let blockedShown = false;
@@ -830,10 +842,29 @@ function deskBlocked(m) {
 }
 
 // ---------- 觀看 ----------
+const isDesktopLikeId = (id) => id === 'desktop' || /^(desktop:\d{1,2}|win:\d{1,20}|app:.+)$/.test(id);
+// 有好幾個螢幕時，觀看電腦螢幕可以切換
+async function loadMonitors(k) {
+  const sel = $('monSel');
+  sel.hidden = true;
+  if (!(k.device === 'desktop' || k.device.startsWith('desktop:')) || String(k.host || '').startsWith('friend:')) return;
+  let r;
+  try { r = await request({ type: 'monitorList', host: k.host }, 'monitors'); } catch { return; }
+  if (current !== k || r.monitors.length < 2) return;
+  const now = k.device === 'desktop' ? (r.monitors.find((m) => m.primary) || r.monitors[0]).id : k.device;
+  sel.innerHTML = r.monitors.map((m) => `<option value="${m.id}" title="${m.primary ? '主螢幕 · ' : ''}${m.width}×${m.height}"${m.id === now ? ' selected' : ''}>螢幕${m.index + 1}</option>`).join('');
+  sel.hidden = false;
+}
+$('monSel').onchange = () => {
+  if (!current) return;
+  const opt = $('monSel').selectedOptions[0];
+  watch({ ...current, device: $('monSel').value, name: `電腦螢幕 ${opt.textContent.replace('螢幕', '')}` });
+  focusViewer();
+};
 function watch(k) {
   current = k;
   blockedShown = false;
-  setDesktopMode(k.device === 'desktop' || k.device.startsWith('win:'));
+  setDesktopMode(isDesktopLikeId(k.device));
   closeMenu();
   $('viewer').classList.add('show');
   focusViewer();
@@ -845,8 +876,9 @@ function watch(k) {
   $('vfoot').style.opacity = 1;
   setTimeout(() => ($('vfoot').style.opacity = 0), 6000);
   send({ type: 'watch', host: k.host, device: k.device, quality: $('quality').value, fps: Number($('fps').value) });
+  loadMonitors(k);
 }
-// 900p 以上模擬器編碼來不及做 60fps（會越來越延遲），只開放 30fps；電腦螢幕用顯示卡編碼，只有原始解析度限 30fps
+// 900p 以上模擬器編碼來不及做 60fps（會越來越延遲），只開放 30fps；電腦螢幕全部在顯示卡上處理，每種畫質都可以 60fps
 const EMU_LABELS = { original: '原始（24fps）', 1080: '1080p（24fps）' };
 function setDesktopMode(on) {
   desktopMode = on;
@@ -857,7 +889,7 @@ function setDesktopMode(on) {
   syncFps();
 }
 function syncFps() {
-  const ok60 = desktopMode ? $('quality').value !== 'original' : ['720', '540'].includes($('quality').value);
+  const ok60 = desktopMode || ['720', '540'].includes($('quality').value);
   $('fps').querySelector('[value="60"]').disabled = !ok60;
   if (!ok60) $('fps').value = '30';
 }
@@ -1097,12 +1129,30 @@ v.addEventListener('wheel', (e) => {
   ctl({ t: 'wheel', dy: Math.round(-e.deltaY * k), dx: Math.round(e.deltaX * k), ...vpos(e) });
 }, { passive: false });
 const deskHeld = new Set();
+// 剪貼簿同步：在畫面上按 Ctrl+V 時，先把這台裝置的剪貼簿送過去再貼上；那台電腦複製文字時放進這裡的剪貼簿
+let lastClip = null, keyChain = null;
 function deskKey(e, down) {
   const vk = vkOf(e);
   if (!vk || vk === 229) return;
   e.preventDefault();
-  if (down) deskHeld.add(vk); else deskHeld.delete(vk);
-  ctl({ t: 'vk', a: down ? 0 : 1, k: vk });
+  const sendKey = () => { if (down) deskHeld.add(vk); else deskHeld.delete(vk); ctl({ t: 'vk', a: down ? 0 : 1, k: vk }); };
+  if (down && vk === 86 && (e.ctrlKey || e.metaKey) && !e.repeat && navigator.clipboard?.readText && !keyChain) {
+    const p = navigator.clipboard.readText().then((t) => {
+      if (typeof t === 'string' && t && t !== lastClip && t.length <= 60000) { lastClip = t; ctl({ t: 'clip', s: t }); }
+    }).catch(() => {}).then(sendKey);
+    keyChain = p;
+    p.then(() => { if (keyChain === p) keyChain = null; });
+    return;
+  }
+  // 讀剪貼簿時按下的其他按鍵（例如放開 Ctrl）排在後面，順序才不會亂
+  if (keyChain) { const p = keyChain.then(sendKey); keyChain = p; p.then(() => { if (keyChain === p) keyChain = null; }); return; }
+  sendKey();
+}
+function gotClip(s) {
+  if (typeof s !== 'string' || !s) return;
+  lastClip = s;
+  if (!navigator.clipboard?.writeText) return;
+  navigator.clipboard.writeText(s).then(() => hint('已複製那台電腦的文字，可以直接貼上')).catch(() => {});
 }
 const releaseDeskKeys = () => { for (const k of deskHeld) ctl({ t: 'vk', a: 1, k }); deskHeld.clear(); };
 
@@ -1115,6 +1165,7 @@ let discId = null, nextId = 100, discTarget = null, discRamp = false, discTimer 
 const viewing = () => $('viewer').classList.contains('show') && !viewOnly;
 
 function onDcMessage(m) {
+  if (m.t === 'clip') return gotClip(m.s);
   if (m.t !== 'keymap') return;
   releaseAllKeys();
   keymap = m.name && m.items.length ? m : null;
@@ -1294,7 +1345,10 @@ async function shareDialog(k) {
   openDialog(`<h3>分享「${esc(k.name)}」</h3>
     ${k.device === 'desktop'
       ? '<p class="err">⚠ 這是分享你整台電腦的主螢幕：對方會看到螢幕上的所有東西（訊息、密碼管理員、檔案…）。選「可以操作」的話，對方能用滑鼠鍵盤操作你的電腦。只分享給信任的人，用完記得在「分享管理」撤銷。</p>'
-      : '<p class="muted">對方只會看到這一個模擬器，看不到你的其他模擬器和電腦。</p>'}
+      : k.device.startsWith('app:')
+        ? `<p class="muted">對方只會看到這個視窗（${esc(k.exe || '')}）和它的聲音，看不到電腦上的其他東西；「可以操作」時，Windows 鍵、Alt+Tab 這些會跳出視窗的按鍵會被擋掉。<br>Easy2Link 記的是程式和視窗標題：程式重開後，同樣標題的視窗還是會分享出去。</p>
+           <p class="err">⚠ 「可以操作」時，對方能在這個程式裡做任何事（例如瀏覽器的話就能開其他網頁）。只分享給信任的人。</p>`
+        : '<p class="muted">對方只會看到這一個模擬器，看不到你的其他模擬器和電腦。</p>'}
     <label>分享給</label><select id="sTo" style="width:100%">
       ${ok.map((f) => `<option value="${esc(f.pub)}">好友：${esc(f.name)}</option>`).join('')}
       <option value="">產生分享連結（拿到連結的人都能用）</option></select>

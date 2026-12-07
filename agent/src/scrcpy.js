@@ -21,6 +21,17 @@ const NO_PROFILE = new Set();
 const WITH_PROFILE = 'profile=1,i-frame-interval:float=2';
 const PLAIN = 'i-frame-interval:float=2';
 
+// 模擬器的聲音：scrcpy 要 Android 11 以上才能錄（MuMu 12 可以、雷電 9 是 Android 9 不行）
+const SDK = new Map(); // serial → Android SDK 版本
+const NO_AUDIO = new Set(); // 開了聲音就啟動失敗的模擬器，之後不再試
+async function sdkOf(serial) {
+  if (!SDK.has(serial)) {
+    const v = Number(String(await adbS(serial, ['shell', 'getprop', 'ro.build.version.sdk']).catch(() => '')).trim()) || 0;
+    SDK.set(serial, v);
+  }
+  return SDK.get(serial);
+}
+
 export const KEYCODES = { home: 3, back: 4, recents: 187, power: 26, volup: 24, voldown: 25 };
 
 class Reader {
@@ -83,6 +94,7 @@ export class ScrcpySession extends EventEmitter {
     this.deviceName = '';
     this.closed = false;
     this.lastReset = 0;
+    this.audio = false; // 有 Opus 聲音（Android 11 以上）
   }
 
   async start() {
@@ -94,6 +106,12 @@ export class ScrcpySession extends EventEmitter {
       } catch (e) {
         this._teardown();
         if (this.closed) throw e;
+        if (this.wantAudio && !NO_AUDIO.has(this.serial)) {
+          NO_AUDIO.add(this.serial);
+          this.emit('log', `開聲音後啟動失敗，改成只傳畫面：${e.message}`);
+          attempt--;
+          continue;
+        }
         if (attempt === 0 && this.codecError && !this.opts.codecOptions && !NO_PROFILE.has(this.serial)) {
           NO_PROFILE.add(this.serial);
           this.emit('log', '編碼器不支援指定的 H.264 profile，改用預設設定重試');
@@ -119,6 +137,8 @@ export class ScrcpySession extends EventEmitter {
     if (!this.port) throw new Error(`adb forward 失敗：${fwd}`);
 
     const o = this.opts;
+    this.wantAudio = !NO_AUDIO.has(this.serial) && (await sdkOf(this.serial)) >= 30;
+    this.audio = false;
     const args = [
       'shell',
       `CLASSPATH=${devicePath(this.scid)}`,
@@ -126,7 +146,7 @@ export class ScrcpySession extends EventEmitter {
       `scid=${this.scid}`,
       'log_level=info',
       'tunnel_forward=true',
-      'audio=false',
+      ...(this.wantAudio ? ['audio=true', 'audio_codec=opus', 'audio_bit_rate=128000'] : ['audio=false']),
       'control=true',
       'video_codec=h264',
       `max_size=${o.maxSize}`,
@@ -164,6 +184,12 @@ export class ScrcpySession extends EventEmitter {
       throw new Error(`cannot connect to scrcpy server: ${lastErr?.message}`);
     }
     this.video = video;
+    // 連線順序：畫面、聲音、操作
+    if (this.wantAudio) {
+      const s = await connect(this.port);
+      this.audioSock = s;
+      this._audioLoop(new Reader(s)).catch(() => {});
+    }
     this.control = await connect(this.port);
     this.control.on('data', () => {});
     this.control.on('error', () => {});
@@ -181,6 +207,8 @@ export class ScrcpySession extends EventEmitter {
         this.once('size', resolve);
       }),
     ]).finally(() => clearTimeout(t));
+    // 聲音的開頭通常和畫面一起到；等一下下，觀看端才知道要不要準備聲音
+    if (this.wantAudio && !this.audio) await new Promise((r) => { const t2 = setTimeout(r, 1500); this.once('audio', () => { clearTimeout(t2); r(); }); });
     this.starting = false;
   }
 
@@ -206,6 +234,26 @@ export class ScrcpySession extends EventEmitter {
       }
       const payload = isKey && this.config ? Buffer.concat([this.config, data]) : data;
       this.emit('frame', { data: payload, pts, key: isKey });
+    }
+  }
+
+  async _audioLoop(r) {
+    const codec = (await r.read(4)).readUInt32BE(0);
+    if (codec !== 0x6f707573) {
+      // 0＝這台不支援（例如 Android 10 以下）、1＝錄音失敗
+      this.emit('log', codec === 0 ? '模擬器不支援傳聲音' : `模擬器聲音無法使用（${codec}）`);
+      return;
+    }
+    this.audio = true;
+    this.emit('audio');
+    while (!this.closed) {
+      const head = await r.read(12);
+      const pf = head.readBigUInt64BE(0);
+      const size = head.readUInt32BE(8);
+      const data = await r.read(size);
+      if (pf & (1n << 62n)) continue; // 設定封包（OpusHead）
+      const pts = Number(pf & ((1n << 61n) - 1n)); // 微秒
+      this.emit('opus', { data, ts: Math.round((pts * 48) / 1000) >>> 0 });
     }
   }
 
@@ -270,10 +318,11 @@ export class ScrcpySession extends EventEmitter {
 
   /** 結束這一次的連線（不通知外面；start() 重試時也會用） */
   _teardown() {
-    const { video, control, proc, port } = this;
-    this.video = this.control = this.proc = null;
+    const { video, control, proc, port, audioSock } = this;
+    this.video = this.control = this.proc = this.audioSock = null;
     this.port = 0;
     video?.socket.destroy();
+    audioSock?.destroy();
     control?.destroy();
     try {
       proc?.kill();

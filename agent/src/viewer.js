@@ -99,13 +99,18 @@ const opusCodec = () =>
   new RTCRtpCodecParameters({ mimeType: 'audio/opus', clockRate: 48000, channels: 2, parameters: 'minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1' });
 
 export class Viewer {
-  constructor(serial, send, { quality, fps, allowControl = true } = {}) {
+  constructor(serial, send, { quality, fps, allowControl = true, clipboard = false, restricted = false } = {}) {
     this.serial = serial;
     this.send = send;
     this.desktop = isDesktopLike(serial);
     this.q = normalizeQuality({ quality, fps }, serial);
     this.key = `${serial}|${this.q.quality}|${this.q.fps}`;
     this.allowControl = allowControl;
+    // 把這台電腦複製的文字送給觀看端：只給自己群組的人（分享連結、好友看不到這台電腦的剪貼簿）
+    this.clipboard = clipboard && allowControl;
+    // 好友、分享連結看單一視窗：擋掉會跳出這個視窗的按鍵（Windows 鍵、Alt+Tab、Ctrl+Esc…），只能操作這個視窗
+    this.windowOnly = restricted && /^win:/.test(serial);
+    this.mods = new Set();
     this.closed = false;
   }
 
@@ -114,7 +119,7 @@ export class Viewer {
     this.session = session;
     sessions.get(this.key)?.viewers.add(this);
 
-    const withAudio = this.desktop && session.audio;
+    const withAudio = !!session.audio; // 電腦的聲音，或模擬器的聲音（Android 11 以上）
     const pc = new RTCPeerConnection({ codecs: { video: [h264()], ...(withAudio ? { audio: [opusCodec()] } : {}) }, ...iceConfig });
     this.pc = pc;
     const track = new MediaStreamTrack({ kind: 'video' });
@@ -136,7 +141,7 @@ export class Viewer {
     session.on('frame', this.onFrame);
 
     if (withAudio) {
-      // 這台電腦的聲音（Opus，每包 20ms）
+      // 聲音（Opus）：電腦每包 20ms；模擬器照 scrcpy 送來的時間戳記
       const audioTrack = new MediaStreamTrack({ kind: 'audio' });
       pc.addTransceiver(audioTrack, { direction: 'sendonly' });
       let seq = Math.floor(Math.random() * 65535);
@@ -194,6 +199,13 @@ export class Viewer {
       session.on('blocked', this.onBlocked);
       if (session.blocked) this.onBlocked(session.blocked);
     }
+    if (this.desktop && this.clipboard) {
+      this.onClip = (text) => {
+        const msg = JSON.stringify({ t: 'clip', s: text });
+        if (msg.length < 200_000 && this.dc?.readyState === 'open') this.dc.send(msg);
+      };
+      session.on('clip', this.onClip);
+    }
   }
 
   async answer(sdp) {
@@ -216,15 +228,28 @@ export class Viewer {
       // 電腦螢幕：滑鼠、滾輪、鍵盤（Windows 虛擬鍵碼）、文字；手機的觸控當成滑鼠左鍵
       if (m.t === 'mouse') this.session.mouse(m.a, m.b, m.x, m.y);
       else if (m.t === 'wheel') this.session.wheel(m.dy, m.dx, m.x, m.y);
-      else if (m.t === 'vk') this.session.vkey(m.a, m.k);
+      else if (m.t === 'vk') {
+        if (this.windowOnly && m.a === 0 && this.blockedKey(m.k)) return;
+        if ([16, 17, 18].includes(m.k)) m.a === 0 ? this.mods.add(m.k) : this.mods.delete(m.k);
+        this.session.vkey(m.a, m.k);
+      }
       else if (m.t === 'text') this.session.text(m.s);
       else if (m.t === 'touch') this.session.touch(m.a, m.id ?? 0, m.x, m.y);
+      else if (m.t === 'clip' && typeof m.s === 'string') this.session.setClipboard(m.s);
       return;
     }
     if (m.t === 'touch') this.session.touch(m.a, m.id ?? 0, m.x, m.y);
     else if (m.t === 'key') this.session.key(m.k);
     else if (m.t === 'kc') this.session.keycode(m.a, m.c, m.m, m.r);
     else if (m.t === 'keymap?') this.pushKeymap(true);
+  }
+
+  blockedKey(vk) {
+    if (vk === 91 || vk === 92 || vk === 93) return true; // Windows 鍵、選單鍵
+    if (this.mods.has(18) && (vk === 9 || vk === 27)) return true; // Alt+Tab、Alt+Esc
+    if (this.mods.has(17) && vk === 27) return true; // Ctrl+Esc（開始功能表）
+    if (this.mods.has(17) && this.mods.has(18) && vk === 46) return true; // Ctrl+Alt+Del
+    return false;
   }
 
   /** 送出前景 App 的雷電按鍵映射；之後每 3 秒檢查前景 App 有沒有換。 */
@@ -252,6 +277,7 @@ export class Viewer {
     if (this.onSize) this.session?.off('size', this.onSize);
     if (this.onBlocked) this.session?.off('blocked', this.onBlocked);
     if (this.onOpus) this.session?.off('opus', this.onOpus);
+    if (this.onClip) this.session?.off('clip', this.onClip);
     if (this.desktop) this.session?.releaseAll?.();
     this.pc?.close().catch?.(() => {});
     releaseSession(this.key, this);

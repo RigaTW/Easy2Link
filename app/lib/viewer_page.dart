@@ -46,9 +46,10 @@ class _ViewerPageState extends State<ViewerPage> {
   int _videoH = 720;
   bool _hasVideo = false;
   bool _viewOnly = false;
-  bool get _desktop => widget.deviceId == 'desktop'; // 電腦螢幕：觸控＝滑鼠左鍵，另外有鍵盤和右鍵
+  // 電腦螢幕（desktop、desktop:螢幕編號）或單一視窗（win:視窗代碼）：觸控＝滑鼠左鍵，另外有鍵盤和右鍵
+  bool get _desktop => isDesktopLikeId(widget.deviceId);
   bool _rightNext = false; // 下一次點擊當成滑鼠右鍵
-  MediaStreamTrack? _audio; // 電腦的聲音（電腦螢幕才有）
+  MediaStreamTrack? _audio; // 聲音（電腦，或 Android 11 以上的模擬器）
   bool _muted = false;
   int? _rightPointer;
   String _path = ''; // 實際使用的連線路徑，例如「IPv6 直連」
@@ -158,7 +159,15 @@ class _ViewerPageState extends State<ViewerPage> {
       if (mounted) setState(() => _hasVideo = true);
       _showChrome();
     };
-    pc.onDataChannel = (dc) => _dc = dc;
+    pc.onDataChannel = (dc) {
+      _dc = dc;
+      dc.onMessage = (msg) {
+        try {
+          final m = jsonDecode(msg.text) as Map<String, dynamic>;
+          if (m['t'] == 'clip' && m['s'] is String) _gotClip(m['s'] as String);
+        } catch (_) {}
+      };
+    };
     final gathered = Completer<void>();
     pc.onIceGatheringState = (s) {
       if (s == RTCIceGatheringState.RTCIceGatheringStateComplete && !gathered.isCompleted) gathered.complete();
@@ -263,6 +272,35 @@ class _ViewerPageState extends State<ViewerPage> {
     _ctl({'t': 'touch', 'a': action, 'id': e.pointer % 1000, 'x': x, 'y': y});
   }
 
+  String? _lastClip;
+
+  /// 那台電腦複製了文字：放進手機的剪貼簿。
+  void _gotClip(String s) {
+    if (s.isEmpty || !mounted) return;
+    _lastClip = s;
+    Clipboard.setData(ClipboardData(text: s));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('已複製那台電腦的文字'), duration: Duration(seconds: 2)));
+  }
+
+  /// 把手機剪貼簿的文字貼到電腦（設定電腦的剪貼簿後按 Ctrl+V）。
+  Future<void> _paste() async {
+    final t = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    if (t.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('手機的剪貼簿沒有文字')));
+      return;
+    }
+    if (t.length > 60000) return;
+    if (t != _lastClip) {
+      _lastClip = t;
+      _ctl({'t': 'clip', 's': t});
+    }
+    _ctl({'t': 'vk', 'a': 0, 'k': 17});
+    _vk(86);
+    _ctl({'t': 'vk', 'a': 1, 'k': 17});
+  }
+
   void _vk(int vk) {
     _ctl({'t': 'vk', 'a': 0, 'k': vk});
     _ctl({'t': 'vk', 'a': 1, 'k': vk});
@@ -296,12 +334,12 @@ class _ViewerPageState extends State<ViewerPage> {
       builder: (c) => SafeArea(
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const ListTile(title: Text('畫質'), subtitle: Text('1080p 以上每秒 24 格；要動作流暢選 900p 以下')),
+            ListTile(title: const Text('畫質'), subtitle: Text(_desktop ? '電腦螢幕每種畫質都可以 60fps' : '1080p 以上每秒 24 格；要動作流暢選 900p 以下')),
             for (final fps in [30, 60])
               for (final q in qualityLabels.keys)
-                if (fps == 30 || quality60.contains(q))
+                if (fps == 30 || _desktop || quality60.contains(q))
                 ListTile(
-                  title: Text('${qualityLabels[q]} · ${qualityFpsCap[q] ?? fps}fps'),
+                  title: Text('${qualityLabels[q]} · ${_desktop ? fps : qualityFpsCap[q] ?? fps}fps'),
                   trailing: (q == store.quality && fps == store.fps) ? const Icon(Icons.check) : null,
                   onTap: () => Navigator.pop(c, (q, fps)),
                 ),
@@ -355,6 +393,8 @@ class _ViewerPageState extends State<ViewerPage> {
         return [
           _key(p, Icons.keyboard_outlined, '輸入文字', _typeText),
           sep,
+          _key(p, Icons.content_paste, '貼上手機剪貼簿的文字', _paste),
+          sep,
           _key(p, Icons.keyboard_return, 'Enter', () => _vk(13)),
           sep,
           _key(p, Icons.backspace_outlined, '刪除', () => _vk(8)),
@@ -380,6 +420,13 @@ class _ViewerPageState extends State<ViewerPage> {
         ];
       }
       return [
+        if (_audio != null) ...[
+          _key(p, _muted ? Icons.volume_off_outlined : Icons.volume_up_outlined, _muted ? '開啟聲音' : '靜音', () {
+            setState(() => _muted = !_muted);
+            _audio?.enabled = !_muted;
+          }),
+          sep,
+        ],
         _key(p, Icons.arrow_back, '返回', () => _ctl({'t': 'key', 'k': 'back'})),
         sep,
         _key(p, Icons.circle_outlined, '主畫面', () => _ctl({'t': 'key', 'k': 'home'})),

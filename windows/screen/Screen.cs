@@ -1,5 +1,6 @@
-// Easy2Link 電腦螢幕擷取：Desktop Duplication 擷取主螢幕，顯示卡縮小（mipmap），
-// 轉成 NV12 後交給 Media Foundation 的 H.264 編碼器（優先用顯示卡硬體編碼，沒有就用 Windows 內建的軟體編碼器）。
+// Easy2Link 電腦螢幕擷取：Desktop Duplication 擷取螢幕，顯示卡縮放並轉成 NV12（D3D11 Video Processor；
+// 不支援時改用 mipmap＋CPU），交給 Media Foundation 的 H.264 編碼器（優先用顯示卡硬體編碼，沒有就用 Windows 內建的軟體編碼器）。
+// 另外處理：電腦或單一程式的聲音（WASAPI loopback／process loopback）、剪貼簿同步、多螢幕。
 //
 // 用法：
 //   e2l-screen.exe stream <長邊上限，0＝原始> <fps> <位元率>
@@ -10,8 +11,11 @@
 //   e2l-screen.exe serve
 //     系統管理員模式：由排程工作（最高權限）啟動，到 %APPDATA%\Easy2Link\screen-req 領一個請求，
 //     連回 Easy2Link 的本機連接埠，之後和 stream 一樣（才能操作雷電模擬器這類系統管理員權限的視窗）
+//   參數 audio：一起傳聲音（視窗只傳那個程式的）；mon=N：第 N 個螢幕；cpuconv：不用顯示卡轉換
 //   e2l-screen.exe windows
 //     stdout：可以擷取的視窗清單（JSON）
+//   e2l-screen.exe monitors
+//     stdout：螢幕清單（JSON）
 //   e2l-screen.exe thumb <寬度>
 //     stdout：主螢幕縮圖（JPEG，base64）
 //
@@ -201,6 +205,76 @@ namespace Easy2Link.Screen
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool QueryFullProcessImageName(IntPtr p, int flags, StringBuilder sb, ref int size);
         [DllImport("advapi32.dll")] public static extern bool OpenProcessToken(IntPtr p, uint access, out IntPtr token);
         [DllImport("advapi32.dll")] public static extern bool GetTokenInformation(IntPtr t, int cls, out int v, int len, out int ret);
+        [DllImport("iphlpapi.dll")] public static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool order, int af, int cls, uint reserved);
+        [DllImport("ntdll.dll")] public static extern int NtQueryInformationProcess(IntPtr p, int cls, IntPtr buf, int len, out int ret);
+    }
+
+    /// <summary>剪貼簿同步：這台電腦複製文字時通知觀看端；觀看端貼上時先設定這裡的剪貼簿。只處理文字。</summary>
+    static class ClipSync
+    {
+        [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+        const int MaxChars = 100000;
+        static readonly object gate = new object();
+        static string pending;          // 等待設定的文字
+        static uint ownSeq;             // 自己設定後的序號（不要再通知回去）
+        static Action<string> onCopy;
+
+        public static void Start(Action<string> copied)
+        {
+            onCopy = copied;
+            var t = new Thread(Loop) { IsBackground = true, Name = "clipboard" };
+            t.SetApartmentState(ApartmentState.STA); // 剪貼簿要在 STA 執行緒操作
+            t.Start();
+        }
+
+        public static void Set(string text)
+        {
+            if (text == null || text.Length > MaxChars) return;
+            var done = new ManualResetEvent(false);
+            lock (gate) { pending = text; pendingDone = done; Monitor.PulseAll(gate); }
+            done.WaitOne(1500); // 設定好才處理接下來的指令（通常是 Ctrl+V）
+        }
+        static ManualResetEvent pendingDone;
+
+        static void Loop()
+        {
+            uint last = GetClipboardSequenceNumber(); // 開始前已經在剪貼簿的內容不送出
+            while (true)
+            {
+                string todo;
+                ManualResetEvent done;
+                lock (gate)
+                {
+                    if (pending == null) Monitor.Wait(gate, 400);
+                    todo = pending; pending = null;
+                    done = pendingDone; pendingDone = null;
+                }
+                if (todo != null)
+                {
+                    for (int i = 0; i < 5; i++) // 剪貼簿可能被別的程式佔用，重試幾次
+                    {
+                        try { System.Windows.Forms.Clipboard.SetText(todo.Length == 0 ? " " : todo); break; }
+                        catch { Thread.Sleep(50); }
+                    }
+                    ownSeq = last = GetClipboardSequenceNumber();
+                    if (done != null) done.Set();
+                    continue;
+                }
+                uint seq = GetClipboardSequenceNumber();
+                if (seq == last) continue;
+                last = seq;
+                if (seq == ownSeq) continue;
+                Thread.Sleep(80); // 讓複製的程式寫完
+                try
+                {
+                    if (!System.Windows.Forms.Clipboard.ContainsText()) continue;
+                    string s = System.Windows.Forms.Clipboard.GetText();
+                    last = GetClipboardSequenceNumber();
+                    if (!string.IsNullOrEmpty(s) && s.Length <= MaxChars && onCopy != null) onCopy(s);
+                }
+                catch { }
+            }
+        }
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 40)]
@@ -259,6 +333,127 @@ namespace Easy2Link.Screen
         public static readonly Guid QualityVsSpeed = new Guid("98332df8-03cd-476b-89fa-3f9e442dec9f");
     }
 
+    // ---------------- 顯示卡縮放＋顏色轉換（D3D11 Video Processor）----------------
+    [StructLayout(LayoutKind.Sequential)]
+    struct VP_CONTENT_DESC { public int InputFrameFormat; public uint InRateN, InRateD, InputWidth, InputHeight, OutRateN, OutRateD, OutputWidth, OutputHeight; public int Usage; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct VP_IN_VIEW_DESC { public uint FourCC; public int ViewDimension; public uint MipSlice, ArraySlice; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct VP_OUT_VIEW_DESC { public int ViewDimension; public uint MipSlice, FirstArraySlice, ArraySize; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct VP_STREAM
+    {
+        public int Enable; public uint OutputIndex, InputFrameOrField, PastFrames, FutureFrames;
+        public IntPtr PastSurfaces, InputSurface, FutureSurfaces, PastSurfacesRight, InputSurfaceRight, FutureSurfacesRight;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct RGBAF { public float R, G, B, A; }
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int VpEnumD(IntPtr s, ref VP_CONTENT_DESC d, out IntPtr e);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int VpCreateD(IntPtr s, IntPtr e, uint rate, out IntPtr vp);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int VpInViewD(IntPtr s, IntPtr res, IntPtr e, ref VP_IN_VIEW_DESC d, out IntPtr v);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int VpOutViewD(IntPtr s, IntPtr res, IntPtr e, ref VP_OUT_VIEW_DESC d, out IntPtr v);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int VpFormatD(IntPtr s, uint fmt, out uint flags);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void VpRectD(IntPtr s, IntPtr vp, int enable, ref RECT r);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void VpBgD(IntPtr s, IntPtr vp, int ycbcr, ref RGBAF c);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void VpOutCsD(IntPtr s, IntPtr vp, ref uint cs);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void VpStreamIntD(IntPtr s, IntPtr vp, uint stream, int v);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void VpStreamCsD(IntPtr s, IntPtr vp, uint stream, ref uint cs);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void VpStreamRectD(IntPtr s, IntPtr vp, uint stream, int enable, ref RECT r);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int VpBltD(IntPtr s, IntPtr vp, IntPtr outView, uint frame, uint count, ref VP_STREAM st);
+
+    /// <summary>
+    /// 在顯示卡上把 BGRA 畫面縮放並轉成 NV12，CPU 只要把結果複製出來。
+    /// 4K 原始畫質時 CPU 轉換一張要十幾毫秒，改用顯示卡後可以到 60fps。
+    /// </summary>
+    class GpuNV12 : IDisposable
+    {
+        static readonly Guid IID_VideoDevice = new Guid("10ec4d5b-975a-4689-b9e4-d0aac30fe333");
+        static readonly Guid IID_VideoContext = new Guid("61f21c45-3c0e-4a74-9cea-67100d9ad5e4");
+        IntPtr vdev, vctx, venum, vproc, inTex, inView, outTex, outView, staging;
+        readonly IntPtr ctx;
+        readonly int outW, outH;
+        readonly CopySubD copySub; readonly MapD map; readonly UnmapD unmap;
+        readonly VpBltD blt;
+        VP_STREAM stream;
+
+        /// <param name="dest">輸出畫面裡放影像的範圍（其他地方補黑）</param>
+        public GpuNV12(IntPtr device, IntPtr ctx, int inW, int inH, int outW, int outH, RECT dest)
+        {
+            this.ctx = ctx; this.outW = outW; this.outH = outH;
+            copySub = Com.F<CopySubD>(ctx, 46); map = Com.F<MapD>(ctx, 14); unmap = Com.F<UnmapD>(ctx, 15);
+            try
+            {
+                vdev = Com.QI(device, IID_VideoDevice, "ID3D11VideoDevice");
+                vctx = Com.QI(ctx, IID_VideoContext, "ID3D11VideoContext");
+                var cd = new VP_CONTENT_DESC { InputFrameFormat = 0, InRateN = 60, InRateD = 1, InputWidth = (uint)inW, InputHeight = (uint)inH, OutRateN = 60, OutRateD = 1, OutputWidth = (uint)outW, OutputHeight = (uint)outH, Usage = 1 };
+                Com.Check(Com.F<VpEnumD>(vdev, 10)(vdev, ref cd, out venum), "CreateVideoProcessorEnumerator");
+                uint fin, fout;
+                Com.Check(Com.F<VpFormatD>(venum, 8)(venum, 87, out fin), "CheckVideoProcessorFormat(BGRA)");
+                Com.Check(Com.F<VpFormatD>(venum, 8)(venum, 103, out fout), "CheckVideoProcessorFormat(NV12)");
+                if ((fin & 1) == 0 || (fout & 2) == 0) throw new Fail("顯示卡不支援 BGRA→NV12 轉換");
+                Com.Check(Com.F<VpCreateD>(vdev, 4)(vdev, venum, 0, out vproc), "CreateVideoProcessor");
+
+                var createTex = Com.F<CreateTexD>(device, 5);
+                var id = new TEX2D_DESC { Width = (uint)inW, Height = (uint)inH, MipLevels = 1, ArraySize = 1, Format = 87, SampleCount = 1, BindFlags = 0x20 | 0x8 };
+                Com.Check(createTex(device, ref id, IntPtr.Zero, out inTex), "CreateTexture2D(vp in)");
+                var od = new TEX2D_DESC { Width = (uint)outW, Height = (uint)outH, MipLevels = 1, ArraySize = 1, Format = 103, SampleCount = 1, BindFlags = 0x20 };
+                Com.Check(createTex(device, ref od, IntPtr.Zero, out outTex), "CreateTexture2D(vp out)");
+                var sd = new TEX2D_DESC { Width = (uint)outW, Height = (uint)outH, MipLevels = 1, ArraySize = 1, Format = 103, SampleCount = 1, Usage = 3, CPUAccessFlags = 0x20000 };
+                Com.Check(createTex(device, ref sd, IntPtr.Zero, out staging), "CreateTexture2D(vp staging)");
+
+                var ivd = new VP_IN_VIEW_DESC { FourCC = 0, ViewDimension = 1 };
+                Com.Check(Com.F<VpInViewD>(vdev, 8)(vdev, inTex, venum, ref ivd, out inView), "CreateVideoProcessorInputView");
+                var ovd = new VP_OUT_VIEW_DESC { ViewDimension = 1 };
+                Com.Check(Com.F<VpOutViewD>(vdev, 9)(vdev, outTex, venum, ref ovd, out outView), "CreateVideoProcessorOutputView");
+
+                // 顏色：來源是全範圍 RGB；輸出 BT.601、16～235（和 CPU 轉換一樣）
+                uint inCs = 0, outCs = 1u << 4;
+                var full = new RECT { L = 0, T = 0, R = outW, B = outH };
+                var src = new RECT { L = 0, T = 0, R = inW, B = inH };
+                var black = new RGBAF { R = 0, G = 0, B = 0, A = 1 };
+                Com.F<VpRectD>(vctx, 13)(vctx, vproc, 1, ref full);
+                Com.F<VpBgD>(vctx, 14)(vctx, vproc, 0, ref black);
+                Com.F<VpOutCsD>(vctx, 15)(vctx, vproc, ref outCs);
+                Com.F<VpStreamIntD>(vctx, 27)(vctx, vproc, 0, 0); // 逐行掃描
+                Com.F<VpStreamCsD>(vctx, 28)(vctx, vproc, 0, ref inCs);
+                Com.F<VpStreamRectD>(vctx, 30)(vctx, vproc, 0, 1, ref src);
+                Com.F<VpStreamRectD>(vctx, 31)(vctx, vproc, 0, 1, ref dest);
+                Com.F<VpStreamIntD>(vctx, 37)(vctx, vproc, 0, 0); // 不要自動畫質處理（銳利化等）
+                blt = Com.F<VpBltD>(vctx, 53);
+                stream = new VP_STREAM { Enable = 1, InputSurface = inView };
+            }
+            catch { Dispose(); throw; }
+        }
+
+        /// <summary>來源材質（BGRA）→ nv12。box：只複製來源的這一塊（IntPtr.Zero＝整張）。</summary>
+        public void Process(IntPtr srcTex, IntPtr box, byte[] nv12)
+        {
+            copySub(ctx, inTex, 0, 0, 0, 0, srcTex, 0, box);
+            Com.Check(blt(vctx, vproc, outView, 0, 1, ref stream), "VideoProcessorBlt");
+            copySub(ctx, staging, 0, 0, 0, 0, outTex, 0, IntPtr.Zero);
+            MAPPED m;
+            Com.Check(map(ctx, staging, 0, 1, 0, out m), "Map(nv12)");
+            try
+            {
+                int pitch = (int)m.RowPitch;
+                if (pitch == outW) Marshal.Copy(m.Data, nv12, 0, outW * outH * 3 / 2);
+                else
+                {
+                    for (int y = 0; y < outH; y++) Marshal.Copy(m.Data + y * pitch, nv12, y * outW, outW);
+                    IntPtr uv = m.Data + pitch * outH;
+                    for (int y = 0; y < outH / 2; y++) Marshal.Copy(uv + y * pitch, nv12, outW * outH + y * outW, outW);
+                }
+            }
+            finally { unmap(ctx, staging, 0); }
+        }
+
+        public void Dispose()
+        {
+            Com.Rel(ref outView); Com.Rel(ref inView); Com.Rel(ref staging); Com.Rel(ref outTex); Com.Rel(ref inTex);
+            Com.Rel(ref vproc); Com.Rel(ref venum); Com.Rel(ref vctx); Com.Rel(ref vdev);
+        }
+    }
+
     // ---------------- 擷取 ----------------
     /// <summary>畫面來源：整個主螢幕（Capture）或單一視窗（WindowCapture）。</summary>
     interface ISource : IDisposable
@@ -284,9 +479,13 @@ namespace Easy2Link.Screen
         public int ScreenW, ScreenH, Left, Top;
         public int OutW { get; private set; }
         public int OutH { get; private set; }
-        public string Describe { get { return "螢幕 " + ScreenW + "x" + ScreenH; } }
+        public string Describe { get { return "螢幕 " + ScreenW + "x" + ScreenH + (gpu != null ? "（顯示卡轉換）" : ""); } }
+        /// <summary>可以用顯示卡縮放和轉換顏色（參數 cpuconv 可以關掉，用來比較）</summary>
+        public static bool AllowGpu = true;
+        public static long ConvTicks, ConvCount; // 測試用：轉換花的時間
+        GpuNV12 gpu;
         int level, levelW, levelH;
-        readonly int maxSize;
+        readonly int maxSize, monitor;
 
         // 游標
         public int CurX, CurY;
@@ -297,18 +496,60 @@ namespace Easy2Link.Screen
         AcquireD acquire; NoArgD releaseFrame; ShapeD shape;
         MapD map; UnmapD unmap; CopySubD copySub; GenMipsD genMips;
 
-        public Capture(int maxSize)
+        /// <param name="monitor">第幾個螢幕（Monitors() 的順序）；-1＝主螢幕</param>
+        public Capture(int maxSize, int monitor = -1)
         {
             this.maxSize = maxSize;
+            this.monitor = monitor;
             Open();
+        }
+
+        /// <summary>所有螢幕：JSON [{ index, name, width, height, left, top, primary }]。</summary>
+        public static string Monitors()
+        {
+            IntPtr f;
+            Guid iid = G.IDXGIFactory1;
+            Com.Check(Native.CreateDXGIFactory1(ref iid, out f), "CreateDXGIFactory1");
+            var sb = new StringBuilder("[");
+            int idx = 0;
+            try
+            {
+                var enumAdapters = Com.F<EnumD>(f, 12);
+                for (uint a = 0; ; a++)
+                {
+                    IntPtr ad;
+                    if (enumAdapters(f, a, out ad) < 0) break;
+                    var enumOutputs = Com.F<EnumD>(ad, 7);
+                    for (uint o = 0; ; o++)
+                    {
+                        IntPtr op;
+                        if (enumOutputs(ad, o, out op) < 0) break;
+                        OUTPUT_DESC d;
+                        Com.F<OutDescD>(op, 7)(op, out d);
+                        Marshal.Release(op);
+                        if (d.Attached == 0) continue;
+                        bool primary = d.Coords.L <= 0 && d.Coords.T <= 0 && d.Coords.R > 0 && d.Coords.B > 0;
+                        if (idx > 0) sb.Append(',');
+                        sb.Append("{\"index\":").Append(idx).Append(",\"name\":").Append(WindowCapture.Json((d.Name ?? "").Replace(@"\\.\", "")))
+                          .Append(",\"width\":").Append(d.Coords.R - d.Coords.L).Append(",\"height\":").Append(d.Coords.B - d.Coords.T)
+                          .Append(",\"left\":").Append(d.Coords.L).Append(",\"top\":").Append(d.Coords.T)
+                          .Append(",\"primary\":").Append(primary ? "true" : "false").Append('}');
+                        idx++;
+                    }
+                    Marshal.Release(ad);
+                }
+            }
+            finally { Marshal.Release(f); }
+            return sb.Append(']').ToString();
         }
 
         void Open()
         {
             Guid iid = G.IDXGIFactory1;
             Com.Check(Native.CreateDXGIFactory1(ref iid, out factory), "CreateDXGIFactory1");
-            // 找主螢幕（桌面座標包含 0,0 的那個）
+            // 找主螢幕（桌面座標包含 0,0 的那個），或指定的第幾個螢幕（只算有接上的）
             var enumAdapters = Com.F<EnumD>(factory, 12);
+            int idx = 0;
             for (uint a = 0; output == IntPtr.Zero; a++)
             {
                 IntPtr ad;
@@ -320,7 +561,11 @@ namespace Easy2Link.Screen
                     if (enumOutputs(ad, o, out op) < 0) break;
                     OUTPUT_DESC d;
                     Com.F<OutDescD>(op, 7)(op, out d);
-                    if (d.Attached != 0 && d.Coords.L <= 0 && d.Coords.T <= 0 && d.Coords.R > 0 && d.Coords.B > 0)
+                    bool match = d.Attached != 0 && (monitor < 0
+                        ? d.Coords.L <= 0 && d.Coords.T <= 0 && d.Coords.R > 0 && d.Coords.B > 0
+                        : idx == monitor);
+                    if (d.Attached != 0) idx++;
+                    if (match)
                     {
                         adapter = ad; output = op;
                         Left = d.Coords.L; Top = d.Coords.T;
@@ -331,12 +576,14 @@ namespace Easy2Link.Screen
                 }
                 if (output == IntPtr.Zero) Marshal.Release(ad);
             }
-            if (output == IntPtr.Zero) throw new Fail("找不到主螢幕");
+            if (output == IntPtr.Zero) throw new Fail(monitor < 0 ? "找不到主螢幕" : "找不到這個螢幕（可能已經拔掉）");
             output1 = Com.QI(output, G.IDXGIOutput1, "IDXGIOutput1");
 
             int lvl;
             // D3D_DRIVER_TYPE_UNKNOWN（指定顯示卡時必須用這個）、BGRA 支援
-            Com.Check(Native.D3D11CreateDevice(adapter, 0, IntPtr.Zero, 0x20, IntPtr.Zero, 0, 7, out device, out lvl, out ctx), "D3D11CreateDevice");
+            // BGRA 支援＋影像處理（顯示卡顏色轉換要用）；舊顯示卡不支援影像處理就只開 BGRA
+            if (Native.D3D11CreateDevice(adapter, 0, IntPtr.Zero, 0x820, IntPtr.Zero, 0, 7, out device, out lvl, out ctx) < 0)
+                Com.Check(Native.D3D11CreateDevice(adapter, 0, IntPtr.Zero, 0x20, IntPtr.Zero, 0, 7, out device, out lvl, out ctx), "D3D11CreateDevice");
             map = Com.F<MapD>(ctx, 14);
             unmap = Com.F<UnmapD>(ctx, 15);
             copySub = Com.F<CopySubD>(ctx, 46);
@@ -348,6 +595,12 @@ namespace Easy2Link.Screen
             if (maxSize > 0 && longEdge > maxSize) scale = (double)maxSize / longEdge;
             OutW = Math.Max(2, (int)Math.Round(ScreenW * scale) & ~1);
             OutH = Math.Max(2, (int)Math.Round(ScreenH * scale) & ~1);
+
+            if (AllowGpu)
+            {
+                try { gpu = new GpuNV12(device, ctx, ScreenW, ScreenH, OutW, OutH, new RECT { L = 0, T = 0, R = OutW, B = OutH }); }
+                catch (Exception e) { gpu = null; Program.Info("顯示卡顏色轉換無法使用，改用 CPU：" + e.Message); }
+            }
 
             // 顯示卡先用 mipmap 縮到「剛好不小於輸出大小」的那一層，剩下的由 CPU 縮
             level = 0;
@@ -396,6 +649,7 @@ namespace Easy2Link.Screen
                 return 0;
             }
             int result = 0;
+            long t0 = Stopwatch.GetTimestamp();
             try
             {
                 if (fi.LastMouseUpdateTime != 0)
@@ -410,7 +664,13 @@ namespace Easy2Link.Screen
                     IntPtr tex = Com.QI(res, G.ID3D11Texture2D, "ID3D11Texture2D");
                     try
                     {
-                        if (level == 0) copySub(ctx, staging, 0, 0, 0, 0, tex, 0, IntPtr.Zero);
+                        if (gpu != null)
+                        {
+                            try { gpu.Process(tex, IntPtr.Zero, nv12); result = 3; }
+                            catch (Exception e) { gpu.Dispose(); gpu = null; Program.Info("顯示卡顏色轉換失敗，改用 CPU：" + e.Message); }
+                        }
+                        if (result == 3) { }
+                        else if (level == 0) copySub(ctx, staging, 0, 0, 0, 0, tex, 0, IntPtr.Zero);
                         else
                         {
                             copySub(ctx, mipTex, 0, 0, 0, 0, tex, 0, IntPtr.Zero);
@@ -419,6 +679,7 @@ namespace Easy2Link.Screen
                         }
                     }
                     finally { Marshal.Release(tex); }
+                    if (result == 3) { ConvTicks += Stopwatch.GetTimestamp() - t0; ConvCount++; return 2; }
                     result = 2;
                 }
             }
@@ -433,6 +694,7 @@ namespace Easy2Link.Screen
                 Com.Check(map(ctx, staging, 0, 1, 0, out m), "Map");
                 try { Convert.ToNV12(m.Data, (int)m.RowPitch, levelW, levelH, nv12, OutW, OutH); }
                 finally { unmap(ctx, staging, 0); }
+                ConvTicks += Stopwatch.GetTimestamp() - t0; ConvCount++;
             }
             return result;
         }
@@ -500,6 +762,7 @@ namespace Easy2Link.Screen
 
         public void Dispose()
         {
+            if (gpu != null) { gpu.Dispose(); gpu = null; }
             Com.Rel(ref dup); Com.Rel(ref staging); Com.Rel(ref mipSrv); Com.Rel(ref mipTex);
             Com.Rel(ref ctx); Com.Rel(ref device); Com.Rel(ref output1); Com.Rel(ref output);
             Com.Rel(ref adapter); Com.Rel(ref factory);
@@ -517,7 +780,8 @@ namespace Easy2Link.Screen
         bool clear = true;
         public int OutW { get; private set; }
         public int OutH { get; private set; }
-        public string Describe { get { return "視窗 " + poolW + "x" + poolH; } }
+        public string Describe { get { return "視窗 " + poolW + "x" + poolH + (Capture.AllowGpu ? "（顯示卡轉換）" : ""); } }
+        GpuNV12 gpu;
 
         MapD map; UnmapD unmap; CopySubD copySub; GenMipsD genMips; OutPtrD tryNext; PoolRecreateD recreate;
 
@@ -540,7 +804,8 @@ namespace Easy2Link.Screen
             Native.RoInitialize(1);
 
             int lvl;
-            Com.Check(Native.D3D11CreateDevice(IntPtr.Zero, 1, IntPtr.Zero, 0x20, IntPtr.Zero, 0, 7, out device, out lvl, out ctx), "D3D11CreateDevice");
+            if (Native.D3D11CreateDevice(IntPtr.Zero, 1, IntPtr.Zero, 0x820, IntPtr.Zero, 0, 7, out device, out lvl, out ctx) < 0)
+                Com.Check(Native.D3D11CreateDevice(IntPtr.Zero, 1, IntPtr.Zero, 0x20, IntPtr.Zero, 0, 7, out device, out lvl, out ctx), "D3D11CreateDevice");
             map = Com.F<MapD>(ctx, 14);
             unmap = Com.F<UnmapD>(ctx, 15);
             copySub = Com.F<CopySubD>(ctx, 46);
@@ -602,6 +867,12 @@ namespace Easy2Link.Screen
             Com.Check(createTex(device, ref sd, IntPtr.Zero, out staging), "CreateTexture2D(staging)");
             tmp = new byte[rw * rh * 3 / 2];
             clear = true;
+            if (gpu != null) { gpu.Dispose(); gpu = null; }
+            if (Capture.AllowGpu)
+            {
+                try { gpu = new GpuNV12(device, ctx, w, h, OutW, OutH, new RECT { L = ox, T = oy, R = ox + rw, B = oy + rh }); }
+                catch (Exception e) { gpu = null; Program.Info("顯示卡顏色轉換無法使用，改用 CPU：" + e.Message); }
+            }
         }
 
         static void CloseFrame(IntPtr f)
@@ -628,6 +899,7 @@ namespace Easy2Link.Screen
                 if (sw.ElapsedMilliseconds >= timeoutMs) return 0;
                 Thread.Sleep(2);
             }
+            bool gpuDone = false;
             try
             {
                 SIZEI cs;
@@ -652,7 +924,13 @@ namespace Easy2Link.Screen
                         Com.F<TexDescD>(tex, 10)(tex, out td);
                         int[] b = { 0, 0, 0, (int)Math.Min((uint)cw, td.Width), (int)Math.Min((uint)ch, td.Height), 1 };
                         Marshal.Copy(b, 0, box, 6);
-                        if (level == 0) copySub(ctx, staging, 0, 0, 0, 0, tex, 0, box);
+                        if (gpu != null)
+                        {
+                            try { gpu.Process(tex, box, nv12); gpuDone = true; }
+                            catch (Exception e) { gpu.Dispose(); gpu = null; Program.Info("顯示卡顏色轉換失敗，改用 CPU：" + e.Message); }
+                        }
+                        if (gpuDone) { }
+                        else if (level == 0) copySub(ctx, staging, 0, 0, 0, 0, tex, 0, box);
                         else
                         {
                             copySub(ctx, mipTex, 0, 0, 0, 0, tex, 0, box);
@@ -665,6 +943,7 @@ namespace Easy2Link.Screen
                 finally { Marshal.Release(surf); }
             }
             finally { CloseFrame(frame); }
+            if (gpuDone) return 2;
 
             MAPPED m;
             Com.Check(map(ctx, staging, 0, 1, 0, out m), "Map");
@@ -711,12 +990,13 @@ namespace Easy2Link.Screen
             if (session != IntPtr.Zero) { try { IntPtr c = Com.QI(session, G.IClosable, "IClosable"); Com.F<NoArgD>(c, 6)(c); Marshal.Release(c); } catch { } }
             if (pool != IntPtr.Zero) { try { IntPtr c = Com.QI(pool, G.IClosable, "IClosable"); Com.F<NoArgD>(c, 6)(c); Marshal.Release(c); } catch { } }
             Com.Rel(ref session); Com.Rel(ref pool); Com.Rel(ref item); Com.Rel(ref rtDevice);
+            if (gpu != null) { gpu.Dispose(); gpu = null; }
             Com.Rel(ref staging); Com.Rel(ref mipSrv); Com.Rel(ref mipTex); Com.Rel(ref ctx); Com.Rel(ref device);
             if (box != IntPtr.Zero) { Marshal.FreeHGlobal(box); box = IntPtr.Zero; }
         }
 
         // ---------- 視窗清單 ----------
-        static string Json(string s)
+        public static string Json(string s)
         {
             var sb = new StringBuilder("\"");
             foreach (char c in s)
@@ -795,10 +1075,61 @@ namespace Easy2Link.Screen
         public static readonly Guid SubFloat = new Guid("00000003-0000-0010-8000-00aa00389b71");
     }
 
+    // 只錄某個程式的聲音（Windows 10 2004 以後的 process loopback）
+    [ComImport, Guid("72A22D78-CDE4-431D-B8CC-843A71199B6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IActivateAudioInterfaceAsyncOperation { [PreserveSig] int GetActivateResult(out int hr, out IntPtr iface); }
+    [ComImport, Guid("41D949AB-9862-444A-80F6-C261334DA5EB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IActivateAudioInterfaceCompletionHandler { [PreserveSig] int ActivateCompleted(IActivateAudioInterfaceAsyncOperation op); }
+    [ComImport, Guid("94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAgileObject { }
+
+    class ActivateHandler : IActivateAudioInterfaceCompletionHandler, IAgileObject
+    {
+        public readonly ManualResetEvent Done = new ManualResetEvent(false);
+        public int Hr = -1;
+        public IntPtr Client;
+        public int ActivateCompleted(IActivateAudioInterfaceAsyncOperation op)
+        {
+            try { int hr; IntPtr c; op.GetActivateResult(out hr, out c); Hr = hr; Client = c; }
+            catch (Exception e) { Hr = Marshal.GetHRForException(e); }
+            Done.Set();
+            return 0;
+        }
+    }
+
     static unsafe class AudioLoop
     {
         const int OUT_RATE = 48000, FRAME = 960;
         public static Action<byte[]> OnPacket;
+        /// <summary>只錄這個程式（和它的子程式）的聲音；0＝整台電腦</summary>
+        public static uint ProcessId;
+
+        [DllImport("Mmdevapi.dll", CharSet = CharSet.Unicode)]
+        static extern int ActivateAudioInterfaceAsync(string path, ref Guid riid, IntPtr prop, IActivateAudioInterfaceCompletionHandler handler, out IActivateAudioInterfaceAsyncOperation op);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int SetEventD(IntPtr s, IntPtr h);
+
+        static IntPtr ProcessClient(uint pid)
+        {
+            // AUDIOCLIENT_ACTIVATION_PARAMS：類型 1（process loopback）、程式代碼、0＝包含子程式
+            IntPtr prm = Marshal.AllocHGlobal(12), prop = Marshal.AllocHGlobal(24);
+            try
+            {
+                Marshal.WriteInt32(prm, 0, 1); Marshal.WriteInt32(prm, 4, (int)pid); Marshal.WriteInt32(prm, 8, 0);
+                for (int i = 0; i < 24; i += 4) Marshal.WriteInt32(prop, i, 0);
+                Marshal.WriteInt16(prop, 0, 65); // VT_BLOB
+                Marshal.WriteInt32(prop, 8, 12);
+                Marshal.WriteIntPtr(prop, 16, prm);
+                var h = new ActivateHandler();
+                Guid ac = AudioNative.IAudioClient;
+                IActivateAudioInterfaceAsyncOperation op;
+                Com.Check(ActivateAudioInterfaceAsync("VAD\\Process_Loopback", ref ac, prop, h, out op), "ActivateAudioInterfaceAsync");
+                if (!h.Done.WaitOne(5000)) throw new Fail("錄製程式聲音沒有回應");
+                Com.Check(h.Hr, "錄製程式聲音");
+                GC.KeepAlive(op);
+                return h.Client;
+            }
+            finally { Marshal.FreeHGlobal(prm); Marshal.FreeHGlobal(prop); }
+        }
 
         public static void Start()
         {
@@ -808,7 +1139,17 @@ namespace Easy2Link.Screen
                 while (true)
                 {
                     try { Run(); }
-                    catch (Exception e) { Console.Error.WriteLine("聲音：" + e.Message); }
+                    catch (Exception e)
+                    {
+                        Console.Error.WriteLine("聲音：" + e.Message);
+                        if (ProcessId != 0)
+                        {
+                            // 舊版 Windows（2004 以前）不支援只錄一個程式。不改錄整台電腦：
+                            // 視窗可能是分享給朋友的，不能讓對方聽到電腦上其他程式的聲音
+                            Program.Info("這台電腦的 Windows 不支援只錄單一視窗的聲音（要 Windows 10 2004 以後），這個視窗不傳聲音：" + e.Message);
+                            return;
+                        }
+                    }
                     Thread.Sleep(2000); // 沒有喇叭、換了預設輸出裝置等：等一下重來
                 }
             }) { IsBackground = true, Name = "audio" };
@@ -818,14 +1159,24 @@ namespace Easy2Link.Screen
         static void Run()
         {
             IntPtr en = IntPtr.Zero, dev = IntPtr.Zero, client = IntPtr.Zero, cap = IntPtr.Zero, fmt = IntPtr.Zero;
+            AutoResetEvent ready = null;
             try
             {
+                if (ProcessId != 0) { RunProcess(ref client, ref fmt, out ready); }
+                else {
                 Guid clsid = AudioNative.CLSID_MMDeviceEnumerator, iid = AudioNative.IMMDeviceEnumerator;
                 Com.Check(AudioNative.CoCreateInstance(ref clsid, IntPtr.Zero, 0x17, ref iid, out en), "MMDeviceEnumerator");
                 Com.Check(Com.F<DefaultEndpointD>(en, 4)(en, 0, 0, out dev), "預設的播放裝置");
                 Guid ac = AudioNative.IAudioClient;
                 Com.Check(Com.F<ActivateDevD>(dev, 3)(dev, ref ac, 0x17, IntPtr.Zero, out client), "IAudioClient");
                 Com.Check(Com.F<GetMixD>(client, 8)(client, out fmt), "GetMixFormat");
+                {
+                    int b0 = Marshal.ReadInt16(fmt, 14);
+                    if (b0 != 16 && b0 != 32) throw new Fail("不支援的聲音格式（" + b0 + " 位元）");
+                }
+                // 共用模式 + LOOPBACK：錄下送到喇叭的聲音；緩衝 100ms
+                Com.Check(Com.F<AcInitD>(client, 3)(client, 0, 0x00020000, 1000000, 0, fmt, IntPtr.Zero), "IAudioClient.Initialize");
+                }
                 int tag = Marshal.ReadInt16(fmt, 0), ch = Marshal.ReadInt16(fmt, 2), rate = Marshal.ReadInt32(fmt, 4);
                 int align = Marshal.ReadInt16(fmt, 12), bits = Marshal.ReadInt16(fmt, 14);
                 bool isFloat = tag == 3;
@@ -835,9 +1186,6 @@ namespace Easy2Link.Screen
                     Marshal.Copy(fmt + 24, sub, 0, 16);
                     isFloat = new Guid(sub) == AudioNative.SubFloat;
                 }
-                if (isFloat ? bits != 32 : (bits != 16 && bits != 32)) throw new Fail("不支援的聲音格式（" + bits + " 位元）");
-                // 共用模式 + LOOPBACK：錄下送到喇叭的聲音；緩衝 100ms
-                Com.Check(Com.F<AcInitD>(client, 3)(client, 0, 0x00020000, 1000000, 0, fmt, IntPtr.Zero), "IAudioClient.Initialize");
                 Guid cc = AudioNative.IAudioCaptureClient;
                 Com.Check(Com.F<ServiceD>(client, 14)(client, ref cc, out cap), "IAudioCaptureClient");
                 var getBuf = Com.F<CapGetD>(cap, 3);
@@ -853,7 +1201,7 @@ namespace Easy2Link.Screen
                 {
                     uint n;
                     Com.Check(next(cap, out n), "GetNextPacketSize");
-                    if (n == 0) { Thread.Sleep(5); continue; }
+                    if (n == 0) { if (ready != null) ready.WaitOne(20); else Thread.Sleep(5); continue; }
                     IntPtr data; uint frames, flags; ulong p1, p2;
                     Com.Check(getBuf(cap, out data, out frames, out flags, out p1, out p2), "GetBuffer");
                     try
@@ -896,7 +1244,21 @@ namespace Easy2Link.Screen
             {
                 if (fmt != IntPtr.Zero) Native.CoTaskMemFree(fmt);
                 Com.Rel(ref cap); Com.Rel(ref client); Com.Rel(ref dev); Com.Rel(ref en);
+                if (ready != null) ready.Dispose();
             }
+        }
+
+        /// <summary>只錄一個程式：格式要自己指定（48kHz 立體聲 16 位元），用事件通知有新的聲音。</summary>
+        static void RunProcess(ref IntPtr client, ref IntPtr fmt, out AutoResetEvent ready)
+        {
+            client = ProcessClient(ProcessId);
+            fmt = Marshal.AllocCoTaskMem(18);
+            Marshal.WriteInt16(fmt, 0, 1); Marshal.WriteInt16(fmt, 2, 2); Marshal.WriteInt32(fmt, 4, OUT_RATE);
+            Marshal.WriteInt32(fmt, 8, OUT_RATE * 4); Marshal.WriteInt16(fmt, 12, 4); Marshal.WriteInt16(fmt, 14, 16); Marshal.WriteInt16(fmt, 16, 0);
+            // LOOPBACK、EVENTCALLBACK、AUTOCONVERTPCM、SRC_DEFAULT_QUALITY；緩衝 100ms
+            Com.Check(Com.F<AcInitD>(client, 3)(client, 0, 0x88060000u, 1000000, 0, fmt, IntPtr.Zero), "IAudioClient.Initialize(程式)");
+            ready = new AutoResetEvent(false);
+            Com.Check(Com.F<SetEventD>(client, 13)(client, ready.SafeWaitHandle.DangerousGetHandle()), "SetEventHandle");
         }
 
         static short Clip(float v)
@@ -1407,7 +1769,7 @@ namespace Easy2Link.Screen
             if (serving && stdout != null) Notice("error " + msg);
         }
 
-        static void Info(string msg)
+        public static void Info(string msg)
         {
             try { Console.Error.WriteLine(msg); } catch { }
             if (serving) Notice("log " + msg);
@@ -1482,13 +1844,47 @@ namespace Easy2Link.Screen
                     return 0;
                 }
                 if (args.Length >= 1 && args[0] == "serve") return Serve();
+                if (args.Length >= 2 && args[0] == "bench")
+                {
+                    // 測試用：bench <長邊> [cpuconv]：量轉換時間、印出畫面中央和平均的 Y/U/V
+                    if (Array.IndexOf(args, "cpuconv") > 0) Capture.AllowGpu = false;
+                    var c = new Capture(int.Parse(args[1]));
+                    var buf = new byte[c.OutW * c.OutH * 3 / 2];
+                    var sw = Stopwatch.StartNew();
+                    while (sw.ElapsedMilliseconds < 4000) c.Next(50, buf);
+                    long ySum = 0, uSum = 0, vSum = 0; int n = c.OutW * c.OutH;
+                    for (int i = 0; i < n; i++) ySum += buf[i];
+                    for (int i = n; i < buf.Length; i += 2) { uSum += buf[i]; vSum += buf[i + 1]; }
+                    int uvN = (buf.Length - n) / 2;
+                    var o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+                    o.Write(c.Describe + " out " + c.OutW + "x" + c.OutH + " frames " + Capture.ConvCount + " avg " +
+                        (Capture.ConvCount > 0 ? (Capture.ConvTicks * 1000.0 / Stopwatch.Frequency / Capture.ConvCount).ToString("F2") : "-") + " ms; mean YUV " +
+                        (ySum / (double)n).ToString("F1") + " " + (uSum / (double)uvN).ToString("F1") + " " + (vSum / (double)uvN).ToString("F1"));
+                    o.Flush();
+                    c.Dispose();
+                    return 0;
+                }
+                if (args.Length >= 1 && args[0] == "monitors")
+                {
+                    var o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+                    o.Write(Capture.Monitors()); o.Flush();
+                    return 0;
+                }
+                if (args.Length >= 2 && args[0] == "checkport")
+                {
+                    // 測試用：在這個連接埠等待連線的程式是不是 Easy2Link
+                    string why = CheckRequester(int.Parse(args[1]));
+                    var o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+                    o.Write(why ?? "ok"); o.Flush();
+                    return why == null ? 0 : 1;
+                }
                 if (args.Length >= 1 && args[0] == "stream")
                 {
                     stdout = Console.OpenStandardOutput();
                     stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
                     return RunStream(args);
                 }
-                Console.Error.WriteLine("用法：e2l-screen stream <長邊> <fps> <位元率> [hw|sw] [視窗] | serve | windows | thumb <寬度>");
+                Console.Error.WriteLine("用法：e2l-screen stream <長邊> <fps> <位元率> [hw|sw] [視窗] [audio] [mon=N] [sysaudio] [cpuconv] | serve | windows | monitors | thumb <寬度> | bench <長邊> | checkport <埠>");
                 return 1;
             }
             catch (Exception e)
@@ -1503,13 +1899,26 @@ namespace Easy2Link.Screen
             // audio：另外錄下電腦的聲音（可以放在任何位置）
             var list = new List<string>(all);
             bool audio = list.Remove("audio");
+            if (list.Remove("cpuconv")) Capture.AllowGpu = false;
+            // 個別視窗預設只傳那個程式的聲音；sysaudio：改傳整台電腦的聲音
+            bool sysAudio = list.Remove("sysaudio");
+            // mon=N：擷取第 N 個螢幕
+            int monitor = -1;
+            string mon = list.Find(x => x.StartsWith("mon="));
+            if (mon != null) { list.Remove(mon); monitor = int.Parse(mon.Substring(4)); }
             string[] args = list.ToArray();
             int maxSize = args.Length > 1 ? int.Parse(args[1]) : 1920;
             int fps = args.Length > 2 ? int.Parse(args[2]) : 30;
             int bitrate = args.Length > 3 ? int.Parse(args[3]) : 6000000;
             bool hw = !(args.Length > 4 && args[4] == "sw");
             long hwnd = args.Length > 5 ? long.Parse(args[5]) : 0;
-            return Stream(maxSize, Math.Max(1, Math.Min(60, fps)), bitrate, hw, new IntPtr(hwnd), audio);
+            if (audio && hwnd != 0 && !sysAudio)
+            {
+                uint pid;
+                Native.GetWindowThreadProcessId(new IntPtr(hwnd), out pid);
+                AudioLoop.ProcessId = pid;
+            }
+            return Stream(maxSize, Math.Max(1, Math.Min(60, fps)), bitrate, hw, new IntPtr(hwnd), audio, monitor);
         }
 
         // 系統管理員模式：排程工作啟動這個程式，領一個請求檔（連接埠、密語、參數），連回 Easy2Link
@@ -1529,9 +1938,15 @@ namespace Easy2Link.Screen
                     try { File.Delete(taken); } catch { }
                     var parts = text.Split(' ');
                     if (parts.Length < 3) continue;
+                    int port;
+                    if (!int.TryParse(parts[0], out port) || port <= 0 || port > 65535) continue;
+                    // 只接受 Easy2Link 本身（安裝資料夾裡的 node.exe 執行 server.js）開的連接埠，
+                    // 其他一般權限的程式不能借這個程式操作系統管理員權限的視窗
+                    string why = CheckRequester(port);
+                    if (why != null) { LogDenied(why); continue; }
                     var tcp = new TcpClient();
                     tcp.NoDelay = true;
-                    tcp.Connect(IPAddress.Loopback, int.Parse(parts[0]));
+                    tcp.Connect(IPAddress.Loopback, port);
                     var ns = tcp.GetStream();
                     var hello = Encoding.ASCII.GetBytes(parts[1] + "\n");
                     ns.Write(hello, 0, hello.Length);
@@ -1545,6 +1960,91 @@ namespace Easy2Link.Screen
                 Thread.Sleep(100);
             }
             return 3;
+        }
+
+        static void LogDenied(string why)
+        {
+            try
+            {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Easy2Link");
+                File.AppendAllText(Path.Combine(dir, "screen-denied.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + why + "\r\n");
+            }
+            catch { }
+        }
+
+        /// <summary>檢查在 127.0.0.1:port 等待連線的程式是不是 Easy2Link；是就回傳 null，不是就回傳原因。</summary>
+        static string CheckRequester(int port)
+        {
+            uint pid = ListenerPid(port);
+            if (pid == 0) return "找不到連接埠 " + port + " 的程式";
+            string baseDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Easy2Link");
+            string node = Path.Combine(baseDir, "runtime", "node.exe");
+            string script = Path.Combine(baseDir, "agent", "src", "server.js");
+            IntPtr p = Native.OpenProcess(0x1000, false, pid);
+            if (p == IntPtr.Zero) return "無法開啟程式 " + pid;
+            try
+            {
+                var sb = new StringBuilder(1024);
+                int n = sb.Capacity;
+                if (!Native.QueryFullProcessImageName(p, 0, sb, ref n)) return "讀不到程式路徑 " + pid;
+                string image = sb.ToString();
+                if (!string.Equals(Path.GetFullPath(image), Path.GetFullPath(node), StringComparison.OrdinalIgnoreCase))
+                    return "不是 Easy2Link 的程式：" + image;
+                string cmd = CommandLine(p);
+                if (cmd == null) return "讀不到命令列 " + pid;
+                string expect1 = "\"" + node + "\" \"" + script + "\"";
+                string expect2 = node + " \"" + script + "\"";
+                cmd = cmd.Trim();
+                if (!string.Equals(cmd, expect1, StringComparison.OrdinalIgnoreCase) && !string.Equals(cmd, expect2, StringComparison.OrdinalIgnoreCase))
+                    return "命令列不符：" + cmd;
+                return null;
+            }
+            finally { Native.CloseHandle(p); }
+        }
+
+        static uint ListenerPid(int port)
+        {
+            int size = 0;
+            Native.GetExtendedTcpTable(IntPtr.Zero, ref size, false, 2, 3, 0); // AF_INET、TCP_TABLE_OWNER_PID_LISTENER
+            for (int tries = 0; tries < 3; tries++)
+            {
+                IntPtr buf = Marshal.AllocHGlobal(size + 256);
+                try
+                {
+                    int s = size + 256;
+                    uint r = Native.GetExtendedTcpTable(buf, ref s, false, 2, 3, 0);
+                    if (r == 122) { size = s; continue; } // 緩衝區太小
+                    if (r != 0) return 0;
+                    int count = Marshal.ReadInt32(buf);
+                    for (int i = 0; i < count; i++)
+                    {
+                        IntPtr row = buf + 4 + i * 24; // state, localAddr, localPort, remoteAddr, remotePort, pid
+                        uint addr = (uint)Marshal.ReadInt32(row, 4);
+                        int lp = Marshal.ReadInt32(row, 8);
+                        int rowPort = ((lp & 0xff) << 8) | ((lp >> 8) & 0xff);
+                        if (rowPort == port && (addr == 0x0100007f || addr == 0)) return (uint)Marshal.ReadInt32(row, 20);
+                    }
+                    return 0;
+                }
+                finally { Marshal.FreeHGlobal(buf); }
+            }
+            return 0;
+        }
+
+        static string CommandLine(IntPtr p)
+        {
+            int len = 0;
+            Native.NtQueryInformationProcess(p, 60, IntPtr.Zero, 0, out len); // ProcessCommandLineInformation
+            if (len <= 0 || len > 1 << 20) return null;
+            IntPtr buf = Marshal.AllocHGlobal(len);
+            try
+            {
+                if (Native.NtQueryInformationProcess(p, 60, buf, len, out len) != 0) return null;
+                int chars = (ushort)Marshal.ReadInt16(buf) / 2;
+                IntPtr str = Marshal.ReadIntPtr(buf, IntPtr.Size); // UNICODE_STRING.Buffer
+                return Marshal.PtrToStringUni(str, chars);
+            }
+            finally { Marshal.FreeHGlobal(buf); }
         }
 
         static int Thumb(int width)
@@ -1615,12 +2115,12 @@ namespace Easy2Link.Screen
             return found;
         }
 
-        static int Stream(int maxSize, int fps, int bitrate, bool hw, IntPtr hwnd, bool audio)
+        static int Stream(int maxSize, int fps, int bitrate, bool hw, IntPtr hwnd, bool audio, int monitor)
         {
             Native.CoInitializeEx(IntPtr.Zero, 0); // MTA
             Com.Check(Native.MFStartup(0x00020070, 0), "MFStartup");
 
-            cap = hwnd != IntPtr.Zero ? (ISource)new WindowCapture(hwnd, maxSize) : new Capture(maxSize);
+            cap = hwnd != IntPtr.Zero ? (ISource)new WindowCapture(hwnd, maxSize) : new Capture(maxSize, monitor);
             int w = cap.OutW, h = cap.OutH;
             byte[] baseImg = new byte[w * h * 3 / 2];
             byte[] frame = new byte[baseImg.Length];
@@ -1661,6 +2161,8 @@ namespace Easy2Link.Screen
                 };
                 AudioLoop.Start();
             }
+
+            ClipSync.Start((text) => Notice("clip " + System.Convert.ToBase64String(Encoding.UTF8.GetBytes(text))));
 
             var reader = new Thread(ReadCommands) { IsBackground = true, Name = "stdin" };
             reader.Start();
@@ -1713,9 +2215,11 @@ namespace Easy2Link.Screen
         //   h dx x y          水平滾輪
         //   kd vk / ku vk     鍵盤按下／放開（Windows 虛擬鍵碼）
         //   t 文字            輸入文字（UTF-8）
+        //   cs base64         設定這台電腦的剪貼簿（UTF-8 文字）
         static void HandleCommand(string line)
         {
             if (line.Length == 0) return;
+            if (line.StartsWith("cs ")) { ClipSync.Set(Encoding.UTF8.GetString(System.Convert.FromBase64String(line.Substring(3)))); return; }
             if (line.StartsWith("t ")) { cap.Activate(); CheckBlocked(); Input.Text(line.Substring(2)); return; }
             var p = line.Split(' ');
             switch (p[0])

@@ -2,9 +2,9 @@
 // 對外介面和 ScrcpySession 一樣（frame、size、close 事件，requestKeyframe、close），
 // 觀看端的 WebRTC 傳送程式不用分兩套。操作改成滑鼠和鍵盤。
 import { execFile, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import net from 'node:net';
 import os from 'node:os';
@@ -22,8 +22,38 @@ export const DESKTOP_ID = 'desktop';
 /** 單一視窗的裝置代碼：win:<視窗代碼> */
 export const WINDOW_PREFIX = 'win:';
 export const isWindowId = (id) => typeof id === 'string' && /^win:\d{1,20}$/.test(id);
+/** 第幾個螢幕：desktop:<編號>（desktop＝主螢幕）。 */
+export const MONITOR_PREFIX = 'desktop:';
+export const isMonitorId = (id) => typeof id === 'string' && /^desktop:\d{1,2}$/.test(id);
+/**
+ * 分享出去的視窗：app:<程式名稱和標題>。視窗代碼每次開程式都會變，分享時記的是「哪個程式、什麼標題」，
+ * 觀看時才找出現在的視窗（標題一樣的優先；找不到但那個程式只有一個視窗，就用那個）。
+ */
+export const APP_PREFIX = 'app:';
+export const isAppId = (id) => typeof id === 'string' && id.startsWith(APP_PREFIX) && id.length < 2000;
+export const appId = (exe, title) => APP_PREFIX + Buffer.from(JSON.stringify([String(exe), String(title)]), 'utf8').toString('base64url');
+export function parseAppId(id) {
+  try {
+    const [exe, title] = JSON.parse(Buffer.from(id.slice(APP_PREFIX.length), 'base64url').toString('utf8'));
+    return typeof exe === 'string' && typeof title === 'string' ? { exe, title } : null;
+  } catch {
+    return null;
+  }
+}
+/** 分享的視窗 → 現在的視窗代碼（win:…）。 */
+export async function resolveAppWindow(id) {
+  const want = parseAppId(id);
+  if (!want) throw new Error('分享的視窗格式不對');
+  const same = (await listWindows()).filter((w) => w.exe.toLowerCase() === want.exe.toLowerCase());
+  const w = same.find((x) => x.title === want.title) || (same.length === 1 ? same[0] : null);
+  if (!w) throw new Error(`找不到分享的視窗「${want.title}」（${want.exe} 可能沒有開）`);
+  return w.id;
+}
+/** 卡片上顯示的分享視窗。 */
+export const appDevice = (id, name) => ({ id, name: name || parseAppId(id)?.title || '視窗', kind: 'desktop', product: 'desktop', running: true, online: true });
+
 /** 電腦螢幕或單一視窗（用滑鼠鍵盤操作的畫面）。 */
-export const isDesktopLike = (id) => id === DESKTOP_ID || isWindowId(id);
+export const isDesktopLike = (id) => id === DESKTOP_ID || isMonitorId(id) || isWindowId(id) || isAppId(id);
 
 /** 這台電腦能不能分享螢幕（只有 Windows，且有擷取程式）。 */
 export const desktopAvailable = () => process.platform === 'win32' && existsSync(SCREEN_EXE);
@@ -39,9 +69,10 @@ export const desktopDevice = () => ({
 });
 
 // 畫質：長邊上限、位元率。電腦畫面字很多，位元率比模擬器高一些。
-// 擷取和編碼都在顯示卡上，60fps 沒問題；原始解析度（例如 4K）縮放顏色轉換吃 CPU，限制 30fps。
+// 擷取、縮放、顏色轉換、編碼都在顯示卡上（4K 一張約 5ms），原始解析度也可以 60fps。
+// 舊顯示卡不支援影像處理時會改用 CPU 轉換，4K 大約只有 20 多 fps。
 export const DESKTOP_QUALITIES = {
-  original: { maxSize: 0, bitRate: 16_000_000, max60: false },
+  original: { maxSize: 0, bitRate: 16_000_000, max60: true },
   1080: { maxSize: 1920, bitRate: 8_000_000, max60: true },
   900: { maxSize: 1600, bitRate: 6_000_000, max60: true },
   720: { maxSize: 1280, bitRate: 4_000_000, max60: true },
@@ -61,9 +92,10 @@ export class DesktopSession extends EventEmitter {
     super();
     this.q = normalizeDesktopQuality(q);
     this.hwnd = isWindowId(id) ? id.slice(WINDOW_PREFIX.length) : '';
+    this.monitor = isMonitorId(id) ? Number(id.slice(MONITOR_PREFIX.length)) : -1;
     this.width = 0;
     this.height = 0;
-    this.deviceName = this.hwnd ? '視窗' : '電腦螢幕';
+    this.deviceName = this.hwnd ? '視窗' : this.monitor >= 0 ? `螢幕 ${this.monitor + 1}` : '電腦螢幕';
     this.blocked = null; // 前景是系統管理員權限的視窗（一般模式無法操作）
     this.audio = !!OpusScript; // 一起傳這台電腦的聲音
     this.audioTs = 0;
@@ -78,6 +110,7 @@ export class DesktopSession extends EventEmitter {
     const bitRate = Math.round(preset.bitRate * (this.q.fps === 60 ? 1.5 : 1));
     const a = ['stream', String(preset.maxSize), String(this.q.fps), String(bitRate), 'hw'];
     if (this.hwnd) a.push(this.hwnd);
+    if (this.monitor >= 0) a.push(`mon=${this.monitor}`);
     if (this.audio) a.push('audio');
     return a;
   }
@@ -133,7 +166,11 @@ export class DesktopSession extends EventEmitter {
             errText = t.slice(6);
             this.emit('log', errText);
           } else if (t.startsWith('log ')) this.emit('log', t.slice(4));
-          else if (t.startsWith('blocked ')) {
+          else if (t.startsWith('clip ')) {
+            // 這台電腦複製了文字
+            const text = Buffer.from(t.slice(5), 'base64').toString('utf8');
+            if (text) this.emit('clip', text);
+          } else if (t.startsWith('blocked ')) {
             const on = t[8] === '1';
             this.blocked = on ? t.slice(10) || '系統管理員權限的程式' : null;
             this.emit('blocked', this.blocked);
@@ -241,6 +278,13 @@ export class DesktopSession extends EventEmitter {
     if (t) this._cmd(`t ${t}`);
   }
 
+  /** 設定這台電腦的剪貼簿（觀看端貼上前送來）。 */
+  setClipboard(s) {
+    const t = String(s ?? '');
+    if (t.length > 100_000) return;
+    this._cmd(`cs ${Buffer.from(t, 'utf8').toString('base64')}`);
+  }
+
   /** 手機觸控：一根手指當成滑鼠左鍵。 */
   touch(action, id, x, y) {
     if (id !== 0 && !(this.touchId === id)) {
@@ -327,7 +371,22 @@ export function listWindows() {
     execFile(SCREEN_EXE, ['windows'], { timeout: 10000, windowsHide: true, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' }, (err, out) => {
       if (err) return reject(err);
       try {
-        resolve(JSON.parse(out).map((w) => ({ ...w, id: WINDOW_PREFIX + w.id })));
+        resolve(JSON.parse(out).map((w) => ({ ...w, id: WINDOW_PREFIX + w.id, shareId: appId(w.exe, w.title) })));
+      } catch (e) {
+        reject(e);
+      }
+    });
+  });
+}
+
+/** 這台電腦的螢幕：[{ id: 'desktop:0', index, name, width, height, left, top, primary }] */
+export function listMonitors() {
+  return new Promise((resolve, reject) => {
+    if (!desktopAvailable()) return reject(new Error('這台電腦不能分享螢幕'));
+    execFile(SCREEN_EXE, ['monitors'], { timeout: 10000, windowsHide: true, encoding: 'utf8' }, (err, out) => {
+      if (err) return reject(err);
+      try {
+        resolve(JSON.parse(out).map((m) => ({ ...m, id: MONITOR_PREFIX + m.index })));
       } catch (e) {
         reject(e);
       }
@@ -346,22 +405,46 @@ let taskCache = { at: 0, ok: false };
 const run = (file, args, opts = {}) =>
   new Promise((resolve) => execFile(file, args, { windowsHide: true, timeout: 120000, ...opts }, (err, out, errOut) => resolve({ ok: !err, out: String(out || ''), err: String(errOut || err?.message || '') })));
 
-/** 排程工作在不在（快取 1 分鐘）。 */
+// 排程工作執行的是 Program Files 裡的副本：一般權限的程式改不了那裡的檔案，
+// 不能把擷取程式換成別的程式來取得系統管理員權限。Easy2Link 更新後副本和新版不同，要重新確認一次。
+const PROTECTED_DIR = path.join(process.env.ProgramW6432 || process.env.ProgramFiles || 'C:\\Program Files', 'Easy2Link');
+const PROTECTED_EXE = path.join(PROTECTED_DIR, 'e2l-screen.exe');
+
+const fileHash = (f) => {
+  try {
+    return createHash('sha256').update(readFileSync(f)).digest('hex');
+  } catch {
+    return null;
+  }
+};
+
+/** 系統管理員模式的狀態：on＝排程工作存在；stale＝存在但不是目前版本的擷取程式（要重新確認）。 */
+export async function elevatedStatus() {
+  if (process.platform !== 'win32') return { on: false, stale: false };
+  const r = await run('schtasks.exe', ['/query', '/tn', ELEVATED_TASK, '/xml']);
+  if (!r.ok) return { on: false, stale: false };
+  const cmd = (r.out.match(/<Command>([^<]*)<\/Command>/) || [])[1] || '';
+  const pointsHere = cmd.replace(/&amp;/g, '&').toLowerCase() === PROTECTED_EXE.toLowerCase();
+  const same = pointsHere && fileHash(PROTECTED_EXE) === fileHash(SCREEN_EXE);
+  return { on: true, stale: !same };
+}
+
+/** 可以用系統管理員模式（快取 1 分鐘）。 */
 export async function elevatedReady(fresh = false) {
   if (process.platform !== 'win32') return false;
   if (!fresh && Date.now() - taskCache.at < 60_000) return taskCache.ok;
-  const r = await run('schtasks.exe', ['/query', '/tn', ELEVATED_TASK]);
-  taskCache = { at: Date.now(), ok: r.ok };
-  return r.ok;
+  const s = await elevatedStatus();
+  taskCache = { at: Date.now(), ok: s.on && !s.stale };
+  return taskCache.ok;
 }
 
 const xmlEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const psq = (s) => `'${String(s).replace(/'/g, "''")}'`;
 
 /** 開啟或關閉系統管理員模式。Windows 會跳出系統管理員權限的確認視窗（要在這台電腦前按「是」）。 */
 export async function setElevated(on) {
   if (!desktopAvailable()) throw new Error('這台電腦不能分享螢幕');
-  const tmp = path.join(os.tmpdir(), `e2l-task-${randomBytes(4).toString('hex')}.xml`);
-  let args;
+  let script;
   if (on) {
     const who = await run('whoami.exe', ['/user', '/fo', 'csv', '/nh']);
     const sid = (who.out.match(/"(S-1-[\d-]+)"/) || [])[1];
@@ -379,22 +462,36 @@ export async function setElevated(on) {
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
     <Priority>4</Priority>
   </Settings>
-  <Actions Context="Author"><Exec><Command>${xmlEsc(SCREEN_EXE)}</Command><Arguments>serve</Arguments></Exec></Actions>
+  <Actions Context="Author"><Exec><Command>${xmlEsc(PROTECTED_EXE)}</Command><Arguments>serve</Arguments></Exec></Actions>
 </Task>`;
-    writeFileSync(tmp, '\ufeff' + xml, 'utf16le');
-    args = `'/create','/tn','${ELEVATED_TASK}','/xml','${tmp}','/f'`;
+    // 全部在系統管理員權限的 PowerShell 裡做（內容直接放在命令列，不經過一般程式改得到的暫存檔）：
+    // 複製擷取程式到 Program Files、在那裡寫出工作設定、建立排程工作
+    const xmlFile = path.join(PROTECTED_DIR, 'screen-task.xml');
+    script = [
+      "$ErrorActionPreference = 'Stop'",
+      `New-Item -ItemType Directory -Force -Path ${psq(PROTECTED_DIR)} | Out-Null`,
+      `Copy-Item -LiteralPath ${psq(SCREEN_EXE)} -Destination ${psq(PROTECTED_EXE)} -Force`,
+      `[IO.File]::WriteAllText(${psq(xmlFile)}, ${psq(xml)}, [Text.Encoding]::Unicode)`,
+      `& schtasks.exe /create /tn ${psq(ELEVATED_TASK)} /xml ${psq(xmlFile)} /f | Out-Null`,
+      '$code = $LASTEXITCODE',
+      `Remove-Item -LiteralPath ${psq(xmlFile)} -Force -ErrorAction SilentlyContinue`,
+      'exit $code',
+    ].join('\n');
   } else {
-    args = `'/delete','/tn','${ELEVATED_TASK}','/f'`;
+    script = [
+      `& schtasks.exe /delete /tn ${psq(ELEVATED_TASK)} /f | Out-Null`,
+      '$code = $LASTEXITCODE',
+      `Remove-Item -LiteralPath ${psq(PROTECTED_DIR)} -Recurse -Force -ErrorAction SilentlyContinue`,
+      'exit $code',
+    ].join('\n');
   }
+  const enc = Buffer.from(script, 'utf16le').toString('base64');
   // 用 PowerShell 的 -Verb RunAs 讓 Windows 詢問系統管理員權限
   const r = await run('powershell.exe', [
     '-NoProfile',
     '-Command',
-    `try { $p = Start-Process schtasks.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList ${args}; exit $p.ExitCode } catch { exit 1223 }`,
+    `try { $p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand','${enc}'; exit $p.ExitCode } catch { exit 1223 }`,
   ]);
-  try {
-    unlinkSync(tmp);
-  } catch {}
   const now = await elevatedReady(true);
   if (now !== on) throw new Error(r.ok ? '沒有完成' : '沒有取得系統管理員權限（可能按了「否」）');
   return now;
