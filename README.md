@@ -39,7 +39,7 @@ LDPlayer（雷電模擬器）、MuMu 模擬器等名稱屬於各自的權利人�
 | 檔案 | 用途 |
 |---|---|
 | `Easy2LinkSetup.exe` | Windows 安裝檔，每台跑模擬器的電腦都要裝 |
-| `Easy2Link-arm64.apk` | Android 手機 App（iPhone 版尚未提供） |
+| `Easy2Link-arm64.apk` | Android 手機 App（iPhone 版準備中） |
 | `Easy2Link-linux.tar.gz` | Linux 版（Ubuntu 等），加入群組後用瀏覽器看其他電腦的模擬器 |
 
 自己打包的話，產物會在 `windows/dist/`、`app/dist/`、`linux/dist/`（見下方「重新打包」）。
@@ -235,14 +235,6 @@ powershell -ExecutionPolicy Bypass -File app\build-apk.ps1
   這樣你打包的版本只接受你自己簽的更新，跟官方版本互不相通，也不會被別人推送更新。
 - `app/android/emuremote-release.jks`、`app/android/key.properties`：App 的簽章金鑰。沒有的話會用 Flutter 的除錯金鑰簽章（可以安裝，但無法覆蓋官方版的 App）。
   金鑰遺失的話，之後的新版就無法直接覆蓋安裝，必須先移除舊版。
-
-### iPhone 版
-
-程式碼已經準備好，但 iPhone 版只能在 Mac 上編譯：
-
-1. 在 Mac 安裝 Xcode 和 Flutter，把 `app/` 資料夾複製過去。
-2. 執行 `flutter build ios`，用 Xcode 開啟 `ios/Runner.xcworkspace` 並設定你的 Apple 開發者帳號（每年 99 美元）。
-3. 透過 TestFlight 或直接接線安裝到 iPhone。
 
 ## 授權
 
