@@ -32,7 +32,9 @@ const GITHUB_EVERY = 6 * 3600_000;
 const UA = 'Easy2Link-updater';
 const PLATFORM = process.platform === 'win32' ? 'win32' : 'linux';
 /** 是不是正式安裝的版本（開發時直接跑原始碼就不自動更新）。 */
-export const INSTALLED = existsSync(path.join(ROOT, 'Easy2Link.exe')) || existsSync(path.join(ROOT, 'linux', 'install.sh'));
+// 原始碼資料夾（有 .git）也有 linux/install.sh，不能當成已安裝，否則開發時會把自己更新掉
+export const INSTALLED =
+  !existsSync(path.join(ROOT, '.git')) && (existsSync(path.join(ROOT, 'Easy2Link.exe')) || existsSync(path.join(ROOT, 'linux', 'install.sh')));
 
 const ATTEMPTS = path.join(DATA_DIR, 'update-attempts.json');
 function readAttempts() {
