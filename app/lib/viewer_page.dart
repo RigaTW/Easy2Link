@@ -237,6 +237,7 @@ class _ViewerPageState extends State<ViewerPage> {
       ],
     });
     _pc = pc;
+    _lastStats = null;
     pc.onTrack = (e) {
       if (e.track.kind == 'audio') {
         _audio = e.track;
@@ -339,13 +340,58 @@ class _ViewerPageState extends State<ViewerPage> {
     if (pc == null || !mounted) return;
     try {
       double? rtt;
+      Map<dynamic, dynamic>? video;
       for (final r in await pc.getStats()) {
         if (r.type == 'candidate-pair' && r.values['nominated'] == true && r.values['currentRoundTripTime'] is num) {
           rtt = (r.values['currentRoundTripTime'] as num).toDouble();
         }
+        if (r.type == 'inbound-rtp' && (r.values['kind'] ?? r.values['mediaType']) == 'video') video = r.values;
       }
       if (rtt != null && mounted) setState(() => _latency = '${(rtt! * 1000).round()} ms');
+      if (video != null) _reportStats(video);
     } catch (_) {}
+  }
+
+  // 每 10 秒把收到的狀況（幀率、位元率、掉封包、凍結）回報給電腦，寫進 Easy2Link 的紀錄
+  Map<String, num>? _lastStats;
+  DateTime? _lastStatsAt;
+  void _reportStats(Map<dynamic, dynamic> v) {
+    num n(String k) => (v[k] is num) ? v[k] as num : 0;
+    final now = DateTime.now();
+    final cur = {
+      'bytes': n('bytesReceived'),
+      'frames': n('framesDecoded'),
+      'lost': n('packetsLost'),
+      'dropped': n('framesDropped'),
+      'freeze': n('freezeCount'),
+      'jbDelay': n('jitterBufferDelay'),
+      'jbCount': n('jitterBufferEmittedCount'),
+    };
+    final last = _lastStats, at = _lastStatsAt;
+    if (last == null || at == null) {
+      _lastStats = cur;
+      _lastStatsAt = now;
+      return;
+    }
+    final secs = now.difference(at).inMilliseconds / 1000;
+    if (secs < 9.5) return;
+    _lastStats = cur;
+    _lastStatsAt = now;
+    num d(String k) => cur[k]! - last[k]!;
+    final jbCount = d('jbCount');
+    final dc = _dc;
+    if (dc == null || dc.state != RTCDataChannelState.RTCDataChannelOpen) return;
+    dc.send(RTCDataChannelMessage(jsonEncode({
+      't': 'stats',
+      'w': n('frameWidth'),
+      'h': n('frameHeight'),
+      'fps': d('frames') / secs,
+      'kbps': d('bytes') * 8 / secs / 1000,
+      'lost': d('lost'),
+      'dropped': d('dropped'),
+      'freeze': d('freeze'),
+      'jb': jbCount > 0 ? d('jbDelay') / jbCount * 1000 : 0,
+    })));
   }
 
   void _ctl(Map<String, dynamic> m) {

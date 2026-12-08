@@ -16,9 +16,10 @@ import { deriveKeys, newPrivateKey, publicKey, seal, signEvent } from './p2pcryp
 import { PeerDirectory, localAddresses, openPeer, peerRequest } from './peers.js';
 import { thumbnail } from './thumb.js';
 import { DEFAULT_UPDATE_REPO, INSTALLED, Updater } from './update.js';
+import * as hq from './hq.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.21';
+export const VERSION = '0.9.22';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -117,6 +118,11 @@ function resolveKey(kid, fpub) {
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.json': 'application/json' };
 const isLocal = (addr = '') => addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+// 同一個區網（家裡 Wi-Fi）：頻寬大、延遲低，可以把位元率開高
+const isLanAddr = (addr = '') => {
+  const a = addr.replace(/^::ffff:/, '');
+  return isLocal(addr) || /^(192\.168\.|10\.)/.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a) || /^f[cd]|^fe80:/i.test(a);
+};
 
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
@@ -297,6 +303,8 @@ function groupInfo() {
   return config.group ? { id: config.group.id, name: config.group.name } : null;
 }
 
+process.on('exit', () => hq.stopSunshine()); // Easy2Link 結束時一起關掉 Sunshine
+
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 wss.on('connection', (ws, req) => {
@@ -314,13 +322,13 @@ wss.on('connection', (ws, req) => {
     ws.close(4001, 'unauthorized');
     return;
   }
-  attachClient(ws, { local, role, guest, allowRelay: url.searchParams.get('relay') !== '0', via: 'lan' });
+  attachClient(ws, { local, role, guest, allowRelay: url.searchParams.get('relay') !== '0', via: 'lan', lan: isLanAddr(req.socket.remoteAddress) });
 });
 
 const FRIEND_ROLES = ['friend', 'pending', 'stranger'];
 
 /** 處理一個用戶端的所有訊息。ws 可以是真的 WebSocket，也可以是經由 Nostr 的虛擬連線。 */
-function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
+function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = false }) {
   clients.add(ws);
   ws._role = role;
   if (friend) ws._friendPub = friend.pub;
@@ -443,7 +451,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
             if (!share) throw new Error('沒有權限');
             const serial = await resolveSerial(config, m.device);
             ws._watching = m.device;
-            viewer = new Viewer(serial, send, { ...q, allowControl: share.mode === 'control', restricted: true });
+            viewer = new Viewer(serial, send, { ...q, lan, allowControl: share.mode === 'control', restricted: true });
             await viewer.start();
           } else if (remoteHost?.startsWith('friend:')) {
             // 朋友分享給我們的模擬器：由這台電腦經由 Nostr 代為協商，畫面由朋友的電腦直接傳給觀看的裝置
@@ -465,7 +473,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
           } else if (role === 'guest') {
             if (remoteHost || m.device !== guest.device) throw new Error('沒有權限');
             const serial = await resolveSerial(config, m.device);
-            viewer = new Viewer(serial, send, { ...q, allowControl: guest.mode === 'control', restricted: true });
+            viewer = new Viewer(serial, send, { ...q, lan, allowControl: guest.mode === 'control', restricted: true });
             await viewer.start();
           } else if (remoteHost) {
             needGroup();
@@ -481,7 +489,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
             p.send(JSON.stringify({ type: 'watch', device: m.device, ...q }));
           } else {
             const serial = await resolveSerial(config, m.device);
-            viewer = new Viewer(serial, send, { ...q, clipboard: true });
+            viewer = new Viewer(serial, send, { ...q, lan, clipboard: true });
             await viewer.start();
           }
           break;
@@ -525,6 +533,57 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via }) {
           await setElevated(!!m.on);
           send({ type: 'desktop-elevation', host: config.id, available: true, ...(await elevatedStatus()) });
           break;
+        // ---------- 區網高畫質（Sunshine＋Moonlight，電腦對電腦） ----------
+        // 被看的電腦：啟動 Sunshine，回答看的電腦是不是已經配對過
+        case 'hqStart': {
+          need('admin', 'member');
+          if (process.platform !== 'win32') throw new Error('區網高畫質目前只支援 Windows 電腦');
+          const r = await hq.startSunshine(config.name);
+          send({ type: 'hq-ready', ...r, paired: await hq.isPaired(String(m.client || '')).catch(() => false) });
+          break;
+        }
+        case 'hqPin':
+          need('admin', 'member');
+          await hq.acceptPin(m.pin, String(m.client || ''));
+          send({ type: 'hq-paired' });
+          break;
+        // 看的電腦（只能在本機的控制台按）：請對方啟動 Sunshine、自動配對、開 Moonlight
+        case 'hqWatch': {
+          need('admin');
+          if (!local) throw new Error('只能在這台電腦上操作');
+          needGroup();
+          const peer = directory.find(m.host);
+          if (!peer) throw new Error('找不到那台電腦（要在同一個區網）');
+          const status = (text) => send({ type: 'hq-status', text });
+          const client = `${config.name}-${config.id.slice(0, 6)}`;
+          const secret = config.group.secret;
+          const ml = hq.ensureTool('moonlight', status);
+          ml.catch(() => {});
+          status(`請「${peer.name || peer.addresses[0]}」啟動 Sunshine…（第一次要下載約 36 MB；如果那台跳出系統管理員或防火牆詢問，請按「是」）`);
+          const ready = await peerRequest(peer, secret, { type: 'hqStart', client }, 'hq-ready', 240000);
+          await ml;
+          const addr = peer.addresses[0];
+          if (!ready.paired) {
+            status('自動配對中…');
+            const pin = hq.newPin();
+            const pair = await hq.moonlightPair(addr, pin, status);
+            try {
+              await peerRequest(peer, secret, { type: 'hqPin', pin, client }, 'hq-paired', 60000);
+            } catch (e) {
+              pair.proc.kill();
+              throw e;
+            }
+            // Moonlight 配對完不會自己關：看到最後一步（pairchallenge）再等它把設定存好
+            for (let i = 0; i < 40 && pair.proc.exitCode === null && !/pairchallenge/.test(pair.log()); i++) await new Promise((r) => setTimeout(r, 250));
+            await new Promise((r) => setTimeout(r, 2500));
+            if (pair.proc.exitCode === null) pair.proc.kill();
+          }
+          status('開始串流…');
+          const r = await hq.moonlightStream(addr, status);
+          send({ type: 'hq-started', name: peer.name || addr, ...r });
+          break;
+        }
+
         case 'fixFirewall':
           need('admin');
           if (!local) throw new Error('只能在這台電腦上操作');

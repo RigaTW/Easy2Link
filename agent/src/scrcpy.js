@@ -86,6 +86,7 @@ export class ScrcpySession extends EventEmitter {
     super();
     this.serial = serial;
     this.opts = { maxSize: 1280, maxFps: 30, bitRate: 4_000_000, ...opts };
+    this.bitRate = this.opts.bitRate;
     this.scid = Math.floor(Math.random() * 0x7fffffff).toString(16).padStart(8, '0');
     this.port = 0;
     this.width = 0;
@@ -309,9 +310,14 @@ export class ScrcpySession extends EventEmitter {
     this._send(b);
   }
 
-  requestKeyframe() {
+  /**
+   * 要一張關鍵畫面。scrcpy 只能「重新開始擷取」：會停一下（約 100 ms）、送出很大的關鍵畫面。
+   * 手機掉封包時的要求（force＝false）至少隔 4 秒，反正每 2 秒本來就有一張關鍵畫面；
+   * 剛連上、塞車丟掉畫面時（force）才馬上重來。
+   */
+  requestKeyframe(force = false) {
     const now = Date.now();
-    if (now - this.lastReset < 1000) return;
+    if (now - this.lastReset < (force ? 300 : 4000)) return;
     this.lastReset = now;
     this._send(Buffer.from([MSG_RESET_VIDEO]));
   }

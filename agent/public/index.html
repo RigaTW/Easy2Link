@@ -93,6 +93,7 @@
   .host { display:flex; flex-direction:column; gap:12px; scroll-margin-top:16px; }
   .host h2 { margin:0; font-size:15px; display:flex; align-items:baseline; gap:10px; }
   .host h2 small { font-size:12px; font-weight:400; color:var(--text3); }
+  .host h2 .hqbtn { margin-left:auto; height:26px; font-size:12px; font-weight:500; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(232px,1fr)); gap:14px; }
   .card { display:flex; flex-direction:column; border-radius:8px; background:var(--card); border:1px solid var(--card-line); overflow:hidden; outline:none; }
   .card:hover { border-color:var(--card-hover); }
@@ -324,6 +325,7 @@ async function onMessage(m) {
   }
   if (m.type === 'thumb') return gotThumb(m);
   if (m.type === 'alert') return gotAlert(m.alert);
+  if (m.type === 'hq-status') { const el = $('hqMsg'); if (el) el.textContent = m.text; return; }
   for (const [k, p] of pending) if (p.expect === m.type) { pending.delete(k); p.resolve(m); break; }
   if (m.type === 'hello') {
     // 程式更新後（版本變了）自動重新載入，才會用到新版的控制台
@@ -476,7 +478,8 @@ function render() {
     const on = emus(h).filter((d) => d.online).length;
     const title = friend
       ? (h.devices.length ? `${esc(h.friend.name)} 分享給你 <small>${esc(h.name)}</small>` : `${esc(h.friend.name)} <small>好友</small>`)
-      : `${esc(h.name)} <small>${h.self ? '這台 · ' : ''}${on} 台可連線 · ${emus(h).length} 台</small>`;
+      : `${esc(h.name)} <small>${h.self ? '這台 · ' : ''}${on} 台可連線 · ${emus(h).length} 台</small>` +
+        (admin && me.local && !h.self && !h.error ? `<button class="hqbtn" data-hq="${esc(h.id)}" data-hqname="${esc(h.name)}" title="用 Sunshine＋Moonlight 看這台電腦的整個螢幕：畫質高、60fps、延遲很低（要在同一個區網）">區網高畫質</button>` : '');
     return `<section class="host" id="host-${mine.indexOf(h)}"><h2>${title}</h2>
       ${h.error ? `<p class="err">${esc(h.error)}</p>` : ''}
       ${cards ? `<div class="grid">${cards}</div>` : h.error ? '' : `<p class="muted">${friend ? '還沒有分享模擬器給你' : '沒有找到雷電或 MuMu 模擬器'}</p>`}</section>`;
@@ -619,6 +622,8 @@ const closeMenu = () => $('menu').classList.remove('show');
 document.addEventListener('click', (e) => { if (!e.target.closest('#menu') && !e.target.closest('[data-more]')) closeMenu(); });
 
 $('list').addEventListener('click', async (e) => {
+  const hqb = e.target.closest('[data-hq]');
+  if (hqb) return hqWatch(hqb.dataset.hq, hqb.dataset.hqname);
   const w = e.target.closest('[data-watch]');
   if (w) return watch(JSON.parse(w.dataset.watch));
   const more = e.target.closest('[data-more]');
@@ -779,6 +784,21 @@ $('alertsBtn').onclick = async () => {
     catch (e) { alert(e.message); }
   };
 };
+
+// ---------- 區網高畫質：Sunshine（那台）＋ Moonlight（這台） ----------
+async function hqWatch(host, name) {
+  openDialog(`<h3>區網高畫質：${esc(name)}</h3>
+    <p class="muted">用開源的 Sunshine＋Moonlight 看那台電腦的整個螢幕（60fps、高位元率、低延遲）。兩台要在同一個區網。</p>
+    <p id="hqMsg">準備中…</p>
+    <div class="row"><button id="hqClose">關閉</button></div>`);
+  $('hqClose').onclick = () => dlg.close();
+  try {
+    const r = await request({ type: 'hqWatch', host }, 'hq-started');
+    if ($('hqMsg')) $('hqMsg').innerHTML = `已經開始串流（${esc(r.resolution)}、${r.mbps} Mbps）。<br><b>結束：按 Ctrl＋Alt＋Shift＋Q</b>；Ctrl＋Alt＋Shift＋Z 可以切換滑鼠鍵盤要不要留在串流畫面裡。`;
+  } catch (e) {
+    if ($('hqMsg')) { $('hqMsg').className = 'err'; $('hqMsg').textContent = '失敗：' + e.message; }
+  }
+}
 
 // ---------- 電腦螢幕：個別視窗、系統管理員模式 ----------
 async function windowPicker(k, canShare) {

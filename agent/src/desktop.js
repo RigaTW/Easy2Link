@@ -71,18 +71,19 @@ export const desktopDevice = () => ({
 // 畫質：長邊上限、位元率。電腦畫面字很多，位元率比模擬器高一些。
 // 擷取、縮放、顏色轉換、編碼都在顯示卡上（4K 一張約 5ms），原始解析度也可以 60fps。
 // 舊顯示卡不支援影像處理時會改用 CPU 轉換，4K 大約只有 20 多 fps。
+// lanBitRate：手機和電腦在同一個區網時用的位元率。
 export const DESKTOP_QUALITIES = {
-  original: { maxSize: 0, bitRate: 16_000_000, max60: true },
-  1080: { maxSize: 1920, bitRate: 8_000_000, max60: true },
-  900: { maxSize: 1600, bitRate: 6_000_000, max60: true },
-  720: { maxSize: 1280, bitRate: 4_000_000, max60: true },
-  540: { maxSize: 960, bitRate: 2_500_000, max60: true },
+  original: { maxSize: 0, bitRate: 16_000_000, lanBitRate: 30_000_000, max60: true },
+  1080: { maxSize: 1920, bitRate: 8_000_000, lanBitRate: 20_000_000, max60: true },
+  900: { maxSize: 1600, bitRate: 6_000_000, lanBitRate: 14_000_000, max60: true },
+  720: { maxSize: 1280, bitRate: 4_000_000, lanBitRate: 10_000_000, max60: true },
+  540: { maxSize: 960, bitRate: 2_500_000, lanBitRate: 5_000_000, max60: true },
 };
 
 export function normalizeDesktopQuality(q = {}) {
   const quality = DESKTOP_QUALITIES[q.quality] ? String(q.quality) : '1080';
   const fps = Number(q.fps) === 60 && DESKTOP_QUALITIES[quality].max60 ? 60 : 30;
-  return { quality, fps };
+  return { quality, fps, lan: !!q.lan };
 }
 
 const num = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)).toFixed(5) : null);
@@ -107,7 +108,8 @@ export class DesktopSession extends EventEmitter {
 
   args() {
     const preset = DESKTOP_QUALITIES[this.q.quality];
-    const bitRate = Math.round(preset.bitRate * (this.q.fps === 60 ? 1.5 : 1));
+    const bitRate = Math.round((this.q.lan ? preset.lanBitRate : preset.bitRate) * (this.q.fps === 60 ? 1.5 : 1));
+    this.bitRate = bitRate;
     const a = ['stream', String(preset.maxSize), String(this.q.fps), String(bitRate), 'hw'];
     if (this.hwnd) a.push(this.hwnd);
     if (this.monitor >= 0) a.push(`mon=${this.monitor}`);
