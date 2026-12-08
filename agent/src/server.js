@@ -19,7 +19,7 @@ import { DEFAULT_UPDATE_REPO, INSTALLED, Updater } from './update.js';
 import * as hq from './hq.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.22';
+export const VERSION = '0.9.23';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -535,11 +535,13 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
           break;
         // ---------- 區網高畫質（Sunshine＋Moonlight，電腦對電腦） ----------
         // 被看的電腦：啟動 Sunshine，回答看的電腦是不是已經配對過
-        case 'hqStart': {
+        case 'hqStart':
+        case 'hqState': {
           need('admin', 'member');
           if (process.platform !== 'win32') throw new Error('區網高畫質目前只支援 Windows 電腦');
-          const r = await hq.startSunshine(config.name);
-          send({ type: 'hq-ready', ...r, paired: await hq.isPaired(String(m.client || '')).catch(() => false) });
+          if (m.type === 'hqStart') hq.startSunshine(config.name).catch(() => {});
+          const st = hq.sunshineState();
+          send({ type: 'hq-state', ...st, paired: st.ready ? await hq.isPaired(String(m.client || '')).catch(() => false) : false });
           break;
         }
         case 'hqPin':
@@ -554,16 +556,34 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
           needGroup();
           const peer = directory.find(m.host);
           if (!peer) throw new Error('找不到那台電腦（要在同一個區網）');
+          const who = peer.name || peer.addresses[0];
           const status = (text) => send({ type: 'hq-status', text });
           const client = `${config.name}-${config.id.slice(0, 6)}`;
           const secret = config.group.secret;
+          const ask = (type) => peerRequest(peer, secret, { type, client }, 'hq-state', 15000);
+          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
           const ml = hq.ensureTool('moonlight', status);
           ml.catch(() => {});
-          status(`請「${peer.name || peer.addresses[0]}」啟動 Sunshine…（第一次要下載約 36 MB；如果那台跳出系統管理員或防火牆詢問，請按「是」）`);
-          const ready = await peerRequest(peer, secret, { type: 'hqStart', client }, 'hq-ready', 240000);
+          status(`請「${who}」啟動 Sunshine…`);
+          // 1. 等對方的 Sunshine 啟動（第一次要下載、偵測顯示卡）
+          let st = await ask('hqStart');
+          for (const end = Date.now() + 300000; !st.ready; st = await ask('hqState')) {
+            if (st.error) throw new Error(`${who}：${st.error}`);
+            if (Date.now() > end) throw new Error(`${who} 的 Sunshine 啟動逾時（${st.text || '沒有回應'}）`);
+            status(`${who}：${st.text || '處理中…'}`);
+            await wait(1500);
+          }
           await ml;
+          // 2. 連得到才繼續：連不到通常是那台的防火牆還沒開放
           const addr = peer.addresses[0];
-          if (!ready.paired) {
+          for (const end = Date.now() + 300000; !(await hq.reachable(addr)); st = await ask('hqState')) {
+            if (st.firewall === 'denied') throw new Error(`連不到「${who}」：那台沒有開放防火牆。請在「${who}」上按「是」允許（再按一次「區網高畫質」會重新詢問）`);
+            if (Date.now() > end) throw new Error(`連不到「${who}」的 Sunshine（可能被防火牆擋住）`);
+            status(st.firewall === 'pending' ? `請到「${who}」那台電腦上按「是」（開放防火牆給區網，只要一次）…` : `正在連線到「${who}」…`);
+            await wait(2000);
+          }
+          // 3. 第一次：自動配對
+          if (!st.paired) {
             status('自動配對中…');
             const pin = hq.newPin();
             const pair = await hq.moonlightPair(addr, pin, status);
@@ -574,13 +594,13 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
               throw e;
             }
             // Moonlight 配對完不會自己關：看到最後一步（pairchallenge）再等它把設定存好
-            for (let i = 0; i < 40 && pair.proc.exitCode === null && !/pairchallenge/.test(pair.log()); i++) await new Promise((r) => setTimeout(r, 250));
-            await new Promise((r) => setTimeout(r, 2500));
+            for (let i = 0; i < 40 && pair.proc.exitCode === null && !/pairchallenge/.test(pair.log()); i++) await wait(250);
+            await wait(2500);
             if (pair.proc.exitCode === null) pair.proc.kill();
           }
           status('開始串流…');
           const r = await hq.moonlightStream(addr, status);
-          send({ type: 'hq-started', name: peer.name || addr, ...r });
+          send({ type: 'hq-started', name: who, ...r });
           break;
         }
 

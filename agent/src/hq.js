@@ -5,6 +5,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
+import net from 'node:net';
 import path from 'node:path';
 import { DATA_DIR } from './config.js';
 import { listMonitors } from './desktop.js';
@@ -73,6 +74,9 @@ export function ensureTool(key, onStatus = () => {}) {
 
 const STATE_DIR = path.join(HQ_DIR, 'sunshine-state');
 let sunshine = null; // { proc, ready: Promise }
+// 給看的電腦查詢的進度：text 目前在做什麼、ready 可以連了、error 失敗原因、firewall：ok／pending（等系統管理員同意）／denied
+const state = { text: '', ready: false, error: null, firewall: null };
+export const sunshineState = () => ({ ...state });
 
 function sunshineCreds() {
   const file = path.join(STATE_DIR, 'e2l-login.json');
@@ -140,10 +144,22 @@ function api(method, route, body, creds, csrf) {
 }
 
 /** 啟動 Sunshine（已經在跑就沿用），等它可以接受連線。 */
+let sunshineExe = null;
 export function startSunshine(name, onStatus = () => {}) {
-  if (sunshine && sunshine.proc.exitCode === null) return sunshine.ready;
+  if (sunshine && sunshine.proc.exitCode === null) {
+    // 上次沒人按「是」：再問一次
+    if (state.firewall === 'denied' && sunshineExe) allowFirewall(sunshineExe, TOOLS.sunshine.dir);
+    return sunshine.ready;
+  }
+  const report = onStatus;
+  onStatus = (t) => {
+    state.text = t;
+    report(t);
+  };
+  Object.assign(state, { text: '準備中…', ready: false, error: null });
   const ready = (async () => {
     const exe = await ensureTool('sunshine', onStatus);
+    sunshineExe = exe;
     const cwd = path.dirname(exe);
     const conf = writeSunshineConfig(name);
     const creds = sunshineCreds();
@@ -155,9 +171,11 @@ export function startSunshine(name, onStatus = () => {}) {
     // 上次 Easy2Link 被強制結束時留下來的 Sunshine：還在跑就直接用
     try {
       await api('GET', '/api/clients/list', null, creds);
+      allowFirewall(exe, TOOLS.sunshine.dir);
       return { port: SUNSHINE_PORT };
     } catch {}
-    await allowFirewall(exe, TOOLS.sunshine.dir);
+    // 防火牆在背景處理：要等這台有人按「是」，不能擋住啟動
+    allowFirewall(exe, TOOLS.sunshine.dir);
     onStatus('正在啟動 Sunshine（第一次會偵測顯示卡，約 10 秒）…');
     const proc = spawn(exe, [conf], { cwd, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'] });
     sunshine.proc = proc;
@@ -178,9 +196,14 @@ export function startSunshine(name, onStatus = () => {}) {
     throw new Error('Sunshine 啟動逾時');
   })();
   sunshine = { proc: { exitCode: null }, ready };
-  ready.catch(() => {
-    sunshine = null;
-  });
+  ready.then(
+    () => Object.assign(state, { ready: true, text: 'Sunshine 已啟動' }),
+    (e) => {
+      Object.assign(state, { ready: false, error: e.message });
+      console.warn('區網高畫質：', e.message);
+      sunshine = null;
+    },
+  );
   return ready;
 }
 
@@ -196,16 +219,28 @@ const psq = (s) => `'${String(s).replace(/'/g, "''")}'`;
  * 讓區網裡的電腦連得到 Sunshine：只開放給同一個區網（LocalSubnet），需要系統管理員同意一次。
  * 沒人同意也繼續（Windows 可能會自己跳出防火牆詢問）。
  */
-async function allowFirewall(exe, tag) {
-  if (process.env.E2L_HQ_NO_FIREWALL) return; // 測試用
+let firewallJob = null;
+function allowFirewall(exe, tag) {
+  if (process.env.E2L_HQ_NO_FIREWALL) return (state.firewall = 'ok'); // 測試用
+  if (firewallJob) return firewallJob;
   const name = `Easy2Link HQ ${tag}`;
-  try {
-    if ((await ps(`if (Get-NetFirewallRule -DisplayName ${psq(name)} -ErrorAction SilentlyContinue) { 'yes' }`)) === 'yes') return;
-    const inner = `New-NetFirewallRule -DisplayName ${psq(name)} -Direction Inbound -Program ${psq(exe)} -RemoteAddress LocalSubnet -Action Allow -Profile Any | Out-Null`;
-    await ps(`Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',${psq(inner)}`, 120000);
-  } catch (e) {
-    console.warn('區網高畫質：防火牆沒有開放', e.message);
-  }
+  const has = async () => (await ps(`if (Get-NetFirewallRule -DisplayName ${psq(name)} -ErrorAction SilentlyContinue) { 'yes' }`)) === 'yes';
+  firewallJob = (async () => {
+    try {
+      if (await has()) return (state.firewall = 'ok');
+      state.firewall = 'pending';
+      console.log('區網高畫質：請在這台電腦上按「是」，開放防火牆給區網');
+      const inner = `New-NetFirewallRule -DisplayName ${psq(name)} -Direction Inbound -Program ${psq(exe)} -RemoteAddress LocalSubnet -Action Allow -Profile Any | Out-Null`;
+      await ps(`Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',${psq(inner)}`, 300000).catch(() => {});
+      state.firewall = (await has()) ? 'ok' : 'denied';
+    } catch (e) {
+      state.firewall = 'denied';
+      console.warn('區網高畫質：防火牆沒有開放', e.message);
+    } finally {
+      firewallJob = null;
+    }
+  })();
+  return firewallJob;
 }
 
 /** 這台看的電腦是不是已經配對過（用名稱比對 Sunshine 的已配對清單）。 */
@@ -242,6 +277,20 @@ export function stopSunshine() {
 // ---------- 看的電腦：Moonlight ----------
 
 export const newPin = () => String(randomInt(1000, 10000));
+
+/** 連得到對方的 Sunshine 嗎（TCP 47989）。 */
+export function reachable(address, timeout = 2000) {
+  return new Promise((resolve) => {
+    const s = net.connect({ host: address, port: SUNSHINE_PORT, timeout });
+    const done = (ok) => {
+      s.destroy();
+      resolve(ok);
+    };
+    s.once('connect', () => done(true));
+    s.once('timeout', () => done(false));
+    s.once('error', () => done(false));
+  });
+}
 
 /** 用 PIN 配對；Moonlight 配對成功後會自己結束。 */
 export async function moonlightPair(address, pin, onStatus = () => {}) {
