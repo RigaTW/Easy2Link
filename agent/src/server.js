@@ -19,7 +19,7 @@ import { DEFAULT_UPDATE_REPO, INSTALLED, Updater } from './update.js';
 import * as hq from './hq.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.23';
+export const VERSION = '0.9.24';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -599,7 +599,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
             if (pair.proc.exitCode === null) pair.proc.kill();
           }
           status('開始串流…');
-          const r = await hq.moonlightStream(addr, status);
+          const r = await hq.moonlightStream(addr, status, who);
           send({ type: 'hq-started', name: who, ...r });
           break;
         }

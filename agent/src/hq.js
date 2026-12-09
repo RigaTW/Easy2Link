@@ -1,14 +1,17 @@
 // 區網高畫質：電腦對電腦，用開源的 Sunshine（被看的電腦）＋ Moonlight（看的電腦）串流。
 // 兩個都是 GPL-3.0，第一次用的時候才從官方 GitHub 下載固定版本（比對 SHA-256），不放進安裝檔。
 // 配對用群組的加密連線交換隨機 PIN，使用者不用輸入；Sunshine 的網頁管理只開放本機。
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './config.js';
-import { listMonitors } from './desktop.js';
+import { listMonitors, SCREEN_EXE } from './desktop.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 const HQ_DIR = path.join(DATA_DIR, 'hq');
 
@@ -90,9 +93,8 @@ function sunshineCreds() {
   }
 }
 
-function writeSunshineConfig(name) {
-  mkdirSync(STATE_DIR, { recursive: true });
-  const p = (f) => path.join(STATE_DIR, f).replace(/\\/g, '/');
+function sunshineConfig(name, dir) {
+  const p = (f) => path.join(dir, f).replace(/\\/g, '/');
   const conf = [
     `sunshine_name = ${String(name || 'Easy2Link').replace(/[\r\n]/g, ' ').slice(0, 60)}`,
     `port = ${SUNSHINE_PORT}`,
@@ -103,9 +105,16 @@ function writeSunshineConfig(name) {
     'origin_web_ui_allowed = pc', // 網頁管理只開放本機
     'upnp = disabled', // 不要在路由器上開對外的連接埠：只在區網用
     'nvenc_opengl_vulkan_on_dxgi = disabled', // 不要修改 NVIDIA 驅動程式的全域設定（會影響模擬器等 OpenGL 程式）
-  ].join('\n');
-  writeFileSync(path.join(STATE_DIR, 'sunshine.conf'), conf + '\n');
-  writeFileSync(p('apps.json'), JSON.stringify({ env: {}, apps: [{ name: 'Desktop', 'image-path': 'desktop.png' }] }));
+  ].join('\n') + '\n';
+  const apps = JSON.stringify({ env: {}, apps: [{ name: 'Desktop', 'image-path': 'desktop.png' }] });
+  return { conf, apps };
+}
+
+function writeSunshineConfig(name) {
+  mkdirSync(STATE_DIR, { recursive: true });
+  const { conf, apps } = sunshineConfig(name, STATE_DIR);
+  writeFileSync(path.join(STATE_DIR, 'sunshine.conf'), conf);
+  writeFileSync(path.join(STATE_DIR, 'apps.json'), apps);
   return path.join(STATE_DIR, 'sunshine.conf');
 }
 
@@ -119,7 +128,7 @@ function api(method, route, body, creds, csrf) {
         path: route,
         method,
         rejectUnauthorized: false, // Sunshine 自己簽的憑證；只連本機
-        timeout: 5000,
+        timeout: 15000, // 第一次配對時 Sunshine 可能忙著產生憑證，回得比較慢
         auth: `${creds.user}:${creds.pass}`,
         headers: { ...(data ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data) } : {}), ...(csrf ? { 'X-CSRF-Token': csrf } : {}) },
       },
@@ -145,11 +154,23 @@ function api(method, route, body, creds, csrf) {
 
 /** 啟動 Sunshine（已經在跑就沿用），等它可以接受連線。 */
 let sunshineExe = null;
+let elevDeclined = false; // 這次執行期間有人按了「否」：不再一直問，改用一般權限
 export function startSunshine(name, onStatus = () => {}) {
-  if (sunshine && sunshine.proc.exitCode === null) {
-    // 上次沒人按「是」：再問一次
-    if (state.firewall === 'denied' && sunshineExe) allowFirewall(sunshineExe, TOOLS.sunshine.dir);
-    return sunshine.ready;
+  if (sunshine) {
+    if (!state.ready) {
+      // 上次沒人按「是」：再問一次
+      if (state.firewall === 'denied' && sunshineExe && sunshine.mode === 'user') allowFirewall(sunshineExe, TOOLS.sunshine.dir);
+      return sunshine.ready;
+    }
+    // 已經啟動過：確認還活著（系統管理員權限的 Sunshine 看不到結束事件）
+    const cur = sunshine;
+    return api('GET', '/api/clients/list', null, sunshineCreds()).then(
+      () => cur.ready,
+      () => {
+        if (sunshine === cur) sunshine = null;
+        return startSunshine(name, onStatus);
+      },
+    );
   }
   const report = onStatus;
   onStatus = (t) => {
@@ -157,17 +178,55 @@ export function startSunshine(name, onStatus = () => {}) {
     report(t);
   };
   Object.assign(state, { text: '準備中…', ready: false, error: null });
-  const ready = (async () => {
+  const me = { mode: null, proc: null, ready: null };
+  me.ready = (async () => {
     const exe = await ensureTool('sunshine', onStatus);
     sunshineExe = exe;
-    const cwd = path.dirname(exe);
     const conf = writeSunshineConfig(name);
     const creds = sunshineCreds();
     if (creds.fresh || !existsSync(path.join(STATE_DIR, 'credentials.json'))) {
       await new Promise((resolve) =>
-        execFile(exe, [conf, '--creds', creds.user, creds.pass], { cwd, windowsHide: true, timeout: 30000 }, () => resolve()),
+        execFile(exe, [conf, '--creds', creds.user, creds.pass], { cwd: path.dirname(exe), windowsHide: true, timeout: 30000 }, () => resolve()),
       );
     }
+    // 系統管理員權限：遊戲啟動器、雷電模擬器這類視窗在最前面時才點得動（Windows 不讓一般權限的程式操作它們）
+    let elevated = await hqElevatedReady(exe);
+    if (!elevated && !elevDeclined && !process.env.E2L_HQ_NO_ELEVATE) {
+      state.firewall = 'pending';
+      onStatus('請在這台電腦上按「是」（讓區網高畫質能操作系統管理員權限的視窗，並開放防火牆給區網；只要一次）…');
+      elevated = await setupElevated(exe, name, creds).catch((e) => {
+        console.warn('區網高畫質：系統管理員權限設定失敗', e.message);
+        return false;
+      });
+      if (!elevated) elevDeclined = true;
+    }
+    const userRunning = await sunshinePids(exe);
+    if (elevated) {
+      me.mode = 'task';
+      state.firewall = 'ok';
+      // 換掉之前用一般權限執行的 Sunshine
+      if (userRunning.length) {
+        await ps(`Stop-Process -Id ${userRunning.join(',')} -Force -ErrorAction SilentlyContinue`).catch(() => {});
+        await sleep(1000);
+      }
+      try {
+        await api('GET', '/api/clients/list', null, creds);
+        return { port: SUNSHINE_PORT }; // 系統管理員權限的 Sunshine 已經在跑
+      } catch {}
+      onStatus('正在啟動 Sunshine（系統管理員權限）…');
+      await runFile('schtasks.exe', ['/run', '/tn', HQ_TASK]);
+      for (let i = 0; i < 60; i++) {
+        try {
+          await api('GET', '/api/clients/list', null, creds);
+          console.log('Sunshine 已啟動（系統管理員權限），可以接受區網高畫質連線');
+          return { port: SUNSHINE_PORT };
+        } catch {}
+        await sleep(1000);
+      }
+      await runFile('schtasks.exe', ['/end', '/tn', HQ_TASK]);
+      throw new Error(`Sunshine 啟動逾時（詳細內容在 ${path.join(PROT_STATE, 'sunshine.log')}）`);
+    }
+    me.mode = 'user';
     // 上次 Easy2Link 被強制結束時留下來的 Sunshine：還在跑就直接用
     try {
       await api('GET', '/api/clients/list', null, creds);
@@ -177,11 +236,11 @@ export function startSunshine(name, onStatus = () => {}) {
     // 防火牆在背景處理：要等這台有人按「是」，不能擋住啟動
     allowFirewall(exe, TOOLS.sunshine.dir);
     onStatus('正在啟動 Sunshine（第一次會偵測顯示卡，約 10 秒）…');
-    const proc = spawn(exe, [conf], { cwd, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'] });
-    sunshine.proc = proc;
+    const proc = spawn(exe, [conf], { cwd: path.dirname(exe), windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'] });
+    me.proc = proc;
     proc.on('exit', (code) => {
       console.log(`Sunshine 結束（${code}）`);
-      if (sunshine?.proc === proc) sunshine = null;
+      if (sunshine === me) sunshine = null;
     });
     for (let i = 0; i < 60; i++) {
       if (proc.exitCode !== null) throw new Error('Sunshine 啟動失敗（詳細內容在 hq\\sunshine-state\\sunshine.log）');
@@ -195,16 +254,108 @@ export function startSunshine(name, onStatus = () => {}) {
     proc.kill();
     throw new Error('Sunshine 啟動逾時');
   })();
-  sunshine = { proc: { exitCode: null }, ready };
-  ready.then(
-    () => Object.assign(state, { ready: true, text: 'Sunshine 已啟動' }),
+  sunshine = me;
+  me.ready.then(
+    () => Object.assign(state, { ready: true, text: me.mode === 'task' ? 'Sunshine 已啟動（系統管理員權限）' : 'Sunshine 已啟動' }),
     (e) => {
       Object.assign(state, { ready: false, error: e.message });
       console.warn('區網高畫質：', e.message);
-      sunshine = null;
+      if (sunshine === me) sunshine = null;
     },
   );
-  return ready;
+  return me.ready;
+}
+
+// ---------- 系統管理員權限的 Sunshine ----------
+// 和電腦螢幕的「系統管理員模式」一樣：排程工作執行的是 Program Files 裡的副本（一般權限的程式改不了），
+// 設定檔和程式清單設成唯讀，Sunshine 的網頁管理也不能把它們改成執行別的程式。
+const HQ_TASK = 'Easy2Link\\HQ';
+const PROT_DIR = path.join(process.env.ProgramW6432 || process.env.ProgramFiles || 'C:\\Program Files', 'Easy2Link HQ');
+const PROT_SUN = path.join(PROT_DIR, 'Sunshine', 'sunshine.exe');
+const PROT_LAUNCHER = path.join(PROT_DIR, 'e2l-screen.exe');
+const PROT_STATE = path.join(PROT_DIR, 'state');
+const PROT_CONF = path.join(PROT_STATE, 'sunshine.conf');
+
+const runFile = (file, args, timeout = 120000) =>
+  new Promise((resolve) => execFile(file, args, { windowsHide: true, timeout }, (err, out) => resolve({ ok: !err, out: String(out || '') })));
+const fileHash = (f) => {
+  try {
+    return createHash('sha256').update(readFileSync(f)).digest('hex');
+  } catch {
+    return null;
+  }
+};
+const noName = (conf) => conf.replace(/^sunshine_name = .*$/m, '').replace(/\r/g, '');
+const xmlEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+async function sunshinePids(exe) {
+  try {
+    const out = await ps(`Get-Process sunshine -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq ${psq(exe)} } | ForEach-Object { $_.Id }`);
+    return out.split(/\s+/).filter((x) => /^\d+$/.test(x));
+  } catch {
+    return [];
+  }
+}
+
+async function hqElevatedReady(exe) {
+  if (process.platform !== 'win32') return false;
+  if (!(await runFile('schtasks.exe', ['/query', '/tn', HQ_TASK])).ok) return false;
+  if (fileHash(PROT_SUN) !== fileHash(exe) || fileHash(PROT_LAUNCHER) !== fileHash(SCREEN_EXE)) return false;
+  try {
+    return noName(readFileSync(PROT_CONF, 'utf8')) === noName(sunshineConfig('', PROT_STATE).conf);
+  } catch {
+    return false;
+  }
+}
+
+/** 建立系統管理員權限的排程工作（Windows 會跳出確認視窗，要在這台電腦前按「是」），順便開放防火牆給區網。 */
+async function setupElevated(exe, name, creds) {
+  const who = await runFile('whoami.exe', ['/user', '/fo', 'csv', '/nh']);
+  const sid = (who.out.match(/"(S-1-[\d-]+)"/) || [])[1];
+  if (!sid) throw new Error('讀不到目前使用者');
+  const { conf, apps } = sunshineConfig(name, PROT_STATE);
+  const xml = `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+<RegistrationInfo><Description>Easy2Link 區網高畫質：被看的電腦執行 Sunshine（系統管理員權限才能操作遊戲、模擬器等視窗）</Description></RegistrationInfo>
+<Principals><Principal id="Author"><UserId>${sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><AllowStartOnDemand>true</AllowStartOnDemand><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>
+<Actions Context="Author"><Exec><Command>${xmlEsc(PROT_LAUNCHER)}</Command><Arguments>hqhost "${xmlEsc(PROT_SUN)}" "${xmlEsc(PROT_CONF)}"</Arguments><WorkingDirectory>${xmlEsc(PROT_DIR)}</WorkingDirectory></Exec></Actions>
+</Task>`;
+  const xmlFile = path.join(PROT_DIR, 'hq-task.xml');
+  const ro = (f) => `& icacls.exe ${psq(f)} /inheritance:r /grant:r '*S-1-5-32-544:(R)' '*S-1-5-18:(R)' '*S-1-5-32-545:(R)' | Out-Null`;
+  const fw = 'Easy2Link HQ（系統管理員）';
+  const userState = path.join(STATE_DIR, 'state.json');
+  const protState = path.join(PROT_STATE, 'state.json');
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    `$d = ${psq(PROT_DIR)}`,
+    `try { & schtasks.exe /end /tn ${psq(HQ_TASK)} 2>&1 | Out-Null } catch {}`,
+    'if (Test-Path $d) { & icacls.exe $d /setowner *S-1-5-32-544 /T /C /Q | Out-Null; & icacls.exe $d /reset /T /C /Q | Out-Null }',
+    `New-Item -ItemType Directory -Force -Path ${psq(PROT_STATE)} | Out-Null`,
+    `& robocopy.exe ${psq(path.dirname(exe))} ${psq(path.dirname(PROT_SUN))} /MIR /NFL /NDL /NJH /NJS /NP | Out-Null`,
+    'if ($LASTEXITCODE -ge 8) { exit 2 }',
+    `Copy-Item -LiteralPath ${psq(SCREEN_EXE)} -Destination ${psq(PROT_LAUNCHER)} -Force`,
+    '$u = New-Object Text.UTF8Encoding $false',
+    `[IO.File]::WriteAllText(${psq(PROT_CONF)}, ${psq(conf)}, $u)`,
+    `[IO.File]::WriteAllText(${psq(path.join(PROT_STATE, 'apps.json'))}, ${psq(apps)}, $u)`,
+    // 之前用一般權限配對過的電腦：沿用，不用重新配對
+    `if (-not (Test-Path ${psq(protState)}) -and (Test-Path ${psq(userState)})) { Copy-Item -LiteralPath ${psq(userState)} -Destination ${psq(protState)} }`,
+    `& ${psq(PROT_SUN)} ${psq(PROT_CONF)} --creds ${psq(creds.user)} ${psq(creds.pass)} | Out-Null`,
+    ro(PROT_CONF),
+    ro(path.join(PROT_STATE, 'apps.json')),
+    `[IO.File]::WriteAllText(${psq(xmlFile)}, ${psq(xml)}, [Text.Encoding]::Unicode)`,
+    `& schtasks.exe /create /tn ${psq(HQ_TASK)} /xml ${psq(xmlFile)} /f | Out-Null`,
+    '$code = $LASTEXITCODE',
+    `Remove-Item -LiteralPath ${psq(xmlFile)} -Force -ErrorAction SilentlyContinue`,
+    `if (-not (Get-NetFirewallRule -DisplayName ${psq(fw)} -ErrorAction SilentlyContinue)) { New-NetFirewallRule -DisplayName ${psq(fw)} -Direction Inbound -Program ${psq(PROT_SUN)} -RemoteAddress LocalSubnet -Action Allow -Profile Any | Out-Null }`,
+    'exit $code',
+  ].join('\n');
+  const enc = Buffer.from(script, 'utf16le').toString('base64');
+  await ps(
+    `try { $p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand','${enc}'; exit $p.ExitCode } catch { exit 1223 }`,
+    300000,
+  ).catch(() => {});
+  return hqElevatedReady(exe);
 }
 
 const ps = (cmd, timeout = 15000) =>
@@ -254,7 +405,7 @@ export async function acceptPin(pin, client) {
   if (!/^\d{4}$/.test(String(pin))) throw new Error('PIN 格式錯誤');
   const creds = sunshineCreds();
   for (let i = 0; i < 30; i++) {
-    const r = await api('GET', '/api/pin', null, creds);
+    const r = await api('GET', '/api/pin', null, creds).catch(() => null);
     const p = (r?.pairings || []).at(-1);
     if (p?.id) {
       const { csrf_token: csrf } = await api('GET', '/api/csrf-token', null, creds);
@@ -269,7 +420,8 @@ export async function acceptPin(pin, client) {
 
 export function stopSunshine() {
   try {
-    sunshine?.proc?.kill?.();
+    if (sunshine?.mode === 'task') execFileSync('schtasks.exe', ['/end', '/tn', HQ_TASK], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
+    else sunshine?.proc?.kill?.();
   } catch {}
   sunshine = null;
 }
@@ -315,13 +467,28 @@ function bestResolution() {
 }
 
 /** 開始串流（全螢幕，無邊框）：解析度跟這台的主螢幕一樣，位元率照 Moonlight 的建議值。 */
-export async function moonlightStream(address, onStatus = () => {}) {
+// 視窗換成 Easy2Link 的標題和圖示（e2l-screen brand 會一直盯到 Moonlight 結束）
+const ICON = [path.resolve(HERE, '..', '..', 'Easy2Link.ico'), path.resolve(HERE, '..', '..', 'windows', 'tray', 'Easy2Link.ico')].find((p) => existsSync(p));
+function brandWindow(pid, title) {
+  if (!pid || !existsSync(SCREEN_EXE)) return;
+  try {
+    const p = spawn(SCREEN_EXE, ['brand', String(pid), title, ...(ICON ? [ICON] : [])], { stdio: 'ignore', detached: true, windowsHide: true });
+    p.on('error', () => {});
+    p.unref();
+  } catch {}
+}
+
+export async function moonlightStream(address, onStatus = () => {}, name = '') {
   const exe = await ensureTool('moonlight', onStatus);
   const r = (await bestResolution()) || { w: 1920, h: 1080 };
   const px = r.w * r.h;
   const kbps = px >= 3840 * 2160 ? 80000 : px >= 2560 * 1440 ? 40000 : 20000;
-  const args = ['stream', address, 'Desktop', '--resolution', `${r.w}x${r.h}`, '--fps', '60', '--bitrate', String(kbps), '--display-mode', 'borderless'];
+  // absolute-mouse：遠端桌面模式，看得到自己的滑鼠、指到哪點到哪（預設的遊戲模式會鎖住、隱藏滑鼠）
+  // yuv444：文字比較清楚（兩邊顯示卡都支援才會用）；keep-awake：串流時這台不要關螢幕
+  const args = ['stream', address, 'Desktop', '--resolution', `${r.w}x${r.h}`, '--fps', '60', '--bitrate', String(kbps), '--display-mode', 'borderless',
+    '--absolute-mouse', '--yuv444', '--keep-awake', '--capture-system-keys', 'fullscreen'];
   const proc = spawn(exe, args, { cwd: path.dirname(exe), stdio: 'ignore', detached: true });
   proc.unref();
+  brandWindow(proc.pid, name ? `Easy2Link 高畫質 — ${name}` : 'Easy2Link 高畫質');
   return { resolution: `${r.w}x${r.h}`, mbps: kbps / 1000 };
 }

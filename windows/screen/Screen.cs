@@ -16,6 +16,11 @@
 //     stdout：可以擷取的視窗清單（JSON）
 //   e2l-screen.exe monitors
 //     stdout：螢幕清單（JSON）
+//   e2l-screen.exe brand <pid> <標題> [圖示.ico]
+//     區網高畫質：把那個程式（Moonlight）的視窗換成 Easy2Link 的標題和圖示，程式結束就跟著結束
+//   e2l-screen.exe hqhost <sunshine.exe> <設定檔>
+//     區網高畫質（被看的電腦）：由「最高權限」的排程工作啟動，不開主控台視窗執行 Sunshine，
+//     Sunshine 才能操作系統管理員權限的視窗。這個程式被結束（schtasks /end）時 Sunshine 跟著結束（Job Object）
 //   e2l-screen.exe thumb <寬度>
 //     stdout：主螢幕縮圖（JPEG，base64）
 //
@@ -196,6 +201,8 @@ namespace Easy2Link.Screen
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
         [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWinD cb, IntPtr l);
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SetWindowText(IntPtr h, string s);
+        [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
         [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
         [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] public static extern int DwmGetInt(IntPtr h, int attr, out int v, int size);
 
@@ -1830,6 +1837,83 @@ namespace Easy2Link.Screen
             try { Native.SetProcessDPIAware(); } catch { }
         }
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attr, string name);
+        [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int cls, ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION info, int len);
+        [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr proc);
+        [StructLayout(LayoutKind.Sequential)]
+        struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+        {
+            public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
+            public uint LimitFlags;
+            public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize;
+            public uint ActiveProcessLimit;
+            public UIntPtr Affinity;
+            public uint PriorityClass, SchedulingClass;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct IO_COUNTERS { public ulong a, b, c, d, e, f; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        {
+            public JOBOBJECT_BASIC_LIMIT_INFORMATION Basic;
+            public IO_COUNTERS Io;
+            public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
+        }
+
+        /// <summary>區網高畫質：不開視窗執行 Sunshine，自己被結束時 Sunshine 也一起結束。</summary>
+        static int HqHost(string exe, string conf)
+        {
+            IntPtr job = CreateJobObject(IntPtr.Zero, null);
+            var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+            info.Basic.LimitFlags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            SetInformationJobObject(job, 9, ref info, Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)));
+            var psi = new ProcessStartInfo(exe, "\"" + conf + "\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = Path.GetDirectoryName(exe),
+            };
+            var p = Process.Start(psi);
+            AssignProcessToJobObject(job, p.Handle);
+            p.WaitForExit();
+            return p.ExitCode;
+        }
+
+        /// <summary>區網高畫質：Moonlight 的視窗改用 Easy2Link 的標題和圖示（它切換全螢幕時可能改回來，所以一直盯著）。</summary>
+        static int Brand(int pid, string title, string ico)
+        {
+            Process proc;
+            try { proc = Process.GetProcessById(pid); } catch { return 0; }
+            Icon big = null, small = null;
+            if (ico != null && File.Exists(ico))
+            {
+                try { big = new Icon(ico, 32, 32); small = new Icon(ico, 16, 16); } catch { }
+            }
+            var iconed = new HashSet<IntPtr>();
+            var sb = new StringBuilder(512);
+            while (!proc.HasExited)
+            {
+                Native.EnumWindows((h, l) =>
+                {
+                    uint wp;
+                    Native.GetWindowThreadProcessId(h, out wp);
+                    if (wp != (uint)pid || !Native.IsWindowVisible(h)) return true;
+                    if (Native.GetWindow(h, 4) != IntPtr.Zero) return true; // 有擁有者的（對話框、提示）不動
+                    sb.Length = 0;
+                    Native.GetWindowText(h, sb, sb.Capacity);
+                    if (sb.ToString() != title) Native.SetWindowText(h, title);
+                    if (big != null && iconed.Add(h))
+                    {
+                        Native.SendMessage(h, 0x80, new IntPtr(1), big.Handle);   // WM_SETICON ICON_BIG
+                        Native.SendMessage(h, 0x80, IntPtr.Zero, small.Handle);   // ICON_SMALL
+                    }
+                    return true;
+                }, IntPtr.Zero);
+                proc.WaitForExit(400);
+            }
+            return 0;
+        }
+
         static int Main(string[] args)
         {
             Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
@@ -1844,6 +1928,8 @@ namespace Easy2Link.Screen
                     return 0;
                 }
                 if (args.Length >= 1 && args[0] == "serve") return Serve();
+                if (args.Length >= 3 && args[0] == "hqhost") return HqHost(args[1], args[2]);
+                if (args.Length >= 3 && args[0] == "brand") return Brand(int.Parse(args[1]), args[2], args.Length > 3 ? args[3] : null);
                 if (args.Length >= 2 && args[0] == "bench")
                 {
                     // 測試用：bench <長邊> [cpuconv]：量轉換時間、印出畫面中央和平均的 Y/U/V

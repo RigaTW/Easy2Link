@@ -794,7 +794,7 @@ async function hqWatch(host, name) {
   $('hqClose').onclick = () => dlg.close();
   try {
     const r = await request({ type: 'hqWatch', host }, 'hq-started');
-    if ($('hqMsg')) $('hqMsg').innerHTML = `已經開始串流（${esc(r.resolution)}、${r.mbps} Mbps）。<br><b>結束：按 Ctrl＋Alt＋Shift＋Q</b>；Ctrl＋Alt＋Shift＋Z 可以切換滑鼠鍵盤要不要留在串流畫面裡。`;
+    if ($('hqMsg')) $('hqMsg').innerHTML = `已經開始串流（${esc(r.resolution)}、${r.mbps} Mbps）。<br><b>結束：按 Ctrl＋Alt＋Shift＋Q</b><br>Ctrl＋Alt＋Shift＋M：切換滑鼠模式（遠端桌面／遊戲）· Ctrl＋Alt＋Shift＋S：顯示畫質、延遲 · Ctrl＋Alt＋Shift＋X：切換全螢幕`;
   } catch (e) {
     if ($('hqMsg')) { $('hqMsg').className = 'err'; $('hqMsg').textContent = '失敗：' + e.message; }
   }
