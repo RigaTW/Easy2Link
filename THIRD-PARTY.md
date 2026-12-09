@@ -22,6 +22,8 @@ Easy2Link 本身以 [GPL-3.0](LICENSE) 授權。以下是它用到的第三方�
 |---|---|---|---|
 | [Sunshine](https://github.com/LizardByte/Sunshine) v2026.914 lite | 被看的電腦：擷取並編碼整個螢幕 | GPL-3.0 | 從 Sunshine 官方 GitHub Releases 下載，未修改 |
 | Easy2Link 高畫質觀看程式（以 [Moonlight](https://github.com/moonlight-stream/moonlight-qt) v6.2.0 修改） | 看的電腦：解碼、顯示、送出滑鼠鍵盤 | GPL-3.0 | 修改內容與建置腳本在 [`viewer/`](viewer)，建好的檔案放在本專案的 GitHub Releases；內含 Qt、FFmpeg、SDL 等元件，授權見 Moonlight 原始碼 |
+| [usbipd-win](https://github.com/dorssel/usbipd-win) v5.3.0 | USB 橋接：分享這台的 USB 裝置（開啟「USB 橋接」時安裝） | GPL-3.0 | 從官方 GitHub Releases 下載安裝檔，未修改 |
+| [usbip-win2](https://github.com/vadimgrn/usbip-win2) v0.9.8.1 | USB 橋接：使用其他電腦的 USB 裝置（第一次連接時安裝） | GPL-3.0 | 從官方 GitHub Releases 下載安裝檔，未修改 |
 
 
 ## 手機 App（Flutter）

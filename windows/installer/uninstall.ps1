@@ -18,9 +18,12 @@ schtasks.exe /query /tn 'Easy2Link\HQ' 2>$null | Out-Null
 if ($LASTEXITCODE -eq 0) { $hasTask = $true }
 $protected = Join-Path $env:ProgramFiles 'Easy2Link'
 $protectedHq = Join-Path $env:ProgramFiles 'Easy2Link HQ'
-if ($hasTask -or (Test-Path -LiteralPath $protected) -or (Test-Path -LiteralPath $protectedHq)) {
-    # 也刪掉區網高畫質的排程工作（Sunshine、Ctrl+Alt+Del）、程式資料夾、防火牆規則
-    $cmd = "foreach (`$t in 'Easy2Link\Screen', 'Easy2Link\HQ', 'Easy2Link\HQ-SAS') { schtasks.exe /end /tn `$t 2>`$null | Out-Null; schtasks.exe /delete /tn `$t /f 2>`$null | Out-Null }; Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath '$protected', '$protectedHq' -Recurse -Force -ErrorAction SilentlyContinue; Get-NetFirewallRule -DisplayName 'Easy2Link HQ*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule"
+$protectedUsb = Join-Path $env:ProgramFiles 'Easy2Link USB'
+$usbX = Join-Path $env:ProgramData 'Easy2Link\usb'
+if ($hasTask -or (Test-Path -LiteralPath $protected) -or (Test-Path -LiteralPath $protectedHq) -or (Test-Path -LiteralPath $protectedUsb)) {
+    # 也刪掉高畫質（Sunshine、Ctrl+Alt+Del）和 USB 橋接的排程工作、程式資料夾、防火牆規則
+    # （usbipd-win、usbip-win2 是另外安裝的開源程式，留給使用者在「已安裝的應用程式」自己移除）
+    $cmd = "foreach (`$t in 'Easy2Link\Screen', 'Easy2Link\HQ', 'Easy2Link\HQ-SAS', 'Easy2Link\USB') { schtasks.exe /end /tn `$t 2>`$null | Out-Null; schtasks.exe /delete /tn `$t /f 2>`$null | Out-Null }; Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath '$protected', '$protectedHq', '$protectedUsb', '$usbX' -Recurse -Force -ErrorAction SilentlyContinue; Get-NetFirewallRule -DisplayName 'Easy2Link HQ*', 'Easy2Link USB*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule"
     try { Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $cmd } catch {}
 }
 Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Easy2Link' -Recurse -ErrorAction SilentlyContinue

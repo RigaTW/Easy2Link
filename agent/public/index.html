@@ -106,6 +106,13 @@
   .host h2 .hqbtn { height:28px; padding:0 12px 0 10px; display:inline-flex; align-items:center; gap:6px; border-radius:14px; font-size:12.5px; font-weight:600; background:var(--tonal); color:var(--accent-fg); }
   .host h2 .hqbtn:hover:not(:disabled) { background:var(--tonal-hover); }
   .host h2 .hqbtn svg { width:15px; height:15px; stroke-width:2; }
+  .host h2 .hqbtn + .hqbtn { margin-left:6px; }
+  .usblist { display:flex; flex-direction:column; gap:6px; margin:4px 0 10px; max-height:46vh; overflow:auto; }
+  .usbrow { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border-radius:10px; background:var(--fill); }
+  .usbrow.off { opacity:.55; }
+  .usbname { display:flex; flex-direction:column; min-width:0; }
+  .usbname small { color:var(--muted); font-size:12px; }
+  .usbrow button { flex:none; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(236px,1fr)); gap:20px 16px; }
   /* 縮圖就是卡片：不加外框、不加陰影 */
   .card { display:flex; flex-direction:column; gap:2px; border-radius:12px; background:none; outline:none; }
@@ -346,6 +353,7 @@ async function onMessage(m) {
   if (m.type === 'thumb') return gotThumb(m);
   if (m.type === 'alert') return gotAlert(m.alert);
   if (m.type === 'hq-status') { const el = $('hqMsg'); if (el) el.textContent = m.text; return; }
+  if (m.type === 'usb-progress') { for (const id of ['usbMsg', 'sUsbMsg']) if ($(id)) $(id).textContent = m.text; return; }
   for (const [k, p] of pending) if (p.expect === m.type) { pending.delete(k); p.resolve(m); break; }
   if (m.type === 'hello') {
     // 程式更新後（版本變了）自動重新載入，才會用到新版的控制台
@@ -499,7 +507,8 @@ function render() {
     const title = friend
       ? (h.devices.length ? `${esc(h.friend.name)} 分享給你 <small>${esc(h.name)}</small>` : `${esc(h.friend.name)} <small>好友</small>`)
       : `${esc(h.name)} <small>${h.self ? '這台電腦，' : ''}${on}／${emus(h).length} 台可連線</small>` +
-        (admin && me.local && !h.self && !h.error ? `<button class="hqbtn" data-hq="${esc(h.id)}" data-hqname="${esc(h.name)}" title="看這台電腦的整個螢幕：60fps、畫質高、延遲低。同一個區網直接連；不在同一個區網時，兩台都要登入同一個 Tailscale">${ICON_HQ}高畫質</button>` : '');
+        (admin && me.local && !h.self && !h.error ? `<button class="hqbtn" data-hq="${esc(h.id)}" data-hqname="${esc(h.name)}" title="看這台電腦的整個螢幕：60fps、畫質高、延遲低。同一個區網直接連；不在同一個區網時，兩台都要登入同一個 Tailscale">${ICON_HQ}高畫質</button>` : '') +
+        (admin && me.local && !h.self && !h.error ? `<button class="hqbtn" data-usb="${esc(h.id)}" data-usbname="${esc(h.name)}" title="把這台電腦插著的 USB 裝置（隨身碟、讀卡機、加密狗…）接到這台用">${ICON_USB}USB</button>` : '');
     return `<section class="host" id="host-${mine.indexOf(h)}"><h2>${title}</h2>
       ${h.error ? `<p class="err">${esc(h.error)}</p>` : ''}
       ${cards ? `<div class="grid">${cards}</div>` : h.error ? '' : `<p class="muted">${friend ? '還沒有分享模擬器給你' : '沒有找到雷電或 MuMu 模擬器'}</p>`}</section>`;
@@ -644,6 +653,8 @@ document.addEventListener('click', (e) => { if (!e.target.closest('#menu') && !e
 $('list').addEventListener('click', async (e) => {
   const hqb = e.target.closest('[data-hq]');
   if (hqb) return hqWatch(hqb.dataset.hq, hqb.dataset.hqname);
+  const usbb = e.target.closest('[data-usb]');
+  if (usbb) return usbDialog(usbb.dataset.usb, usbb.dataset.usbname);
   const w = e.target.closest('[data-watch]');
   if (w) return watch(JSON.parse(w.dataset.watch));
   const more = e.target.closest('[data-more]');
@@ -807,6 +818,68 @@ $('alertsBtn').onclick = async () => {
 
 // ---------- 高畫質：Sunshine（那台）＋ 高畫質觀看程式（這台），區網直連或透過 Tailscale ----------
 const ICON_HQ = '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M8.5 8.5v5M8.5 11h3M11.5 8.5v5M14.5 8.5h1.5a2 2 0 0 1 2 2v1a2 2 0 0 1-2 2h-1.5z"/></svg>';
+const ICON_USB = '<svg class="i" viewBox="0 0 24 24"><path d="M12 2.5v14.5M9.5 5.5 12 2.5l2.5 3M12 14l-4.5-2.6V8.5M12 16l4.5-2.6V10"/><circle cx="12" cy="19.2" r="2.2"/><rect x="6.3" y="6.3" width="2.4" height="2.4" rx=".4"/><circle cx="16.5" cy="8.8" r="1.3"/></svg>';
+
+/** USB 橋接：列出那台電腦的 USB 裝置，連接到這台／中斷。 */
+async function usbDialog(host, name) {
+  openDialog(`<h3>${esc(name)} 的 USB 裝置</h3>
+    <p class="muted" id="usbMsg">讀取中…</p><div id="usbList" class="usblist"></div>
+    <p class="hqnote">連接後，裝置在「${esc(name)}」上會暫時不能用，像是拔下來插到這台；中斷就還回去。鍵盤、滑鼠、藍牙不能分享。</p>
+    <div class="row" style="justify-content:flex-end"><button id="usbClose">關閉</button></div>`);
+  $('usbClose').onclick = () => dlg.close();
+  let st = null;
+  const busy = (on) => $('usbList').querySelectorAll('button').forEach((b) => (b.disabled = on));
+  async function load() {
+    let r;
+    try {
+      [st, r] = await Promise.all([request({ type: 'usbStatus' }, 'usb-status'), request({ type: 'usbList', host }, 'usb-list')]);
+    } catch (e) { $('usbMsg').textContent = e.message; return; }
+    if (!$('usbList')) return;
+    if (!st.enabled) {
+      $('usbMsg').textContent = '這台還沒打開 USB 橋接，打開後才能連接其他電腦的 USB。';
+      $('usbList').innerHTML = '<div class="row"><button class="primary" id="usbOn">打開這台的 USB 橋接</button></div>';
+      $('usbOn').onclick = async () => {
+        $('usbOn').disabled = true;
+        try { await request({ type: 'setSettings', usb: true }, 'settings-ok'); send({ type: 'hello' }); await load(); }
+        catch (e) { $('usbMsg').textContent = e.message; if ($('usbOn')) $('usbOn').disabled = false; }
+      };
+      return;
+    }
+    if (!r.enabled) { $('usbMsg').textContent = `「${name}」沒有開啟 USB 橋接：在那台的「設定 → USB 橋接」打開。`; $('usbList').innerHTML = ''; return; }
+    if (!r.installed) { $('usbMsg').textContent = `「${name}」還不能分享 USB：那台的元件沒裝好（在那台的「設定」把 USB 橋接關掉再打開，並按「是」），或那台裝了 VirtualBox／模擬器而不分享。`; $('usbList').innerHTML = ''; return; }
+    const mine = st.attachments.filter((a) => a.host === host);
+    const devs = r.devices.slice().sort((a, b) => a.blocked - b.blocked);
+    $('usbMsg').textContent = devs.length ? `${devs.filter((d) => !d.blocked).length} 個可以連接的裝置` : '那台沒有插著 USB 裝置';
+    $('usbList').innerHTML = devs.map((d) => {
+      const att = mine.find((a) => a.busid === d.busid);
+      const other = d.shared && d.inUse && d.client && d.client !== me.name;
+      const state = att ? `已接到這台` : d.blocked ? '不能分享' : d.otherUse ? '被其他程式使用中' : other ? `${esc(d.client)} 使用中` : '';
+      const btn = att ? `<button data-udet="${esc(d.busid)}">中斷</button>`
+        : !d.blocked && !d.otherUse && !other ? `<button class="primary" data-uatt="${esc(d.busid)}" data-uname="${esc(d.name)}">連接</button>` : '';
+      return `<div class="usbrow${d.blocked ? ' off' : ''}"><span class="usbname">${esc(d.name)}<small>${state}</small></span>${btn}</div>`;
+    }).join('');
+    $('usbList').querySelectorAll('[data-uatt]').forEach((b) => (b.onclick = async () => {
+      busy(true);
+      try {
+        if (!st.installed.client || !st.installed.task) {
+          if (!confirm('第一次使用要在這台安裝 USB 橋接元件（usbip-win2，開源、驅動有微軟簽章），需要按一次「是」。\n\n安裝時這台所有 USB 3.0 的裝置會斷線一兩秒再自動接回（包括鍵盤滑鼠），請先存好檔案、離開遊戲中的重要操作。\n\n要安裝嗎？')) { busy(false); return; }
+          await request({ type: 'usbInstall', parts: ['client'] }, 'usb-installed');
+        }
+        await request({ type: 'usbAttach', host, busid: b.dataset.uatt, name: b.dataset.uname }, 'usb-attached');
+        $('usbMsg').textContent = `已連接「${b.dataset.uname}」：這台會像剛插上一樣出現這個裝置。`;
+      } catch (e) { $('usbMsg').textContent = e.message; }
+      await load(); busy(false);
+    }));
+    $('usbList').querySelectorAll('[data-udet]').forEach((b) => (b.onclick = async () => {
+      busy(true);
+      try { await request({ type: 'usbDetach', host, busid: b.dataset.udet }, 'usb-detached'); $('usbMsg').textContent = '已中斷，裝置還給那台了。'; }
+      catch (e) { $('usbMsg').textContent = e.message; }
+      await load(); busy(false);
+    }));
+  }
+  load();
+}
+
 async function hqWatch(host, name) {
   openDialog(`<h3>高畫質：${esc(name)}</h3>
     <p class="muted">看那台電腦的整個螢幕，60fps、畫質高、延遲低。同一個區網會直接連，不在同一個區網就透過 Tailscale。</p>
@@ -1513,6 +1586,8 @@ $('settingsBtn').onclick = async () => {
     <div class="panel" style="padding:10px 12px;margin:8px 0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
       <span>版本 <b>${esc(s.version)}</b> <small class="muted" id="uMsg"></small></span>
       <button id="uCheck">檢查更新</button></div>
+      <div class="panel" style="padding:10px 12px;margin:8px 0"><label style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" id="sUsb" ${s.usb ? 'checked' : ''} style="width:auto"><b>USB 橋接</b></label>
+      <small class="muted" id="sUsbMsg" style="display:block;margin-top:4px">讓同群組的電腦接這台插著的 USB 裝置（隨身碟、讀卡機、加密狗、印表機），這台也能接其他電腦的。打開時會安裝開源的 usbipd-win，要按一次「是」。<br>裝了 Oracle VirtualBox 的電腦不能分享自己的 USB（會跟 VirtualBox 的 USB 驅動衝突），但仍然可以連接其他電腦的 USB。</small></div>
       <label style="display:flex;gap:8px;align-items:center;margin:8px 0 0"><input type="checkbox" id="uAuto" ${s.autoUpdate !== false ? 'checked' : ''} style="width:auto">自動更新（有新版時自動下載安裝，Easy2Link 會重新啟動）</label>
       <div id="gVers" class="muted" style="margin-top:8px;font-size:12px"></div></div>
     <div class="row" style="justify-content:space-between">
@@ -1534,6 +1609,27 @@ $('settingsBtn').onclick = async () => {
     ? '有新版會自動更新（同群組的電腦、GitHub）'
     : '自動更新已關閉：有新版時會在這裡提示，按「檢查更新」才安裝');
   uHint();
+  $('sUsb').onchange = async () => {
+    const on = $('sUsb').checked, el = $('sUsbMsg');
+    $('sUsb').disabled = true;
+    try {
+      await request({ type: 'setSettings', usb: on }, 'settings-ok');
+      if (on) {
+        const st = await request({ type: 'usbStatus' }, 'usb-status');
+        let notice = '';
+        if (!st.installed.server || !st.installed.task) {
+          el.textContent = '正在安裝，請在這台按「是」…';
+          notice = (await request({ type: 'usbInstall', parts: ['server'] }, 'usb-installed')).notice || '';
+        }
+        el.textContent = notice ? `已開啟（只能連接其他電腦的 USB）：${notice}` : '已開啟：同群組的電腦可以在這台的卡片上按「USB」接這台的裝置。';
+      } else el.textContent = '已關閉：分享出去的裝置都收回來了，接著的遠端裝置也已經中斷。';
+    } catch (e) {
+      el.textContent = e.message;
+      if (on) { $('sUsb').checked = false; request({ type: 'setSettings', usb: false }, 'settings-ok').catch(() => {}); }
+    }
+    $('sUsb').disabled = false;
+    send({ type: 'hello' });
+  };
   $('uAuto').onchange = async () => {
     uHint();
     try { await request({ type: 'setSettings', autoUpdate: $('uAuto').checked }, 'settings-ok'); } catch (e) { $('uMsg').textContent = e.message; }

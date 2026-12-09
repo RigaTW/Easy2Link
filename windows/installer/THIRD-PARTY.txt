@@ -12,4 +12,6 @@ Easy2Link 使用的第三方開源元件
 - Microsoft WebView2 SDK (Microsoft.Web.WebView2.*.dll, WebView2Loader.dll) — BSD 3-Clause License，授權全文見 WebView2-LICENSE.txt
 - Easy2Link 高畫質觀看程式（第一次使用時下載）— 以 Moonlight 修改，GNU GPL v3.0 — https://github.com/moonlight-stream/moonlight-qt
 - Sunshine（第一次使用時下載）— GNU GPL v3.0 — https://github.com/LizardByte/Sunshine
+- usbipd-win（開啟 USB 橋接時下載安裝）— GNU GPL v3.0 — https://github.com/dorssel/usbipd-win
+- usbip-win2（第一次連接 USB 裝置時下載安裝）— GNU GPL v3.0 — https://github.com/vadimgrn/usbip-win2
 - 其餘 node_modules 內套件的授權見各自資料夾中的 LICENSE 檔

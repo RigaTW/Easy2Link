@@ -18,9 +18,10 @@ import { PeerDirectory, localAddresses, openPeer, peerRequest } from './peers.js
 import { thumbnail } from './thumb.js';
 import { DEFAULT_UPDATE_REPO, INSTALLED, Updater } from './update.js';
 import * as hq from './hq.js';
+import * as usb from './usb.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.32';
+export const VERSION = '0.9.36';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -325,6 +326,11 @@ wss.on('connection', (ws, req) => {
     ws.close(4001, 'unauthorized');
     return;
   }
+  // USB 橋接的資料通道：同群組的電腦（群組密鑰驗證過）轉送到這台本機的 usbipd
+  if (url.searchParams.get('usb') === '1') {
+    if ((role !== 'member' && role !== 'admin') || config.usb !== true || process.platform !== 'win32') return ws.close(4003, 'usb off');
+    return usb.serveTunnel(ws);
+  }
   attachClient(ws, { local, role, guest, allowRelay: url.searchParams.get('relay') !== '0', via: 'lan', lan: isLanAddr(req.socket.remoteAddress) });
 });
 
@@ -395,7 +401,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
             via,
             ...(role === 'none' ? {} : { id: config.id, name: config.name, group: groupInfo(), nostr: nostrPubs(role), relays: config.relays }),
             ...(role === 'admin' || role === 'member' ? { app: updater.appInfo(), platform: process.platform } : {}),
-            ...(role === 'admin' ? { phones: config.phonesPaired || 0, autoLdAdb: config.autoLdAdb !== false } : {}),
+            ...(role === 'admin' ? { phones: config.phonesPaired || 0, autoLdAdb: config.autoLdAdb !== false, usb: config.usb === true } : {}),
             ...(role === 'guest' ? { guest: { device: guest.device, deviceName: guest.deviceName, mode: guest.mode, label: guest.label } } : {}),
           });
           break;
@@ -547,6 +553,80 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
           send({ type: 'hq-state', ...st, ...(await hq.primaryDisplay().then((d) => ({ hz: d.hz, width: d.w, height: d.h }))), paired: st.ready ? await hq.isPaired(String(m.client || '')).catch(() => false) : false });
           break;
         }
+        // ---------- USB 橋接 ----------
+        // 某台電腦的 USB 裝置（這台或同群組的另一台）
+        case 'usbList': {
+          need('admin', 'member');
+          const r = await onHost(
+            m,
+            'usb-list',
+            async () => {
+              if (config.usb !== true || process.platform !== 'win32') return { enabled: false, devices: [] };
+              return { enabled: true, installed: usb.installed().server, devices: await usb.listDevices() };
+            },
+            ({ type, host, ...x }) => x,
+            30000,
+          );
+          send({ type: 'usb-list', host: m.host || config.id, ...r });
+          break;
+        }
+        // 同群組的電腦要用這台的裝置／用完了
+        case 'usbBind':
+        case 'usbUnbind': {
+          need('admin', 'member');
+          if (config.usb !== true) throw new Error(`「${config.name}」沒有開啟 USB 橋接`);
+          if (m.type === 'usbBind') await usb.bindDevice(String(m.busid || ''), String(m.client || '').slice(0, 60) || '其他電腦');
+          else await usb.unbindDevice(String(m.busid || ''));
+          send({ type: m.type === 'usbBind' ? 'usb-bound' : 'usb-unbound', busid: m.busid });
+          break;
+        }
+        case 'usbStatus':
+          need('admin');
+          send({ type: 'usb-status', enabled: config.usb === true, installed: usb.installed(), attachments: usb.attachments() });
+          break;
+        case 'usbInstall': {
+          need('admin');
+          const parts = (Array.isArray(m.parts) ? m.parts : []).filter((x) => x === 'server' || x === 'client');
+          try {
+            await usb.install(parts, (text) => send({ type: 'usb-progress', text }));
+          } catch (e) {
+            // 有 VirtualBox 的電腦不裝分享端，但開關照樣打開（還是能連接其他電腦的 USB）
+            if (e.code !== 'vbox') throw e;
+            send({ type: 'usb-installed', installed: usb.installed(), notice: e.message });
+            break;
+          }
+          send({ type: 'usb-installed', installed: usb.installed() });
+          break;
+        }
+        case 'usbAttach': {
+          need('admin');
+          needGroup();
+          if (config.usb !== true) throw new Error('這台沒有開啟 USB 橋接（設定 → USB 橋接）');
+          const peer = directory.find(String(m.host || ''));
+          if (!peer) throw new Error('找不到那台電腦');
+          const busid = String(m.busid || '');
+          const secret = config.group.secret;
+          send({ type: 'usb-progress', text: `請「${peer.name}」分享這個裝置…` });
+          await peerRequest(peer, secret, { type: 'usbBind', busid, client: config.name }, 'usb-bound', 60000);
+          send({ type: 'usb-progress', text: '連接到這台…' });
+          try {
+            const a = await usb.attach(peer, secret, { host: peer.id, hostName: peer.name, busid, name: String(m.name || 'USB 裝置').slice(0, 120) });
+            send({ type: 'usb-attached', ...a });
+          } catch (e) {
+            peerRequest(peer, secret, { type: 'usbUnbind', busid }, 'usb-unbound', 30000).catch(() => {});
+            throw e;
+          }
+          break;
+        }
+        case 'usbDetach': {
+          need('admin');
+          const a = await usb.detach(String(m.host || ''), String(m.busid || ''));
+          const peer = directory.find(String(m.host || ''));
+          if (peer && config.group) peerRequest(peer, config.group.secret, { type: 'usbUnbind', busid: m.busid }, 'usb-unbound', 30000).catch(() => {});
+          send({ type: 'usb-detached', host: m.host, busid: m.busid, ok: a?.ok !== false });
+          break;
+        }
+
         case 'tailscaleStatus':
           need('admin');
           send({ type: 'tailscale', ...(await tailscaleStatus()) });
@@ -807,6 +887,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
             dataDir: DATA_DIR,
             version: VERSION,
             autoUpdate: config.autoUpdate !== false,
+            usb: config.usb === true,
             qualities: Object.keys(QUALITIES),
           });
           break;
@@ -816,6 +897,14 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
           if (typeof m.name === 'string' && m.name.trim()) patch.name = m.name.trim().slice(0, 40);
           if (Array.isArray(m.peers)) patch.peers = m.peers.map(String).map((s) => s.trim()).filter(Boolean);
           if (typeof m.autoUpdate === 'boolean') patch.autoUpdate = m.autoUpdate;
+          if (typeof m.usb === 'boolean') {
+            patch.usb = m.usb;
+            // 關掉：分享出去的收回來、接著的拔掉
+            if (!m.usb) {
+              usb.unbindAll().catch(() => {});
+              for (const a of usb.attachments()) usb.detach(a.host, a.busid).catch(() => {});
+            }
+          }
           saveConfig(patch);
           directory.announce();
           send({ type: 'settings-ok' });
@@ -1029,6 +1118,14 @@ server.listen(config.port, '0.0.0.0', () => {
   friends.startRetry();
   monitor.start();
   updater.start();
+  // USB 橋接：上次留下的分享和連接都清掉；沒人在用的分享定時收回
+  if (process.platform === 'win32') {
+    if (config.usb === true) usb.unbindAll().then(() => usb.resetClient()).catch(() => {});
+    // 執行中才打開開關的也要定時收回
+    setInterval(() => {
+      if (config.usb === true && usb.installed().task) usb.sweepIdle().catch(() => {});
+    }, 30000).unref();
+  }
   upnp?.start().then(() => console.log('UPnP:', JSON.stringify(upnp.status))).catch(() => {});
   console.log(`Easy2Link ${VERSION} 已啟動：${config.name}，port ${config.port}`);
   console.log(`群組: ${config.group ? config.group.name : '（尚未建立）'}`);
