@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 
 $Upstream = 'https://github.com/moonlight-stream/moonlight-qt.git'
 $Tag = 'v6.2.0'
-$Version = '6.2.0-e2l.4'   # 改了 patch 就加一
+$Version = '6.2.0-e2l.6'   # 改了 patch 就加一
 
 $Root = Split-Path $PSScriptRoot -Parent
 $Src = Join-Path $Work 'moonlight-qt'
@@ -38,6 +38,8 @@ git -C $Src reset -q --hard $Tag
 git -C $Src -c core.autocrlf=false apply --whitespace=nowarn (Join-Path $PSScriptRoot 'easy2link.patch')
 if ($LASTEXITCODE -ne 0) { throw '套用 easy2link.patch 失敗' }
 Copy-Item (Join-Path $Root 'windows\tray\Easy2Link.ico') (Join-Path $Src 'app\easy2link.ico') -Force
+# 連線畫面用的圖示（和控制台同一張）
+Copy-Item (Join-Path $Root 'agent\public\icon.png') (Join-Path $Src 'app\res\e2l-icon.png') -Force
 if (-not (Test-Path (Join-Path $Src 'libs\windows\lib\x64'))) {
     Write-Host '== 下載 Moonlight 的預先編譯相依元件（FFmpeg、SDL 等）'
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Src 'setup-deps.ps1')

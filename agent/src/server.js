@@ -20,7 +20,7 @@ import { DEFAULT_UPDATE_REPO, INSTALLED, Updater } from './update.js';
 import * as hq from './hq.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.30';
+export const VERSION = '0.9.32';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -544,7 +544,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
           if (process.platform !== 'win32') throw new Error('高畫質目前只支援 Windows 電腦');
           if (m.type === 'hqStart') hq.startSunshine(config.name).catch(() => {});
           const st = hq.sunshineState();
-          send({ type: 'hq-state', ...st, hz: await hq.primaryHz(), paired: st.ready ? await hq.isPaired(String(m.client || '')).catch(() => false) : false });
+          send({ type: 'hq-state', ...st, ...(await hq.primaryDisplay().then((d) => ({ hz: d.hz, width: d.w, height: d.h }))), paired: st.ready ? await hq.isPaired(String(m.client || '')).catch(() => false) : false });
           break;
         }
         case 'tailscaleStatus':
@@ -618,13 +618,22 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
           status('開始串流…');
           const wan = isTailscaleAddress(addr);
           if (wan) status(`透過 Tailscale 連線到「${who}」…`);
+          // 那台螢幕的解析度（0.9.31 以前的版本不會在 hq-state 回報，改問螢幕清單）
+          let remoteRes = st.width && st.height ? { w: Number(st.width), h: Number(st.height) } : null;
+          if (!remoteRes) {
+            try {
+              const mons = (await peerRequest(peer, secret, { type: 'monitorList' }, 'monitors', 8000)).monitors || [];
+              const p0 = mons.find((x) => x.primary) || mons[0];
+              if (p0?.width && p0?.height) remoteRes = { w: p0.width, h: p0.height };
+            } catch {}
+          }
           const r = await hq.moonlightStream(addr, status, embed, (cmd) => {
             if (cmd === 'SAS') {
               peerRequest(peer, secret, { type: 'hqSas', client }, 'hq-sas', 15000)
                 .then(() => console.log(`高畫質：已在「${who}」送出 Ctrl+Alt+Del`))
                 .catch((e) => console.log(`高畫質：Ctrl+Alt+Del 失敗：${e.message}`));
             }
-          }, { wan, remoteHz: Number(st.hz) || 60 });
+          }, { wan, remoteHz: Number(st.hz) || 60, remoteRes });
           send({ type: 'hq-started', name: who, via: wan ? 'tailscale' : 'lan', ...r });
           break;
         }

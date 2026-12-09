@@ -26,9 +26,9 @@ const TOOLS = {
   // viewer/build.ps1 建出來的，放在 Easy2Link 的 GitHub Releases
   viewer: {
     name: '高畫質觀看程式',
-    url: 'https://github.com/RigaTW/Easy2Link/releases/download/v0.9.30/e2l-viewer-6.2.0-e2l.4.zip',
-    sha256: '1196d29e78872d85ce98ee57dcdfff2c15eca7438eb2660e07efd8e562d3dd76',
-    dir: 'viewer-6.2.0-e2l.4',
+    url: 'https://github.com/RigaTW/Easy2Link/releases/download/v0.9.32/e2l-viewer-6.2.0-e2l.6.zip',
+    sha256: '22c2573fd7494093b651f0c9be0cd542365a8715577d53ab67ee9b5194cd32d9',
+    dir: 'viewer-6.2.0-e2l.6',
     exe: 'Moonlight.exe',
     mb: 55,
   },
@@ -124,6 +124,7 @@ function sunshineConfig(name, dir) {
     `log_path = ${p('sunshine.log')}`,
     'origin_web_ui_allowed = pc', // 網頁管理只開放本機
     'upnp = disabled', // 不要在路由器上開對外的連接埠：只在區網用
+    'system_tray = disabled', // 被看的電腦不顯示 Sunshine 的系統匣圖示和「開始串流」通知
     'nvenc_opengl_vulkan_on_dxgi = disabled', // 不要修改 NVIDIA 驅動程式的全域設定（會影響模擬器等 OpenGL 程式）
   ].join('\n') + '\n';
   const apps = JSON.stringify({ env: {}, apps: [{ name: 'Desktop', 'image-path': 'desktop.png' }] });
@@ -531,25 +532,39 @@ function bestResolution() {
     .then((list) => {
       const arr = typeof list === 'string' ? JSON.parse(list) : list;
       const m = (arr || []).find((x) => x.primary) || (arr || [])[0];
-      return m?.width && m?.height ? { w: m.width, h: m.height, hz: m.hz > 1 ? m.hz : 60 } : null;
+      return m?.width && m?.height ? { w: m.width, h: m.height, hz: normHz(m.hz) } : null;
     })
     .catch(() => null);
 }
 
-/** 這台主螢幕的更新率（被看的電腦回報給看的電腦，用來決定每秒幾張）。 */
-export async function primaryHz() {
-  return (await bestResolution())?.hz || 60;
+/** Windows 回報的更新率是無條件捨去的整數：59.94Hz 會變成 59。
+ *  串流要求 59 張、螢幕實際出 59.94 張，每秒會丟一張而一頓一頓，所以補回整數。 */
+function normHz(hz) {
+  const n = Number(hz) || 60;
+  return { 23: 24, 29: 30, 47: 48, 59: 60, 71: 72, 74: 75, 89: 90, 99: 100, 119: 120, 143: 144, 164: 165, 239: 240 }[n] || (n > 1 ? n : 60);
+}
+
+/** 這台主螢幕的解析度和更新率（被看的電腦回報給看的電腦，用來決定解析度和每秒幾張）。 */
+export async function primaryDisplay() {
+  return (await bestResolution()) || { w: 1920, h: 1080, hz: 60 };
 }
 
 /** 開始串流：解析度跟這台的主螢幕一樣，位元率照 Moonlight 的建議值。
  *  embed：Easy2Link 控制台視窗裡放串流畫面的視窗代碼，有的話嵌在裡面，沒有就自己開全螢幕無邊框視窗。
  *  視窗標題、圖示、上方工具列都由觀看程式自己處理。 */
-export async function moonlightStream(address, onStatus = () => {}, embed = 0, onCommand = () => {}, { wan = false, remoteHz = 60 } = {}) {
+export async function moonlightStream(address, onStatus = () => {}, embed = 0, onCommand = () => {}, { wan = false, remoteHz = 60, remoteRes = null } = {}) {
   const exe = await viewerExe(onStatus);
-  const r = (await bestResolution()) || { w: 1920, h: 1080, hz: 60 };
+  const mine = (await bestResolution()) || { w: 1920, h: 1080, hz: 60 };
+  // 解析度：用被看那台螢幕本來的解析度（放大成這台的 4K 只是浪費編碼和頻寬）；比這台螢幕大才縮小到放得下
+  const r = { ...mine };
+  if (remoteRes?.w > 0 && remoteRes?.h > 0) {
+    const k = Math.min(1, mine.w / remoteRes.w, mine.h / remoteRes.h);
+    r.w = Math.round((remoteRes.w * k) / 2) * 2;
+    r.h = Math.round((remoteRes.h * k) / 2) * 2;
+  }
   // 每秒幾張：兩台螢幕更新率比較低的那個（那台螢幕只畫 60 張，要再多也沒有；這台只顯示得出 60 張也一樣）
   // 經過 Tailscale（外網）最多 60，頻寬才夠
-  let fps = Math.max(30, Math.min(240, r.hz || 60, remoteHz || 60));
+  let fps = Math.max(30, Math.min(240, mine.hz || 60, normHz(remoteHz)));
   if (wan) fps = Math.min(fps, 60);
   const px = r.w * r.h;
   // 位元率照解析度，再依每秒張數加：60fps 的基準，120fps 約 1.6 倍

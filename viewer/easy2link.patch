@@ -56,22 +56,419 @@ index 96177da..641f929 100644
  
      // Start the delayed flush thread to handle saveHosts() calls
      m_DelayedFlushThread = new DelayedFlushThread(this);
+diff --git a/app/cli/pair.cpp b/app/cli/pair.cpp
+index 2012166..f35dccd 100644
+--- a/app/cli/pair.cpp
++++ b/app/cli/pair.cpp
+@@ -77,7 +77,7 @@ public:
+             if (m_State == StateSeekComputer) {
+                 if (event.computer->pairState == NvComputer::PS_PAIRED) {
+                     m_State = StateFailure;
+-                    QString msg = QObject::tr("%1 is already paired").arg(event.computer->name);
++                    QString msg = QString::fromUtf8("已經和 %1 配對過了").arg(event.computer->name);
+                     emit q->failed(msg);
+                 }
+                 else {
+@@ -106,7 +106,7 @@ public:
+         case Event::Timedout:
+             if (m_State == StateSeekComputer) {
+                 m_State = StateFailure;
+-                emit q->failed(QObject::tr("Failed to connect to %1").arg(m_ComputerName));
++                emit q->failed(QString::fromUtf8("連不到 %1：請確認那台電腦開著，而且 Easy2Link 正在執行").arg(m_ComputerName));
+             }
+             break;
+         }
+diff --git a/app/cli/startstream.cpp b/app/cli/startstream.cpp
+index 5f79b55..a5dc0e3 100644
+--- a/app/cli/startstream.cpp
++++ b/app/cli/startstream.cpp
+@@ -86,8 +86,7 @@ public:
+                     emit q->searchingApp();
+                 } else {
+                     m_State = StateFailure;
+-                    QString msg = QObject::tr("Computer %1 has not been paired. "
+-                                              "Please open Moonlight to pair before streaming.")
++                    QString msg = QString::fromUtf8("還沒有和 %1 配對，請在 Easy2Link 重新按一次「高畫質」")
+                             .arg(event.computer->name);
+                     emit q->failed(msg);
+                 }
+@@ -123,18 +122,18 @@ public:
+         case Event::AppQuitCompleted:
+             if (m_State == StateSeekApp && !event.errorMessage.isEmpty()) {
+                 m_State = StateFailure;
+-                emit q->failed(QObject::tr("Quitting app failed, reason: %1").arg(event.errorMessage));
++                emit q->failed(QString::fromUtf8("結束那台電腦的串流失敗：%1").arg(event.errorMessage));
+             }
+             break;
+         // Occurs when computer or app search timed out
+         case Event::Timedout:
+             if (m_State == StateSeekComputer) {
+                 m_State = StateFailure;
+-                emit q->failed(QObject::tr("Failed to connect to %1").arg(m_ComputerName));
++                emit q->failed(QString::fromUtf8("連不到 %1：請確認那台電腦開著，而且 Easy2Link 正在執行").arg(m_ComputerName));
+             }
+             if (m_State == StateSeekApp) {
+                 m_State = StateFailure;
+-                emit q->failed(QObject::tr("Failed to find application %1").arg(m_AppName));
++                emit q->failed(QString::fromUtf8("那台電腦的串流程式沒有準備好（找不到 %1），請再按一次「高畫質」").arg(m_AppName));
+             }
+             break;
+         }
+diff --git a/app/gui/CliPair.qml b/app/gui/CliPair.qml
+index 7ac7dd0..d19f66f 100644
+--- a/app/gui/CliPair.qml
++++ b/app/gui/CliPair.qml
+@@ -5,11 +5,11 @@ import ComputerManager 1.0
+ 
+ Item {
+     function onSearchingComputer() {
+-        stageLabel.text = qsTr("Establishing connection to PC...")
++        stageIndicator.text = "正在連線到那台電腦…"
+     }
+ 
+     function onPairing(pcName, pin) {
+-        stageLabel.text = qsTr("Pairing... Please enter '%1' on %2.").arg(pin).arg(pcName)
++        stageIndicator.text = "第一次連線，正在和 " + pcName + " 配對…"
+     }
+ 
+     function onFailed(message) {
+@@ -46,24 +46,9 @@ Item {
+         }
+     }
+ 
+-    Row {
+-        anchors.centerIn: parent
+-        spacing: 5
++    E2LLoading {
+         id: stageIndicator
+-
+-        BusyIndicator {
+-            id: stageSpinner
+-            running: visible
+-        }
+-
+-        Label {
+-            id: stageLabel
+-            height: stageSpinner.height
+-            font.pointSize: 20
+-            verticalAlignment: Text.AlignVCenter
+-
+-            wrapMode: Text.Wrap
+-        }
++        text: "正在連線…"
+     }
+ 
+     ErrorMessageDialog {
+@@ -78,7 +63,7 @@ Item {
+         id: pairCompleteDialog
+         closePolicy: Popup.CloseOnEscape
+ 
+-        text:qsTr("Pairing completed successfully")
++        text: "配對完成"
+         standardButtons: Dialog.Ok
+         onClosed: {
+             Qt.quit()
+diff --git a/app/gui/CliStartStreamSegue.qml b/app/gui/CliStartStreamSegue.qml
+index cc1be12..b3d4eea 100644
+--- a/app/gui/CliStartStreamSegue.qml
++++ b/app/gui/CliStartStreamSegue.qml
+@@ -5,11 +5,11 @@ import ComputerManager 1.0
+ 
+ Item {
+     function onSearchingComputer() {
+-        stageLabel.text = qsTr("Establishing connection to PC...")
++        loading.text = "正在連線到那台電腦…"
+     }
+ 
+     function onSearchingApp() {
+-        stageLabel.text = qsTr("Loading app list...")
++        loading.text = "準備畫面…"
+     }
+ 
+     function onSessionCreated(appName, session) {
+@@ -46,23 +46,9 @@ Item {
+         }
+     }
+ 
+-    Row {
+-        anchors.centerIn: parent
+-        spacing: 5
+-
+-        BusyIndicator {
+-            id: stageSpinner
+-            running: visible
+-        }
+-
+-        Label {
+-            id: stageLabel
+-            height: stageSpinner.height
+-            font.pointSize: 20
+-            verticalAlignment: Text.AlignVCenter
+-
+-            wrapMode: Text.Wrap
+-        }
++    E2LLoading {
++        id: loading
++        text: "正在連線…"
+     }
+ 
+     ErrorMessageDialog {
+@@ -75,7 +61,7 @@ Item {
+ 
+     NavigableMessageDialog {
+         id: quitAppDialog
+-        text:qsTr("Are you sure you want to quit %1? Any unsaved progress will be lost.").arg(appName)
++        text: "那台電腦正在串流 " + appName + "，要結束它並重新開始嗎？"
+         standardButtons: Dialog.Yes | Dialog.No
+         property string appName : ""
+ 
+diff --git a/app/gui/E2LLoading.qml b/app/gui/E2LLoading.qml
+new file mode 100644
+index 0000000..9daad88
+--- /dev/null
++++ b/app/gui/E2LLoading.qml
+@@ -0,0 +1,81 @@
++import QtQuick 2.0
++import QtQuick.Controls 2.2
++
++// Easy2Link 的連線畫面：圖示、一行狀態、細進度條、下方提示
++Rectangle {
++    id: root
++    property alias text: label.text
++    property alias hint: hintLabel.text
++    property real progress: -1      // 0～1；-1＝還不知道進度（來回跑）
++    property bool running: visible
++    property real sweepX: -60
++
++    anchors.fill: parent
++    color: "#11141A"
++
++    Column {
++        anchors.centerIn: parent
++        anchors.verticalCenterOffset: -20
++        spacing: 20
++        width: Math.min(root.width - 80, 460)
++
++        Image {
++            source: "qrc:/res/e2l-icon.png"
++            width: 76; height: 76
++            sourceSize.width: 152; sourceSize.height: 152
++            anchors.horizontalCenter: parent.horizontalCenter
++            smooth: true; mipmap: true
++
++            SequentialAnimation on opacity {
++                running: root.running
++                loops: Animation.Infinite
++                NumberAnimation { from: 1; to: 0.6; duration: 1100; easing.type: Easing.InOutSine }
++                NumberAnimation { from: 0.6; to: 1; duration: 1100; easing.type: Easing.InOutSine }
++            }
++        }
++
++        Label {
++            id: label
++            width: parent.width
++            horizontalAlignment: Text.AlignHCenter
++            color: "#E8ECF4"
++            font.family: "Microsoft JhengHei UI"
++            font.pixelSize: 17
++            wrapMode: Text.Wrap
++        }
++
++        Item {
++            width: 220; height: 3
++            anchors.horizontalCenter: parent.horizontalCenter
++            clip: true
++
++            Rectangle { anchors.fill: parent; radius: 1.5; color: "#262B36" }
++            Rectangle {
++                height: parent.height; radius: 1.5; color: "#2A86FF"
++                x: root.progress >= 0 ? 0 : root.sweepX
++                width: root.progress >= 0 ? Math.max(6, parent.width * root.progress) : 60
++                Behavior on width { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
++            }
++        }
++    }
++
++    NumberAnimation on sweepX {
++        running: root.running && root.progress < 0
++        from: -60; to: 220; duration: 1300
++        loops: Animation.Infinite
++        easing.type: Easing.InOutQuad
++    }
++
++    Label {
++        id: hintLabel
++        anchors.bottom: parent.bottom
++        anchors.bottomMargin: 36
++        anchors.horizontalCenter: parent.horizontalCenter
++        width: Math.min(root.width - 60, 640)
++        horizontalAlignment: Text.AlignHCenter
++        color: "#7F889A"
++        font.family: "Microsoft JhengHei UI"
++        font.pixelSize: 13
++        wrapMode: Text.Wrap
++    }
++}
+diff --git a/app/gui/ErrorMessageDialog.qml b/app/gui/ErrorMessageDialog.qml
+index 49392af..38dc3a9 100644
+--- a/app/gui/ErrorMessageDialog.qml
++++ b/app/gui/ErrorMessageDialog.qml
+@@ -4,5 +4,6 @@ import QtQuick.Controls 2.2
+ import SystemProperties 1.0
+ 
+ NavigableMessageDialog {
+-    standardButtons: Dialog.Ok | (SystemProperties.hasBrowser ? Dialog.Help : 0)
++    // Easy2Link：不顯示連到 Moonlight 說明網頁的「Help」
++    standardButtons: Dialog.Ok
+ }
+diff --git a/app/gui/StreamSegue.qml b/app/gui/StreamSegue.qml
+index d7c0c5d..067cdfe 100644
+--- a/app/gui/StreamSegue.qml
++++ b/app/gui/StreamSegue.qml
+@@ -9,24 +9,43 @@ import SystemProperties 1.0
+ Item {
+     property Session session
+     property string appName
+-    property string stageText : isResume ? qsTr("Resuming %1...").arg(appName) :
+-                                           qsTr("Starting %1...").arg(appName)
++    // Easy2Link：中文的連線畫面
++    property string stageText : isResume ? "正在恢復連線…" : "正在連線…"
++    property real stageProgress : -1
++    readonly property var e2lStages : ({
++        "platform initialization": "準備中…",
++        "name resolution": "尋找那台電腦…",
++        "audio stream initialization": "準備聲音…",
++        "RTSP handshake": "和那台電腦建立連線…",
++        "control stream initialization": "建立控制通道…",
++        "video stream initialization": "準備畫面…",
++        "input stream initialization": "準備滑鼠和鍵盤…",
++        "control stream establishment": "建立控制通道…",
++        "video stream establishment": "開始接收畫面…",
++        "audio stream establishment": "開始接收聲音…",
++        "input stream establishment": "連接滑鼠和鍵盤…"
++    })
++    readonly property var e2lOrder : ["platform initialization", "name resolution", "audio stream initialization",
++        "RTSP handshake", "control stream initialization", "video stream initialization", "input stream initialization",
++        "control stream establishment", "video stream establishment", "audio stream establishment", "input stream establishment"]
+     property bool isResume : false
+     property bool quitAfter : false
+ 
+     function stageStarting(stage)
+     {
+         // Update the spinner text
+-        stageText = qsTr("Starting %1...").arg(stage)
++        stageText = e2lStages[stage] || ("連線中：" + stage)
++        var k = e2lOrder.indexOf(stage)
++        if (k >= 0) stageProgress = (k + 1) / (e2lOrder.length + 1)
+     }
+ 
+     function stageFailed(stage, errorCode, failingPorts)
+     {
+         // Display the error dialog after Session::exec() returns
+-        streamSegueErrorDialog.text = qsTr("Starting %1 failed: Error %2").arg(stage).arg(errorCode)
++        streamSegueErrorDialog.text = "連線失敗：" + (e2lStages[stage] || stage).replace("…", "") + "（錯誤 " + errorCode + "）"
+ 
+         if (failingPorts) {
+-            streamSegueErrorDialog.text += "\n\n" + qsTr("Check your firewall and port forwarding rules for port(s): %1").arg(failingPorts)
++            streamSegueErrorDialog.text += "\n\n" + "可能被防火牆擋住了，連接埠：" + failingPorts + "\n請到那台電腦確認 Easy2Link 的防火牆詢問有按「是」"
+         }
+     }
+ 
+@@ -34,9 +53,7 @@ Item {
+     {
+         // Hide the UI contents so the user doesn't
+         // see them briefly when we pop off the StackView
+-        stageSpinner.visible = false
+-        stageLabel.visible = false
+-        hintText.visible = false
++        loading.visible = false
+ 
+         // Hide the window now that streaming has begun
+         window.visible = false
+@@ -62,7 +79,7 @@ Item {
+     function sessionFinished(portTestResult)
+     {
+         if (portTestResult !== 0 && portTestResult !== -1 && streamSegueErrorDialog.text) {
+-            streamSegueErrorDialog.text += "\n\n" + qsTr("This PC's Internet connection is blocking Moonlight. Streaming over the Internet may not work while connected to this network.")
++            streamSegueErrorDialog.text += "\n\n" + "這台電腦所在的網路擋住了串流用的連線，在這個網路下可能無法從外面連線。"
+         }
+ 
+         // Re-enable GUI gamepad usage now
+@@ -152,8 +169,7 @@ Item {
+             // in the hintText control itself to synchronize
+             // with Session.exec() which requires no concurrent
+             // gamepad usage.
+-            hintText.text = qsTr("Tip:") + " " + qsTr("Press %1 to disconnect your session").arg(SdlGamepadKeyNavigation.getConnectedGamepads() > 0 ?
+-                                                  qsTr("Start+Select+L1+R1") : qsTr("Ctrl+Alt+Shift+Q"))
++            loading.hint = "結束：滑鼠移到畫面最上面，按工具列的「結束」，或按 Ctrl+Alt+Shift+Q"
+ 
+             // Stop GUI gamepad usage now
+             SdlGamepadKeyNavigation.disable()
+@@ -168,7 +184,6 @@ Item {
+             // This spinner is shown only after session.initialize() has completed
+             // to prevent active animations from running during decoder probing,
+             // which causes re-entrant event loop livelocks with libdecor-gtk.
+-            stageSpinner.visible = true
+ 
+             // Don't wait unless we have toasts to display
+             startSessionTimer.interval = 0
+@@ -200,35 +215,10 @@ Item {
+         sourceComponent: Item {}
+     }
+ 
+-    Row {
+-        anchors.centerIn: parent
+-        spacing: 5
+-
+-        BusyIndicator {
+-            id: stageSpinner
+-            running: visible
+-            visible: false
+-        }
+-
+-        Label {
+-            id: stageLabel
+-            height: stageSpinner.height
+-            text: stageText
+-            font.pointSize: 20
+-            verticalAlignment: Text.AlignVCenter
+-
+-            wrapMode: Text.Wrap
+-        }
++    E2LLoading {
++        id: loading
++        text: stageText
++        progress: stageProgress
+     }
+ 
+-    Label {
+-        id: hintText
+-        anchors.bottom: parent.bottom
+-        anchors.bottomMargin: 50
+-        anchors.horizontalCenter: parent.horizontalCenter
+-        font.pointSize: 18
+-        verticalAlignment: Text.AlignVCenter
+-
+-        wrapMode: Text.Wrap
+-    }
+ }
 diff --git a/app/gui/main.qml b/app/gui/main.qml
-index 84e7d9d..b7eff62 100644
+index 84e7d9d..0156b5b 100644
 --- a/app/gui/main.qml
 +++ b/app/gui/main.qml
-@@ -35,6 +35,10 @@ ApplicationWindow {
+@@ -35,6 +35,11 @@ ApplicationWindow {
      }
  
      Component.onCompleted: {
 +        // Easy2Link：要嵌在 Easy2Link 視窗裡時，由 main.cpp 換好外層視窗再顯示
 +        if (e2lEmbedded) {
++            Material.background = "#11141A"
 +            return
 +        }
          // Show the window according to the user's preferences
          if (SystemProperties.hasDesktopEnvironment) {
              if (StreamingPreferences.uiDisplayMode == StreamingPreferences.UI_MAXIMIZED) {
-@@ -369,8 +373,7 @@ ApplicationWindow {
+@@ -369,8 +374,7 @@ ApplicationWindow {
                  }
  
                  Component.onCompleted: {
@@ -145,6 +542,30 @@ index 2b701d7..597d194 100644
      }
  
      int err = app.exec();
+diff --git a/app/qml.qrc b/app/qml.qrc
+index 5c2c369..fa5382f 100644
+--- a/app/qml.qrc
++++ b/app/qml.qrc
+@@ -5,6 +5,7 @@
+         <file>gui/AppView.qml</file>
+         <file>gui/SettingsView.qml</file>
+         <file>gui/StreamSegue.qml</file>
++        <file>gui/E2LLoading.qml</file>
+         <file>gui/GamepadMapper.qml</file>
+         <file>gui/QuitSegue.qml</file>
+         <file>gui/NavigableToolButton.qml</file>
+diff --git a/app/resources.qrc b/app/resources.qrc
+index 04b71ed..38223a3 100644
+--- a/app/resources.qrc
++++ b/app/resources.qrc
+@@ -9,6 +9,7 @@
+         <file>res/warning_FILL1_wght300_GRAD200_opsz24.svg</file>
+         <file>res/stop_FILL1_wght700_GRAD200_opsz48.svg</file>
+         <file>res/no_app_image.png</file>
++        <file>res/e2l-icon.png</file>
+         <file>res/settings.svg</file>
+         <file>res/arrow_left.svg</file>
+         <file>res/question_mark.svg</file>
 diff --git a/app/settings/mappingmanager.cpp b/app/settings/mappingmanager.cpp
 index e6b5f53..93b5045 100644
 --- a/app/settings/mappingmanager.cpp
@@ -175,10 +596,10 @@ index 6d143af..c264dcd 100644
      absoluteTouchMode = settings.value(SER_ABSTOUCHMODE, true).toBool();
 diff --git a/app/streaming/e2ltoolbar.cpp b/app/streaming/e2ltoolbar.cpp
 new file mode 100644
-index 0000000..7675035
+index 0000000..8621fbe
 --- /dev/null
 +++ b/app/streaming/e2ltoolbar.cpp
-@@ -0,0 +1,639 @@
+@@ -0,0 +1,672 @@
 +#include "e2ltoolbar.h"
 +
 +#include "SDL_compat.h"
@@ -256,9 +677,9 @@ index 0000000..7675035
 +}
 +
 +// 顏色（毛玻璃上的半透明色，ARGB）
-+static const Gdiplus::ARGB kTint = 0x1E0C0E14;        // 玻璃上只壓一點點深色，主要看得到後面的模糊
-+static const Gdiplus::ARGB kSheenTop = 0x2EFFFFFF;    // 上緣的反光
-+static const Gdiplus::ARGB kBorder = 0x59FFFFFF;
++static const Gdiplus::ARGB kTint = 0x140A0C12;        // 玻璃上只壓一點點深色，主要看得到後面的模糊
++static const Gdiplus::ARGB kSheenTop = 0x1FFFFFFF;    // 上緣的反光
++static const Gdiplus::ARGB kBorder = 0x40FFFFFF;
 +static const Gdiplus::ARGB kShadowText = 0x73000000;  // 文字下面淡淡的陰影，亮的畫面上也看得清楚
 +static const Gdiplus::ARGB kHover = 0x2EFFFFFF;
 +static const Gdiplus::ARGB kActive = 0xD92563EB;
@@ -300,15 +721,35 @@ index 0000000..7675035
 +struct CompositionData { int attribute; void* data; SIZE_T size; };
 +typedef BOOL(WINAPI* SetWindowCompositionAttributeFn)(HWND, CompositionData*);
 +
++// true：用 Windows 11 系統的 Acrylic 材質＋DWM 圓角；false：舊版 Windows，用 accent 模糊＋視窗區域裁圓角
++static bool g_SystemBackdrop = false;
++
 +void applyGlass(HWND hwnd)
 +{
-+    // 不用 Windows 11 的圓角（會多一圈陰影），圓角改用視窗區域（見 setShape）
-+    DWORD round = 1;  // DWMWCP_DONOTROUND
-+    DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof(round));
-+    DWMNCRENDERINGPOLICY nc = DWMNCRP_DISABLED;
-+    DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, &nc, sizeof(nc));
 +    BOOL dark = TRUE;
 +    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
++
++    // Windows 11 22H2 以上：和開始功能表、右鍵選單同一種 Acrylic（模糊＋飽和＋細微雜訊），
++    // 圓角由 DWM 畫（有反鋸齒），不會在圓角外多出方角
++    MARGINS margins = { -1, -1, -1, -1 };
++    DwmExtendFrameIntoClientArea(hwnd, &margins);
++    DWORD round = 2;  // DWMWCP_ROUND
++    DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof(round));
++    DWORD noBorder = 0xFFFFFFFE;  // DWMWA_COLOR_NONE：邊框自己畫
++    DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, &noBorder, sizeof(noBorder));
++    DWORD backdrop = 3;  // DWMSBT_TRANSIENTWINDOW（Acrylic）
++    if (SUCCEEDED(DwmSetWindowAttribute(hwnd, 38 /* DWMWA_SYSTEMBACKDROP_TYPE */, &backdrop, sizeof(backdrop)))) {
++        g_SystemBackdrop = true;
++        return;
++    }
++
++    // 舊版 Windows：不要 DWM 的框，改用 accent 模糊，圓角用視窗區域（見 setShape）
++    MARGINS none = { 0, 0, 0, 0 };
++    DwmExtendFrameIntoClientArea(hwnd, &none);
++    round = 1;  // DWMWCP_DONOTROUND
++    DwmSetWindowAttribute(hwnd, 33, &round, sizeof(round));
++    DWMNCRENDERINGPOLICY nc = DWMNCRP_DISABLED;
++    DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, &nc, sizeof(nc));
 +    auto fn = (SetWindowCompositionAttributeFn)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetWindowCompositionAttribute");
 +    if (fn == nullptr) {
 +        return;
@@ -325,6 +766,9 @@ index 0000000..7675035
 +// 圓角的視窗形狀（毛玻璃也跟著裁成圓角）
 +void setShape(HWND hwnd, int w, int h, int radius)
 +{
++    if (g_SystemBackdrop) {
++        return;  // 圓角由 DWM 畫
++    }
 +    HRGN rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
 +    SetWindowRgn(hwnd, rgn, TRUE);
 +}
@@ -409,6 +853,12 @@ index 0000000..7675035
 +            }
 +            return 0;
 +        }
++        case WM_NCACTIVATE:
++            // 工具列不搶焦點，但系統 Acrylic 在「非使用中」會變成純色：一律當成使用中
++            if (g_SystemBackdrop) {
++                return DefWindowProcW(hwnd, WM_NCACTIVATE, TRUE, -1);
++            }
++            break;
 +        case WM_PAINT: {
 +            PAINTSTRUCT ps;
 +            HDC dc = BeginPaint(hwnd, &ps);
@@ -519,9 +969,9 @@ index 0000000..7675035
 +    Gdiplus::GdiplusStartupInput gdiplusInput;
 +    Gdiplus::GdiplusStartup(&gdiplusToken, &gdiplusInput, nullptr);
 +
-+    m_Font = makeFont(L"Microsoft JhengHei UI", s(13), FW_NORMAL);
-+    m_TitleFont = makeFont(L"Microsoft JhengHei UI", s(13), FW_SEMIBOLD);
-+    m_IconFont = makeFont(iconFace, s(15), FW_NORMAL);
++    m_Font = makeFont(L"Microsoft JhengHei UI", s(13), FW_BOLD);  // 正黑體沒有半粗：一般太細，直接用粗體
++    m_TitleFont = makeFont(L"Microsoft JhengHei UI", s(14), FW_BOLD);
++    m_IconFont = makeFont(iconFace, s(15), FW_SEMIBOLD);
 +
 +    layout();
 +
@@ -530,6 +980,9 @@ index 0000000..7675035
 +                                0, 0, m_Width, m_Height, nullptr, nullptr, inst, this);
 +    if (hwnd != nullptr) {
 +        applyGlass(hwnd);
++        if (g_SystemBackdrop) {
++            DefWindowProcW(hwnd, WM_NCACTIVATE, TRUE, -1);
++        }
 +        m_Hwnd = hwnd;
 +
 +        // 一開始顯示 4 秒，讓使用者知道有工具列
@@ -595,8 +1048,8 @@ index 0000000..7675035
 +    m_Width = x + s(4);
 +    m_Height = h + pad * 2;
 +    // 收起來時的小把手
-+    m_HandleW = s(104);
-+    m_HandleH = s(24);
++    m_HandleW = s(112);
++    m_HandleH = s(26);
 +}
 +
 +int E2LToolbar::hitTest(int x, int y)
@@ -644,10 +1097,11 @@ index 0000000..7675035
 +    g.Clear(Color(0, 0, 0, 0));
 +
 +    // 整片玻璃：淡淡的深色、上半部一層反光、細白邊
-+    REAL radius = m_Expanded ? s(12) : height / 2.0f;
++    // 系統 Acrylic 時圓角跟 DWM 一樣（8 點）；舊版 Windows 跟視窗區域一樣
++    REAL radius = g_SystemBackdrop ? s(8) : (m_Expanded ? s(12) : height / 2.0f);
 +    {
 +        GraphicsPath path;
-+        roundRectPath(path, 0.5f, 0.5f, width - 1.0f, height - 1.0f, radius);
++        roundRectPath(path, 0.5f, 0.5f, width - 1.0f, height - 1.0f, radius - 0.5f);
 +        SolidBrush tint((Color(kTint)));
 +        g.FillPath(&tint, &path);
 +        LinearGradientBrush sheen(PointF(0, 0), PointF(0, height * 0.6f), Color(kSheenTop), Color(0x00FFFFFF));

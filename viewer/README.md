@@ -37,10 +37,13 @@ powershell -ExecutionPolicy Bypass -File viewer\build.ps1 -Work D:\e2l-build -Qt
 
 在 `<Work>\moonlight-qt` 改好之後：
 
-```powershell
-cd D:\e2l-build\moonlight-qt
-git add -N app/streaming/e2ltoolbar.cpp app/streaming/e2ltoolbar.h
-git -c core.autocrlf=false diff HEAD -- . ':(exclude)app/easy2link.ico' > <Easy2Link>\viewer\easy2link.patch
+```bash
+# 用 Git Bash 執行（PowerShell 的 > 會存成 UTF-16）
+cd /d/e2l-build/moonlight-qt
+git add -N app/streaming/e2ltoolbar.cpp app/streaming/e2ltoolbar.h app/gui/E2LLoading.qml
+git -c core.autocrlf=false diff HEAD -- . ':(exclude)app/easy2link.ico' ':(exclude)app/res/e2l-icon.png' > <Easy2Link>/viewer/easy2link.patch
 ```
+
+圖示（`app/easy2link.ico`、`app/res/e2l-icon.png`）不放在 patch 裡，由 `build.ps1` 從 Easy2Link 複製。
 
 並把 `build.ps1` 的 `$Version` 加一。
