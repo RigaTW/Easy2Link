@@ -512,6 +512,32 @@ namespace Easy2Link.Screen
         }
 
         /// <summary>所有螢幕：JSON [{ index, name, width, height, left, top, primary }]。</summary>
+        // 螢幕更新率（Hz）：高畫質用來決定每秒幾張
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct DEVMODE
+        {
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+            public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+            public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+            public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+            public short dmLogPixels;
+            public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+            public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+        }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE dm);
+        static int RefreshRate(string device)
+        {
+            try
+            {
+                var dm = new DEVMODE();
+                dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+                if (EnumDisplaySettings(device, -1, ref dm) && dm.dmDisplayFrequency > 1) return dm.dmDisplayFrequency;
+            }
+            catch { }
+            return 60;
+        }
+
         public static string Monitors()
         {
             IntPtr f;
@@ -540,7 +566,8 @@ namespace Easy2Link.Screen
                         sb.Append("{\"index\":").Append(idx).Append(",\"name\":").Append(WindowCapture.Json((d.Name ?? "").Replace(@"\\.\", "")))
                           .Append(",\"width\":").Append(d.Coords.R - d.Coords.L).Append(",\"height\":").Append(d.Coords.B - d.Coords.T)
                           .Append(",\"left\":").Append(d.Coords.L).Append(",\"top\":").Append(d.Coords.T)
-                          .Append(",\"primary\":").Append(primary ? "true" : "false").Append('}');
+                          .Append(",\"primary\":").Append(primary ? "true" : "false")
+                          .Append(",\"hz\":").Append(RefreshRate(d.Name)).Append('}');
                         idx++;
                     }
                     Marshal.Release(ad);
@@ -1861,6 +1888,15 @@ namespace Easy2Link.Screen
         }
 
         /// <summary>區網高畫質：不開視窗執行 Sunshine，自己被結束時 Sunshine 也一起結束。</summary>
+        // Ctrl+Alt+Del（安全注意序列）：程式模擬的按鍵送不出來，只能由系統權限的程式呼叫 SendSAS。
+        // 由區網高畫質的「Easy2Link\HQ-SAS」排程工作（系統帳戶）執行。
+        [System.Runtime.InteropServices.DllImport("sas.dll")] static extern void SendSAS(bool asUser);
+        static int SendSas()
+        {
+            try { SendSAS(false); return 0; }
+            catch { return 1; }
+        }
+
         static int HqHost(string exe, string conf)
         {
             IntPtr job = CreateJobObject(IntPtr.Zero, null);
@@ -1929,6 +1965,7 @@ namespace Easy2Link.Screen
                 }
                 if (args.Length >= 1 && args[0] == "serve") return Serve();
                 if (args.Length >= 3 && args[0] == "hqhost") return HqHost(args[1], args[2]);
+                if (args.Length >= 1 && args[0] == "sas") return SendSas();
                 if (args.Length >= 3 && args[0] == "brand") return Brand(int.Parse(args[1]), args[2], args.Length > 3 ? args[3] : null);
                 if (args.Length >= 2 && args[0] == "bench")
                 {

@@ -161,7 +161,8 @@ export class Updater {
    * peers()：同群組的其他電腦；request(peer, msg, expect)：問其他電腦；
    * secret()：群組密鑰；isBusy()：有人正在觀看就先不要更新（更新會重新啟動）
    */
-  constructor({ version, peers, request, secret, isBusy, repo = () => DEFAULT_UPDATE_REPO, log = console.log }) {
+  constructor({ version, peers, request, secret, isBusy, repo = () => DEFAULT_UPDATE_REPO, auto = () => true, log = console.log }) {
+    this.auto = auto; // 自動更新開關（設定裡可以關掉；關掉後只提示有新版，按「檢查更新」才安裝）
     this.version = version;
     this.repo = repo;
     this.githubAt = 0;
@@ -261,6 +262,10 @@ export class Updater {
       const tries = readAttempts();
       if (tries.version === best.body.version && tries.count >= 3 && Date.now() - tries.at < 24 * 3600_000 && !manual) {
         this.status = { ...this.status, state: 'error', message: `新版 ${best.body.version} 安裝了 3 次都沒有成功，明天再試（可以手動執行安裝檔）` };
+        return this.status;
+      }
+      if (!manual && !this.auto()) {
+        this.status = { ...this.status, state: 'available', message: `有新版 ${best.body.version}：自動更新已關閉，按「檢查更新」安裝` };
         return this.status;
       }
       if (this.isBusy() && !manual) {

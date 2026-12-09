@@ -56,15 +56,35 @@ Write-Host '== 清理暫存'
 if (Test-Path $Work) { Remove-Item $Work -Recurse -Force }
 New-Item -ItemType Directory -Force $Stage, $Pkg, $Dist | Out-Null
 
+Write-Host '== 準備 WebView2 元件'
+# 控制台視窗用 WebView2（Windows 內建的 Edge 核心）；SDK 從 NuGet 下載固定版本
+$Wv2Ver = '1.0.4370.26'
+$Wv2Sha = '1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4'
+$Wv2Dir = Join-Path $PSScriptRoot "tray\vendor\webview2-$Wv2Ver"
+if (-not (Test-Path (Join-Path $Wv2Dir 'WebView2Loader.dll'))) {
+    $nupkg = Join-Path $env:TEMP "webview2-$Wv2Ver.zip"
+    $tmp = Join-Path $env:TEMP 'webview2-extract'
+    Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$Wv2Ver/microsoft.web.webview2.$Wv2Ver.nupkg" -OutFile $nupkg -UseBasicParsing
+    if ((Get-FileHash $nupkg -Algorithm SHA256).Hash.ToLower() -ne $Wv2Sha) { throw 'WebView2 SDK 的 SHA-256 不符' }
+    if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+    Expand-Archive $nupkg $tmp
+    New-Item -ItemType Directory -Force $Wv2Dir | Out-Null
+    Copy-Item "$tmp\lib\net462\Microsoft.Web.WebView2.Core.dll", "$tmp\lib\net462\Microsoft.Web.WebView2.WinForms.dll", "$tmp\runtimes\win-x64\native\WebView2Loader.dll", "$tmp\LICENSE.txt" $Wv2Dir
+    Remove-Item $nupkg, $tmp -Recurse -Force
+}
+
 Write-Host '== 編譯工作列程式'
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $csc /nologo /target:winexe /optimize+ /codepage:65001 `
+& $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 `
     "/win32icon:$PSScriptRoot\tray\Easy2Link.ico" `
     "/resource:$PSScriptRoot\tray\Easy2Link.ico,Easy2Link.ico" `
     "/out:$Stage\Easy2Link.exe" `
     /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+    "/r:$Wv2Dir\Microsoft.Web.WebView2.Core.dll" "/r:$Wv2Dir\Microsoft.Web.WebView2.WinForms.dll" `
     "$PSScriptRoot\tray\Easy2Link.cs"
 if ($LASTEXITCODE -ne 0) { throw 'C# 編譯失敗' }
+foreach ($f in 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll') { Copy-Item (Join-Path $Wv2Dir $f) $Stage }
+Copy-Item (Join-Path $Wv2Dir 'LICENSE.txt') "$Stage\WebView2-LICENSE.txt"
 
 Write-Host '== 編譯螢幕擷取程式'
 # winexe：不開主控台視窗（系統管理員模式由排程工作啟動時，主控台程式會跳出命令字元視窗）；stdin/stdout 照樣能用

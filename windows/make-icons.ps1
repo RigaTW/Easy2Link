@@ -1,5 +1,5 @@
-﻿# 產生 Easy2Link 圖示：Windows 的 .ico、控制台的 icon.png、Android 啟動圖示。
-# 原圖在 windows\icon\（1024x1024，由 icon-source.html 用 Edge 輸出）：
+﻿# 產生 Easy2Link 圖示：Windows 的 .ico、控制台的 icon.png、Android／iOS／Linux 啟動圖示。
+# 原圖在 windows\icon\（1024x1024，由 owl.mjs 產生、icon\render-icons.ps1 用 Edge 輸出）：
 #   big.png    一般尺寸（四周留邊的圓角方形）
 #   small.png  32 像素以下用（線條較粗，縮小後還看得清楚）
 #   square.png 滿版（給 App 商店／iOS 用，不能有透明邊）
@@ -71,5 +71,15 @@ foreach ($k in $android.Keys) {
     Save-Png (New-IconBitmap $android[$k]) (Join-Path $Root "app\android\app\src\main\res\mipmap-$k\ic_launcher.png")
 }
 Save-Png (New-IconBitmap 1024 'square') (Join-Path $Root 'app\assets\icon-1024.png')
+# iOS：滿版、不透明；檔名裡的尺寸 × 倍率就是像素
+Get-ChildItem (Join-Path $Root 'app\ios\Runner\Assets.xcassets\AppIcon.appiconset') -Filter 'Icon-App-*.png' -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($_.Name -match 'Icon-App-([\d.]+)x[\d.]+@(\d)x\.png') {
+        $px = [int][math]::Round([double]$Matches[1] * [int]$Matches[2])
+        $bmp = New-IconBitmap $px 'square'; Save-Png $bmp $_.FullName; $bmp.Dispose()
+    }
+}
+# Linux 啟動圖示、手機 App 的 Windows 版
+Save-Png (New-IconBitmap 192) (Join-Path $Root 'linux\icon.png')
+Copy-Item $ico (Join-Path $Root 'app\windows\runner\resources\app_icon.ico') -Force
 foreach ($i in $src.Values) { $i.Dispose() }
 Write-Host "圖示已產生"

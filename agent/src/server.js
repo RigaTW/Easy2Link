@@ -12,6 +12,7 @@ import { Friends } from './friends.js';
 import { Monitor } from './monitor.js';
 import { fixFirewall, netCheck, Upnp } from './network.js';
 import { KIND, NostrBridge, RelayPool } from './nostr.js';
+import { isTailscaleAddress, tailscaleStatus } from './tailscale.js';
 import { deriveKeys, newPrivateKey, publicKey, seal, signEvent } from './p2pcrypto.js';
 import { PeerDirectory, localAddresses, openPeer, peerRequest } from './peers.js';
 import { thumbnail } from './thumb.js';
@@ -19,7 +20,7 @@ import { DEFAULT_UPDATE_REPO, INSTALLED, Updater } from './update.js';
 import * as hq from './hq.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.24';
+export const VERSION = '0.9.30';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -92,6 +93,8 @@ const updater = new Updater({
   isBusy: () => viewing.size > 0,
   // config.json 的 updateRepo：設成空字串＝不到 GitHub 檢查新版
   repo: () => (config.updateRepo === '' ? null : config.updateRepo || DEFAULT_UPDATE_REPO),
+  // 設定裡的「自動更新」：預設開
+  auto: () => config.autoUpdate !== false,
 });
 
 /** 手機可以經由 Nostr 找的電腦：自己優先，再加上同群組的其他電腦。 */
@@ -533,36 +536,47 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
           await setElevated(!!m.on);
           send({ type: 'desktop-elevation', host: config.id, available: true, ...(await elevatedStatus()) });
           break;
-        // ---------- 區網高畫質（Sunshine＋Moonlight，電腦對電腦） ----------
+        // ---------- 高畫質（Sunshine＋高畫質觀看程式，電腦對電腦） ----------
         // 被看的電腦：啟動 Sunshine，回答看的電腦是不是已經配對過
         case 'hqStart':
         case 'hqState': {
           need('admin', 'member');
-          if (process.platform !== 'win32') throw new Error('區網高畫質目前只支援 Windows 電腦');
+          if (process.platform !== 'win32') throw new Error('高畫質目前只支援 Windows 電腦');
           if (m.type === 'hqStart') hq.startSunshine(config.name).catch(() => {});
           const st = hq.sunshineState();
-          send({ type: 'hq-state', ...st, paired: st.ready ? await hq.isPaired(String(m.client || '')).catch(() => false) : false });
+          send({ type: 'hq-state', ...st, hz: await hq.primaryHz(), paired: st.ready ? await hq.isPaired(String(m.client || '')).catch(() => false) : false });
           break;
         }
+        case 'tailscaleStatus':
+          need('admin');
+          send({ type: 'tailscale', ...(await tailscaleStatus()) });
+          break;
+        case 'hqSas':
+          need('admin', 'member');
+          await hq.sendSas();
+          send({ type: 'hq-sas' });
+          break;
         case 'hqPin':
           need('admin', 'member');
           await hq.acceptPin(m.pin, String(m.client || ''));
           send({ type: 'hq-paired' });
           break;
-        // 看的電腦（只能在本機的控制台按）：請對方啟動 Sunshine、自動配對、開 Moonlight
+        // 看的電腦（只能在本機的控制台按）：請對方啟動 Sunshine、自動配對、開觀看程式
         case 'hqWatch': {
           need('admin');
           if (!local) throw new Error('只能在這台電腦上操作');
           needGroup();
           const peer = directory.find(m.host);
-          if (!peer) throw new Error('找不到那台電腦（要在同一個區網）');
+          if (!peer) throw new Error('找不到那台電腦（要在同一個區網，或兩台都登入同一個 Tailscale）');
           const who = peer.name || peer.addresses[0];
           const status = (text) => send({ type: 'hq-status', text });
           const client = `${config.name}-${config.id.slice(0, 6)}`;
           const secret = config.group.secret;
           const ask = (type) => peerRequest(peer, secret, { type, client }, 'hq-state', 15000);
           const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-          const ml = hq.ensureTool('moonlight', status);
+          // embed：控制台是 Easy2Link 自己的視窗時，觀看程式的畫面嵌在那個視窗裡
+          const embed = Number.isSafeInteger(m.embed) && m.embed > 0 ? m.embed : 0;
+          const ml = hq.ensureViewer(status);
           ml.catch(() => {});
           status(`請「${who}」啟動 Sunshine…`);
           // 1. 等對方的 Sunshine 啟動（第一次要下載、偵測顯示卡）
@@ -574,11 +588,14 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
             await wait(1500);
           }
           await ml;
-          // 2. 連得到才繼續：連不到通常是那台的防火牆還沒開放
-          const addr = peer.addresses[0];
-          for (const end = Date.now() + 300000; !(await hq.reachable(addr)); st = await ask('hqState')) {
-            if (st.firewall === 'denied') throw new Error(`連不到「${who}」：那台沒有開放防火牆。請在「${who}」上按「是」允許（再按一次「區網高畫質」會重新詢問）`);
-            if (Date.now() > end) throw new Error(`連不到「${who}」的 Sunshine（可能被防火牆擋住）`);
+          // 2. 連得到才繼續：區網優先，不在同一個區網就走 Tailscale；連不到通常是那台的防火牆還沒開放
+          let addr = null;
+          for (const end = Date.now() + 300000; !(addr = await hq.pickAddress(peer.addresses)); st = await ask('hqState')) {
+            if (st.firewall === 'denied') throw new Error(`連不到「${who}」：那台沒有開放防火牆。請在「${who}」上按「是」允許（再按一次「高畫質」會重新詢問）`);
+            if (Date.now() > end) {
+              const viaTs = peer.addresses.some(isTailscaleAddress);
+              throw new Error(viaTs ? `透過 Tailscale 連不到「${who}」的高畫質：請在「${who}」再按一次「高畫質」並按「是」（開放 Tailscale）` : `連不到「${who}」的 Sunshine（可能被防火牆擋住）`);
+            }
             status(st.firewall === 'pending' ? `請到「${who}」那台電腦上按「是」（開放防火牆給區網，只要一次）…` : `正在連線到「${who}」…`);
             await wait(2000);
           }
@@ -586,21 +603,29 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
           if (!st.paired) {
             status('自動配對中…');
             const pin = hq.newPin();
-            const pair = await hq.moonlightPair(addr, pin, status);
+            const pair = await hq.moonlightPair(addr, pin, status, embed);
             try {
               await peerRequest(peer, secret, { type: 'hqPin', pin, client }, 'hq-paired', 60000);
             } catch (e) {
               pair.proc.kill();
               throw e;
             }
-            // Moonlight 配對完不會自己關：看到最後一步（pairchallenge）再等它把設定存好
+            // 觀看程式配對完不會自己關：看到最後一步（pairchallenge）再等它把設定存好
             for (let i = 0; i < 40 && pair.proc.exitCode === null && !/pairchallenge/.test(pair.log()); i++) await wait(250);
             await wait(2500);
             if (pair.proc.exitCode === null) pair.proc.kill();
           }
           status('開始串流…');
-          const r = await hq.moonlightStream(addr, status, who);
-          send({ type: 'hq-started', name: who, ...r });
+          const wan = isTailscaleAddress(addr);
+          if (wan) status(`透過 Tailscale 連線到「${who}」…`);
+          const r = await hq.moonlightStream(addr, status, embed, (cmd) => {
+            if (cmd === 'SAS') {
+              peerRequest(peer, secret, { type: 'hqSas', client }, 'hq-sas', 15000)
+                .then(() => console.log(`高畫質：已在「${who}」送出 Ctrl+Alt+Del`))
+                .catch((e) => console.log(`高畫質：Ctrl+Alt+Del 失敗：${e.message}`));
+            }
+          }, { wan, remoteHz: Number(st.hz) || 60 });
+          send({ type: 'hq-started', name: who, via: wan ? 'tailscale' : 'lan', ...r });
           break;
         }
 
@@ -772,6 +797,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
             members: directory.list().filter((p) => !p.manual).map((p) => ({ name: p.name, address: p.addresses[0] })),
             dataDir: DATA_DIR,
             version: VERSION,
+            autoUpdate: config.autoUpdate !== false,
             qualities: Object.keys(QUALITIES),
           });
           break;
@@ -780,6 +806,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
           const patch = {};
           if (typeof m.name === 'string' && m.name.trim()) patch.name = m.name.trim().slice(0, 40);
           if (Array.isArray(m.peers)) patch.peers = m.peers.map(String).map((s) => s.trim()).filter(Boolean);
+          if (typeof m.autoUpdate === 'boolean') patch.autoUpdate = m.autoUpdate;
           saveConfig(patch);
           directory.announce();
           send({ type: 'settings-ok' });

@@ -13,9 +13,14 @@ Start-Sleep -Milliseconds 800
 Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Easy2Link' -ErrorAction SilentlyContinue
 # 系統管理員模式的排程工作（刪除需要系統管理員權限：有開過才會詢問）
 schtasks.exe /query /tn 'Easy2Link\Screen' 2>$null | Out-Null
+$hasTask = $LASTEXITCODE -eq 0
+schtasks.exe /query /tn 'Easy2Link\HQ' 2>$null | Out-Null
+if ($LASTEXITCODE -eq 0) { $hasTask = $true }
 $protected = Join-Path $env:ProgramFiles 'Easy2Link'
-if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $protected)) {
-    $cmd = "schtasks.exe /delete /tn 'Easy2Link\Screen' /f 2>`$null | Out-Null; Remove-Item -LiteralPath '$protected' -Recurse -Force -ErrorAction SilentlyContinue"
+$protectedHq = Join-Path $env:ProgramFiles 'Easy2Link HQ'
+if ($hasTask -or (Test-Path -LiteralPath $protected) -or (Test-Path -LiteralPath $protectedHq)) {
+    # 也刪掉區網高畫質的排程工作（Sunshine、Ctrl+Alt+Del）、程式資料夾、防火牆規則
+    $cmd = "foreach (`$t in 'Easy2Link\Screen', 'Easy2Link\HQ', 'Easy2Link\HQ-SAS') { schtasks.exe /end /tn `$t 2>`$null | Out-Null; schtasks.exe /delete /tn `$t /f 2>`$null | Out-Null }; Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath '$protected', '$protectedHq' -Recurse -Force -ErrorAction SilentlyContinue; Get-NetFirewallRule -DisplayName 'Easy2Link HQ*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule"
     try { Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $cmd } catch {}
 }
 Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Easy2Link' -Recurse -ErrorAction SilentlyContinue

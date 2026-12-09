@@ -1,0 +1,1193 @@
+diff --git a/app/app.pro b/app/app.pro
+index 1c0661b..d32bb15 100644
+--- a/app/app.pro
++++ b/app/app.pro
+@@ -153,7 +153,7 @@ win32 {
+     CONFIG += ffmpeg libplacebo
+ }
+ win32:!winrt {
+-    CONFIG += discord-rpc
++    # Easy2Link：不要把串流狀態分享到 Discord
+ }
+ macx {
+     !disable-prebuilts {
+@@ -198,6 +198,7 @@ SOURCES += \
+     gui/appmodel.cpp \
+     streaming/bandwidth.cpp \
+     streaming/streamutils.cpp \
++    streaming/e2ltoolbar.cpp \
+     backend/autoupdatechecker.cpp \
+     path.cpp \
+     settings/mappingmanager.cpp \
+@@ -236,6 +237,7 @@ HEADERS += \
+     streaming/video/decoder.h \
+     streaming/bandwidth.h \
+     streaming/streamutils.h \
++    streaming/e2ltoolbar.h \
+     backend/autoupdatechecker.h \
+     path.h \
+     settings/mappingmanager.h \
+@@ -545,10 +547,10 @@ unix:!macx: {
+     INSTALLS += target desktop icons appstream
+ }
+ win32 {
+-    RC_ICONS = moonlight.ico
+-    QMAKE_TARGET_COMPANY = Moonlight Game Streaming Project
+-    QMAKE_TARGET_DESCRIPTION = Moonlight Game Streaming Client
+-    QMAKE_TARGET_PRODUCT = Moonlight
++    RC_ICONS = easy2link.ico
++    QMAKE_TARGET_COMPANY = Easy2Link
++    QMAKE_TARGET_DESCRIPTION = Easy2Link HQ viewer (based on Moonlight)
++    QMAKE_TARGET_PRODUCT = Easy2Link HQ
+ 
+     CONFIG -= embed_manifest_exe
+     QMAKE_LFLAGS += /MANIFEST:embed /MANIFESTINPUT:$${PWD}/Moonlight.exe.manifest
+diff --git a/app/backend/computermanager.cpp b/app/backend/computermanager.cpp
+index 96177da..641f929 100644
+--- a/app/backend/computermanager.cpp
++++ b/app/backend/computermanager.cpp
+@@ -186,7 +186,8 @@ ComputerManager::ComputerManager(StreamingPreferences* prefs)
+     settings.endArray();
+ 
+     // Fetch latest compatibility data asynchronously
+-    m_CompatFetcher.start();
++    // Easy2Link：不連到外部伺服器（Sunshine 不需要 GeForce Experience 版本清單）
++    // m_CompatFetcher.start();
+ 
+     // Start the delayed flush thread to handle saveHosts() calls
+     m_DelayedFlushThread = new DelayedFlushThread(this);
+diff --git a/app/gui/main.qml b/app/gui/main.qml
+index 84e7d9d..b7eff62 100644
+--- a/app/gui/main.qml
++++ b/app/gui/main.qml
+@@ -35,6 +35,10 @@ ApplicationWindow {
+     }
+ 
+     Component.onCompleted: {
++        // Easy2Link：要嵌在 Easy2Link 視窗裡時，由 main.cpp 換好外層視窗再顯示
++        if (e2lEmbedded) {
++            return
++        }
+         // Show the window according to the user's preferences
+         if (SystemProperties.hasDesktopEnvironment) {
+             if (StreamingPreferences.uiDisplayMode == StreamingPreferences.UI_MAXIMIZED) {
+@@ -369,8 +373,7 @@ ApplicationWindow {
+                 }
+ 
+                 Component.onCompleted: {
+-                    AutoUpdateChecker.onUpdateAvailable.connect(updateAvailable)
+-                    AutoUpdateChecker.start()
++                    // Easy2Link：不檢查 Moonlight 的更新（隨 Easy2Link 一起更新）
+                 }
+ 
+                 Keys.onDownPressed: {
+diff --git a/app/main.cpp b/app/main.cpp
+index 2b701d7..597d194 100644
+--- a/app/main.cpp
++++ b/app/main.cpp
+@@ -52,6 +52,8 @@
+ #include "backend/computermanager.h"
+ #include "backend/systemproperties.h"
+ #include "streaming/session.h"
++#include "streaming/e2ltoolbar.h"
++#include <QWindow>
+ #include "settings/streamingpreferences.h"
+ #include "gui/sdlgamepadkeynavigation.h"
+ 
+@@ -755,6 +757,10 @@ int main(int argc, char *argv[])
+ 
+     QGuiApplication app(argc, argv);
+ 
++    // Easy2Link：視窗標題、工作列顯示的名稱
++
++    QGuiApplication::setApplicationDisplayName(QString::fromUtf8("Easy2Link 高畫質"));
++
+ #ifdef Q_OS_DARWIN
+     // macOS defaults "Keyboard navigation" to text fields and lists only, which
+     // prevents Tab (and the gamepad navigation that synthesizes it) from moving
+@@ -989,8 +995,14 @@ int main(int argc, char *argv[])
+ 
+     switch (commandLineParserResult) {
+     case GlobalCommandLineParser::NormalStartRequested:
++#ifdef Q_OS_WIN32
++        // Easy2Link：這個程式只由 Easy2Link 控制台開啟（區網高畫質），不提供 Moonlight 原本的主機清單介面
++        MessageBoxW(nullptr, L"請從 Easy2Link 控制台按「區網高畫質」開啟。", L"Easy2Link 高畫質", MB_OK | MB_ICONINFORMATION);
++        return 0;
++#else
+         initialView = "qrc:/gui/PcView.qml";
+         break;
++#endif
+     case GlobalCommandLineParser::StreamRequested:
+         {
+             initialView = "qrc:/gui/CliStartStreamSegue.qml";
+@@ -1034,12 +1046,24 @@ int main(int argc, char *argv[])
+ 
+     if (hasGUI) {
+         engine.rootContext()->setContextProperty("initialView", initialView);
++        void* e2lEmbed = E2LEmbed::parent();
++        engine.rootContext()->setContextProperty("e2lEmbedded", e2lEmbed != nullptr);
+         engine.rootContext()->setContextProperty("runConfigChecks", commandLineParserResult == GlobalCommandLineParser::NormalStartRequested);
+ 
+         // Load the main.qml file
+         engine.load(QUrl(QStringLiteral("qrc:/gui/main.qml")));
+         if (engine.rootObjects().isEmpty())
+             return -1;
++
++        // Easy2Link：連線中、錯誤訊息的畫面也嵌在 Easy2Link 視窗裡（不另外跳出視窗）
++        if (e2lEmbed != nullptr) {
++            if (QWindow* w = qobject_cast<QWindow*>(engine.rootObjects().first())) {
++                w->setFlags(w->flags() | Qt::FramelessWindowHint);
++                w->setParent(QWindow::fromWinId((WId)e2lEmbed));
++                w->setPosition(0, 0);
++                w->show();
++            }
++        }
+     }
+ 
+     int err = app.exec();
+diff --git a/app/settings/mappingmanager.cpp b/app/settings/mappingmanager.cpp
+index e6b5f53..93b5045 100644
+--- a/app/settings/mappingmanager.cpp
++++ b/app/settings/mappingmanager.cpp
+@@ -19,7 +19,8 @@ MappingManager::MappingManager()
+     // Load updated mappings from the Internet once per Moonlight launch
+     if (s_MappingFetcher == nullptr) {
+         s_MappingFetcher = new MappingFetcher();
+-        s_MappingFetcher->start();
++        // Easy2Link：不連到外部伺服器更新手把對應（用內建的）
++        // s_MappingFetcher->start();
+     }
+ 
+     // First load existing saved mappings. This ensures the user's
+diff --git a/app/settings/streamingpreferences.cpp b/app/settings/streamingpreferences.cpp
+index 6d143af..c264dcd 100644
+--- a/app/settings/streamingpreferences.cpp
++++ b/app/settings/streamingpreferences.cpp
+@@ -133,7 +133,8 @@ void StreamingPreferences::reload()
+     gameOptimizations = settings.value(SER_GAMEOPTS, true).toBool();
+     playAudioOnHost = settings.value(SER_HOSTAUDIO, false).toBool();
+     multiController = settings.value(SER_MULTICONT, true).toBool();
+-    enableMdns = settings.value(SER_MDNS, true).toBool();
++    // Easy2Link：由 Easy2Link 指定主機位址，不需要在區網上掃描（也避免第一次執行跳出防火牆詢問）
++    enableMdns = settings.value(SER_MDNS, false).toBool();
+     quitAppAfter = settings.value(SER_QUITAPPAFTER, false).toBool();
+     absoluteMouseMode = settings.value(SER_ABSMOUSEMODE, false).toBool();
+     absoluteTouchMode = settings.value(SER_ABSTOUCHMODE, true).toBool();
+diff --git a/app/streaming/e2ltoolbar.cpp b/app/streaming/e2ltoolbar.cpp
+new file mode 100644
+index 0000000..7675035
+--- /dev/null
++++ b/app/streaming/e2ltoolbar.cpp
+@@ -0,0 +1,639 @@
++#include "e2ltoolbar.h"
++
++#include "SDL_compat.h"
++
++std::atomic<bool> g_E2LSimpleStats { false };
++
++#ifdef Q_OS_WIN32
++
++#include <windows.h>
++#include <windowsx.h>
++#include <dwmapi.h>
++#include <algorithm>
++namespace Gdiplus { using std::min; using std::max; }
++#include <gdiplus.h>
++#pragma comment(lib, "gdiplus.lib")
++#pragma comment(lib, "dwmapi.lib")
++
++void* E2LEmbed::parent()
++{
++    wchar_t buf[32];
++    DWORD n = GetEnvironmentVariableW(L"E2L_EMBED_HWND", buf, 32);
++    if (n == 0 || n >= 32) {
++        return nullptr;
++    }
++    HWND h = (HWND)(INT_PTR)_wcstoi64(buf, nullptr, 10);
++    return (h != nullptr && IsWindow(h)) ? h : nullptr;
++}
++
++bool E2LEmbed::attach(void* child, void* parent)
++{
++    HWND c = (HWND)child, p = (HWND)parent;
++    LONG_PTR st = GetWindowLongPtrW(c, GWL_STYLE);
++    st &= ~(LONG_PTR)(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
++    st |= WS_CHILD | WS_CLIPSIBLINGS;
++    SetWindowLongPtrW(c, GWL_STYLE, st);
++    LONG_PTR ex = GetWindowLongPtrW(c, GWL_EXSTYLE);
++    ex &= ~(LONG_PTR)(WS_EX_APPWINDOW | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_DLGMODALFRAME);
++    SetWindowLongPtrW(c, GWL_EXSTYLE, ex);
++    if (SetParent(c, p) == nullptr) {
++        return false;
++    }
++    RECT r;
++    GetClientRect(p, &r);
++    SetWindowPos(c, nullptr, 0, 0, r.right, r.bottom, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
++    return true;
++}
++
++void E2LEmbed::request(void* child, int what)
++{
++    static const UINT msg = RegisterWindowMessageW(L"Easy2Link.ViewerRequest");
++    HWND root = GetAncestor((HWND)child, GA_ROOT);
++    if (root != nullptr && root != (HWND)child) {
++        PostMessageW(root, msg, (WPARAM)what, 0);
++    }
++}
++
++void E2LEmbed::notifyHost(const char* line)
++{
++    // Easy2Link 服務開觀看程式時會讀它的標準輸出
++    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
++    if (out == nullptr || out == INVALID_HANDLE_VALUE) {
++        return;
++    }
++    DWORD n = 0;
++    WriteFile(out, line, (DWORD)strlen(line), &n, nullptr);
++    WriteFile(out, "\n", 1, &n, nullptr);
++    FlushFileBuffers(out);
++}
++
++void E2LEmbed::focus(void* child)
++{
++    if (GetFocus() != (HWND)child) {
++        SetFocus((HWND)child);
++    }
++}
++
++// 顏色（毛玻璃上的半透明色，ARGB）
++static const Gdiplus::ARGB kTint = 0x1E0C0E14;        // 玻璃上只壓一點點深色，主要看得到後面的模糊
++static const Gdiplus::ARGB kSheenTop = 0x2EFFFFFF;    // 上緣的反光
++static const Gdiplus::ARGB kBorder = 0x59FFFFFF;
++static const Gdiplus::ARGB kShadowText = 0x73000000;  // 文字下面淡淡的陰影，亮的畫面上也看得清楚
++static const Gdiplus::ARGB kHover = 0x2EFFFFFF;
++static const Gdiplus::ARGB kActive = 0xD92563EB;
++static const Gdiplus::ARGB kActiveHover = 0xE63B82F6;
++static const Gdiplus::ARGB kText = 0xFFF2F4F8;
++static const Gdiplus::ARGB kDim = 0xB3DCE0EB;
++static const Gdiplus::ARGB kDanger = 0xFFFF8A8A;
++
++namespace {
++
++struct ButtonInfo {
++    int action;
++    const wchar_t* icon;      // Segoe Fluent Icons / Segoe MDL2 Assets
++    const wchar_t* label;     // 狀態「開」（或不是切換按鈕）時的文字
++    const wchar_t* labelOff;  // 狀態「關」時的文字
++};
++
++const ButtonInfo kButtons[] = {
++    { E2LToolbar::ActionMouseMode, L"", L"遠端桌面滑鼠", L"遊戲滑鼠" },
++    { E2LToolbar::ActionCursor, L"", L"顯示游標", L"隱藏游標" },
++    { E2LToolbar::ActionFullScreen, L"", L"全螢幕", L"全螢幕" },
++    { E2LToolbar::ActionStats, L"", L"畫質資訊", L"簡易資訊" },   // 第三種文字見 statsLabel()
++    { E2LToolbar::ActionCtrlAltDel, L"\uE72E", L"Ctrl+Alt+Del", L"Ctrl+Alt+Del" },
++    { E2LToolbar::ActionMinimize, L"", L"縮小", L"縮小" },
++    { E2LToolbar::ActionDisconnect, L"", L"結束", L"結束" },
++};
++const int kButtonTotal = sizeof(kButtons) / sizeof(kButtons[0]);
++
++const wchar_t* kClassName = L"Easy2LinkStreamToolbar";
++
++// 畫質資訊按鈕：關 → 詳細 → 簡易 → 關，文字寫的是「按下去會變成什麼」
++const wchar_t* statsLabel(int mode)
++{
++    return mode == 0 ? L"畫質資訊" : mode == 1 ? L"簡易資訊" : L"關閉資訊";
++}
++
++// 毛玻璃：Windows 10／11 的壓克力模糊（沒有就退回一般模糊）＋ Windows 11 圓角
++struct AccentPolicy { int state; int flags; unsigned int gradient; int animation; };
++struct CompositionData { int attribute; void* data; SIZE_T size; };
++typedef BOOL(WINAPI* SetWindowCompositionAttributeFn)(HWND, CompositionData*);
++
++void applyGlass(HWND hwnd)
++{
++    // 不用 Windows 11 的圓角（會多一圈陰影），圓角改用視窗區域（見 setShape）
++    DWORD round = 1;  // DWMWCP_DONOTROUND
++    DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof(round));
++    DWMNCRENDERINGPOLICY nc = DWMNCRP_DISABLED;
++    DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, &nc, sizeof(nc));
++    BOOL dark = TRUE;
++    DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
++    auto fn = (SetWindowCompositionAttributeFn)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetWindowCompositionAttribute");
++    if (fn == nullptr) {
++        return;
++    }
++    // 4 = ACCENT_ENABLE_ACRYLICBLURBEHIND，顏色是 AABBGGRR
++    AccentPolicy accent = { 4, 2, 0x38221A17, 0 };
++    CompositionData data = { 19 /* WCA_ACCENT_POLICY */, &accent, sizeof(accent) };
++    if (!fn(hwnd, &data)) {
++        accent.state = 3;  // ACCENT_ENABLE_BLURBEHIND
++        fn(hwnd, &data);
++    }
++}
++
++// 圓角的視窗形狀（毛玻璃也跟著裁成圓角）
++void setShape(HWND hwnd, int w, int h, int radius)
++{
++    HRGN rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
++    SetWindowRgn(hwnd, rgn, TRUE);
++}
++
++void roundRectPath(Gdiplus::GraphicsPath& path, float x, float y, float w, float h, float r)
++{
++    float d = r * 2;
++    if (d > h) d = h;
++    if (d > w) d = w;
++    path.AddArc(x, y, d, d, 180, 90);
++    path.AddArc(x + w - d, y, d, d, 270, 90);
++    path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
++    path.AddArc(x, y + h - d, d, d, 90, 90);
++    path.CloseFigure();
++}
++
++HFONT makeFont(const wchar_t* face, int px, int weight)
++{
++    return CreateFontW(-px, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
++                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, face);
++}
++
++int CALLBACK fontFound(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM p)
++{
++    *(bool*)p = true;
++    return 0;
++}
++
++}
++
++// 視窗程序：要能存取 E2LToolbar 的私有成員
++struct E2LToolbarWin
++{
++    static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
++    {
++        E2LToolbar* self;
++        if (msg == WM_NCCREATE) {
++            self = (E2LToolbar*)((CREATESTRUCTW*)lParam)->lpCreateParams;
++            SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)self);
++        }
++        else {
++            self = (E2LToolbar*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
++        }
++        if (self == nullptr) {
++            return DefWindowProcW(hwnd, msg, wParam, lParam);
++        }
++
++        switch (msg) {
++        case WM_MOUSEACTIVATE:
++            // 點工具列不要搶走串流視窗的鍵盤焦點
++            return MA_NOACTIVATE;
++        case WM_TIMER:
++            self->tick();
++            return 0;
++        case WM_MOUSEMOVE: {
++            int h = self->hitTest(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
++            if (h != self->m_Hover) {
++                self->m_Hover = h;
++                InvalidateRect(hwnd, nullptr, FALSE);
++            }
++            TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, hwnd, 0 };
++            TrackMouseEvent(&tme);
++            return 0;
++        }
++        case WM_MOUSELEAVE:
++            self->m_Hover = -1;
++            InvalidateRect(hwnd, nullptr, FALSE);
++            return 0;
++        case WM_LBUTTONDOWN:
++            self->m_Pressed = self->hitTest(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
++            SetCapture(hwnd);
++            InvalidateRect(hwnd, nullptr, FALSE);
++            return 0;
++        case WM_LBUTTONUP: {
++            ReleaseCapture();
++            int h = self->hitTest(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
++            int pressed = self->m_Pressed;
++            self->m_Pressed = -1;
++            InvalidateRect(hwnd, nullptr, FALSE);
++            if (h >= 0 && h == pressed) {
++                self->click(h);
++            }
++            return 0;
++        }
++        case WM_PAINT: {
++            PAINTSTRUCT ps;
++            HDC dc = BeginPaint(hwnd, &ps);
++            // 畫在帶透明度的記憶體圖上再貼上：透明的地方會透出後面的毛玻璃
++            RECT cr;
++            GetClientRect(hwnd, &cr);
++            int w = cr.right, h = cr.bottom;
++            BITMAPINFO bi = {};
++            bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
++            bi.bmiHeader.biWidth = w;
++            bi.bmiHeader.biHeight = -h;
++            bi.bmiHeader.biPlanes = 1;
++            bi.bmiHeader.biBitCount = 32;
++            void* bits = nullptr;
++            HDC mem = CreateCompatibleDC(dc);
++            HBITMAP bmp = (w > 0 && h > 0) ? CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
++            if (bmp != nullptr) {
++                HGDIOBJ old = SelectObject(mem, bmp);
++                {
++                    Gdiplus::Bitmap canvas(w, h, w * 4, PixelFormat32bppPARGB, (BYTE*)bits);
++                    Gdiplus::Graphics g(&canvas);
++                    self->paint(&g, mem, w, h);
++                }
++                BitBlt(dc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
++                SelectObject(mem, old);
++                DeleteObject(bmp);
++            }
++            DeleteDC(mem);
++            EndPaint(hwnd, &ps);
++            return 0;
++        }
++        case WM_ERASEBKGND:
++            return 1;
++        case WM_CLOSE:
++            DestroyWindow(hwnd);
++            return 0;
++        case WM_DESTROY:
++            PostQuitMessage(0);
++            return 0;
++        }
++        return DefWindowProcW(hwnd, msg, wParam, lParam);
++    }
++};
++
++E2LToolbar::~E2LToolbar()
++{
++    stop();
++}
++
++void E2LToolbar::start(void* streamWindow, const wchar_t* title)
++{
++    stop();
++    m_Stream = streamWindow;
++    wcsncpy_s(m_Title, title ? title : L"", _TRUNCATE);
++    m_Thread = std::thread(&E2LToolbar::run, this);
++}
++
++void E2LToolbar::stop()
++{
++    // 視窗還沒建立好就要結束：等它建立（或失敗）再關，避免執行緒卡在訊息迴圈
++    for (int i = 0; i < 100 && m_Thread.joinable() && m_Hwnd.load() == nullptr && !m_Failed; i++) {
++        Sleep(10);
++    }
++    HWND hwnd = (HWND)m_Hwnd.load();
++    if (hwnd != nullptr) {
++        PostMessageW(hwnd, WM_CLOSE, 0, 0);
++    }
++    if (m_Thread.joinable()) {
++        m_Thread.join();
++    }
++    m_Hwnd = nullptr;
++    m_Failed = false;
++}
++
++void E2LToolbar::run()
++{
++    HINSTANCE inst = GetModuleHandleW(nullptr);
++
++    WNDCLASSEXW wc = {};
++    wc.cbSize = sizeof(wc);
++    wc.lpfnWndProc = E2LToolbarWin::wndProc;
++    wc.hInstance = inst;
++    wc.hCursor = LoadCursor(nullptr, IDC_HAND);
++    wc.lpszClassName = kClassName;
++    RegisterClassExW(&wc);
++
++    m_Dpi = GetDpiForWindow((HWND)m_Stream);
++    if (m_Dpi == 0) {
++        m_Dpi = 96;
++    }
++    auto s = [this](int v) { return MulDiv(v, m_Dpi, 96); };
++
++    // 圖示字型：Windows 11 是 Segoe Fluent Icons，Windows 10 是 Segoe MDL2 Assets
++    const wchar_t* iconFace = L"Segoe Fluent Icons";
++    {
++        HDC dc = GetDC(nullptr);
++        LOGFONTW lf = {};
++        lf.lfCharSet = DEFAULT_CHARSET;
++        wcscpy_s(lf.lfFaceName, iconFace);
++        bool found = false;
++        EnumFontFamiliesExW(dc, &lf, fontFound, (LPARAM)&found, 0);
++        ReleaseDC(nullptr, dc);
++        if (!found) {
++            iconFace = L"Segoe MDL2 Assets";
++        }
++    }
++    ULONG_PTR gdiplusToken = 0;
++    Gdiplus::GdiplusStartupInput gdiplusInput;
++    Gdiplus::GdiplusStartup(&gdiplusToken, &gdiplusInput, nullptr);
++
++    m_Font = makeFont(L"Microsoft JhengHei UI", s(13), FW_NORMAL);
++    m_TitleFont = makeFont(L"Microsoft JhengHei UI", s(13), FW_SEMIBOLD);
++    m_IconFont = makeFont(iconFace, s(15), FW_NORMAL);
++
++    layout();
++
++    HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
++                                kClassName, L"Easy2Link", WS_POPUP,
++                                0, 0, m_Width, m_Height, nullptr, nullptr, inst, this);
++    if (hwnd != nullptr) {
++        applyGlass(hwnd);
++        m_Hwnd = hwnd;
++
++        // 一開始顯示 4 秒，讓使用者知道有工具列
++        m_ShowUntil = GetTickCount64() + 4000;
++        SetTimer(hwnd, 1, 100, nullptr);
++
++        MSG msg;
++        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
++            TranslateMessage(&msg);
++            DispatchMessageW(&msg);
++        }
++    }
++    else {
++        m_Failed = true;
++    }
++
++    DeleteObject((HFONT)m_Font);
++    DeleteObject((HFONT)m_TitleFont);
++    DeleteObject((HFONT)m_IconFont);
++    m_Font = m_TitleFont = m_IconFont = nullptr;
++    Gdiplus::GdiplusShutdown(gdiplusToken);
++}
++
++void E2LToolbar::layout()
++{
++    auto s = [this](int v) { return MulDiv(v, m_Dpi, 96); };
++
++    HDC dc = GetDC(nullptr);
++    int x = s(12);
++    const int pad = s(6);
++    const int h = s(36);
++
++    // 標題（被看的電腦名稱）
++    SelectObject(dc, (HFONT)m_TitleFont);
++    SIZE ts = {};
++    GetTextExtentPoint32W(dc, m_Title, (int)wcslen(m_Title), &ts);
++    x += ts.cx + s(14);
++
++    SelectObject(dc, (HFONT)m_Font);
++    m_ButtonCount = 0;
++    for (int i = 0; i < kButtonTotal; i++) {
++        const ButtonInfo& b = kButtons[i];
++        // 寬度用兩種文字裡比較長的，切換時不會跳動
++        SIZE a = {}, c = {};
++        GetTextExtentPoint32W(dc, b.label, (int)wcslen(b.label), &a);
++        GetTextExtentPoint32W(dc, b.labelOff, (int)wcslen(b.labelOff), &c);
++        if (b.action == ActionStats) {
++            SIZE d = {};
++            GetTextExtentPoint32W(dc, statsLabel(2), (int)wcslen(statsLabel(2)), &d);
++            if (d.cx > c.cx) c = d;
++        }
++        int w = s(10) + s(20) + s(6) + (a.cx > c.cx ? a.cx : c.cx) + s(12);
++        Button& btn = m_Buttons[m_ButtonCount++];
++        btn.action = b.action;
++        btn.left = x;
++        btn.top = pad;
++        btn.right = x + w;
++        btn.bottom = pad + h;
++        x += w + s(4);
++    }
++    ReleaseDC(nullptr, dc);
++
++    m_Width = x + s(4);
++    m_Height = h + pad * 2;
++    // 收起來時的小把手
++    m_HandleW = s(104);
++    m_HandleH = s(24);
++}
++
++int E2LToolbar::hitTest(int x, int y)
++{
++    if (!m_Expanded) {
++        return -1;
++    }
++    for (int i = 0; i < m_ButtonCount; i++) {
++        const Button& b = m_Buttons[i];
++        if (x >= b.left && x < b.right && y >= b.top && y < b.bottom) {
++            return i;
++        }
++    }
++    return -1;
++}
++
++void E2LToolbar::click(int index)
++{
++    int action = m_Buttons[index].action;
++
++    SDL_Event event = {};
++    event.type = SDL_USEREVENT;
++    event.user.code = SDL_CODE_E2L_TOOLBAR_ACTION;
++    event.user.data1 = (void*)(intptr_t)action;
++    SDL_PushEvent(&event);
++
++    // 結束、縮小之後工具列馬上收起來
++    if (action == ActionDisconnect || action == ActionMinimize) {
++        m_ShowUntil = 0;
++        m_LastInside = 0;
++        ShowWindow((HWND)m_Hwnd.load(), SW_HIDE);
++        m_Visible = false;
++    }
++}
++
++void E2LToolbar::paint(void* graphics, void* hdc, int width, int height)
++{
++    using namespace Gdiplus;
++    Graphics& g = *(Graphics*)graphics;
++    HDC dc = (HDC)hdc;
++    auto s = [this](int v) { return (REAL)MulDiv(v, m_Dpi, 96); };
++
++    g.SetSmoothingMode(SmoothingModeAntiAlias);
++    g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
++    g.Clear(Color(0, 0, 0, 0));
++
++    // 整片玻璃：淡淡的深色、上半部一層反光、細白邊
++    REAL radius = m_Expanded ? s(12) : height / 2.0f;
++    {
++        GraphicsPath path;
++        roundRectPath(path, 0.5f, 0.5f, width - 1.0f, height - 1.0f, radius);
++        SolidBrush tint((Color(kTint)));
++        g.FillPath(&tint, &path);
++        LinearGradientBrush sheen(PointF(0, 0), PointF(0, height * 0.6f), Color(kSheenTop), Color(0x00FFFFFF));
++        sheen.SetWrapMode(WrapModeTileFlipXY);
++        GraphicsPath top;
++        roundRectPath(top, 1.0f, 1.0f, width - 2.0f, height * 0.6f, radius);
++        g.FillPath(&sheen, &top);
++        Pen border((Color(kBorder)), 1.0f);
++        g.DrawPath(&border, &path);
++    }
++    // 文字先畫一層往下 1 點的陰影
++    auto text = [&](const wchar_t* str, Font& f, const RectF& r, StringFormat& fmt, ARGB color) {
++        SolidBrush sh((Color(kShadowText)));
++        RectF rs(r.X, r.Y + 1, r.Width, r.Height);
++        g.DrawString(str, -1, &f, rs, &fmt, &sh);
++        SolidBrush b((Color(color)));
++        g.DrawString(str, -1, &f, r, &fmt, &b);
++    };
++
++    Font iconFont(dc, (HFONT)m_IconFont);
++    Font font(dc, (HFONT)m_Font);
++    Font titleFont(dc, (HFONT)m_TitleFont);
++    StringFormat center;
++    center.SetAlignment(StringAlignmentCenter);
++    center.SetLineAlignment(StringAlignmentCenter);
++    center.SetFormatFlags(StringFormatFlagsNoWrap);
++    StringFormat left;
++    left.SetAlignment(StringAlignmentNear);
++    left.SetLineAlignment(StringAlignmentCenter);
++    left.SetFormatFlags(StringFormatFlagsNoWrap);
++    left.SetTrimming(StringTrimmingEllipsisCharacter);
++
++    if (!m_Expanded) {
++        // 小把手：往下的箭頭
++        RectF r(0, 0, (REAL)width, (REAL)height);
++        text(L"\uE70D", iconFont, r, center, kText);
++        return;
++    }
++
++    // 標題（被看的電腦名稱）
++    {
++        RectF r(s(16), 0, m_Buttons[0].left - s(22), (REAL)height);
++        text(m_Title, titleFont, r, left, kText);
++    }
++
++    for (int i = 0; i < m_ButtonCount; i++) {
++        const ButtonInfo& info = kButtons[i];
++        const Button& btn = m_Buttons[i];
++
++        bool on = true;
++        bool highlight = false; // 開著時用強調色底
++        bool toggle = false;
++        const wchar_t* label = info.label;
++        switch (btn.action) {
++        case ActionMouseMode: on = absoluteMouse; toggle = true; break;
++        case ActionCursor: on = cursorShown; toggle = true; break;
++        case ActionFullScreen: on = fullScreen; toggle = true; highlight = on; break;
++        case ActionStats: highlight = statsMode != 0; label = statsLabel(statsMode); break;
++        default: break;
++        }
++        if (toggle && !on) {
++            label = info.labelOff;
++        }
++
++        bool hover = (i == m_Hover || i == m_Pressed);
++        ARGB fill = 0;
++        if (highlight) fill = hover ? kActiveHover : kActive;
++        else if (hover) fill = kHover;
++        if (fill != 0) {
++            GraphicsPath path;
++            roundRectPath(path, (REAL)btn.left, (REAL)btn.top, (REAL)(btn.right - btn.left), (REAL)(btn.bottom - btn.top), s(8));
++            SolidBrush fb((Color(fill)));
++            g.FillPath(&fb, &path);
++        }
++
++        ARGB color = kText;
++        if (btn.action == ActionDisconnect) color = kDanger;
++        else if (toggle && !on && !highlight && !hover) color = kDim;
++        RectF ir(btn.left + s(10), (REAL)btn.top, s(20), (REAL)(btn.bottom - btn.top));
++        text(info.icon, iconFont, ir, center, color);
++        REAL lx = ir.X + ir.Width + s(6);
++        RectF lr(lx, (REAL)btn.top, btn.right - lx - s(4), (REAL)(btn.bottom - btn.top));
++        text(label, font, lr, left, color);
++    }
++}
++
++void E2LToolbar::tick()
++{
++    HWND hwnd = (HWND)m_Hwnd.load();
++    HWND stream = (HWND)m_Stream;
++    if (hwnd == nullptr || !IsWindow(stream)) {
++        return;
++    }
++    auto s = [this](int v) { return MulDiv(v, m_Dpi, 96); };
++
++    // 用視窗的內容區（不含標題列），視窗模式時才不會壓到標題列
++    RECT wr;
++    GetClientRect(stream, &wr);
++    MapWindowPoints(stream, nullptr, (POINT*)&wr, 2);
++    POINT pt;
++    GetCursorPos(&pt);
++    ULONGLONG now = GetTickCount64();
++
++    // 嵌在 Easy2Link 視窗裡時，看外層視窗是不是在最前面、是不是全螢幕（沒有標題列）
++    HWND root = GetAncestor(stream, GA_ROOT);
++    if (root != stream) {
++        fullScreen = (GetWindowLongPtrW(root, GWL_STYLE) & WS_CAPTION) == 0;
++    }
++    HWND fg = GetForegroundWindow();
++    bool active = (fg == root || fg == hwnd) && !IsIconic(root) && IsWindowVisible(stream);
++
++    int x = wr.left + ((wr.right - wr.left) - m_Width) / 2;
++    int y = wr.top + s(6);
++    int hx = wr.left + ((wr.right - wr.left) - m_HandleW) / 2;
++    int hy = wr.top + s(3);
++
++    // 游標靠近小把手、移到畫面最上面那一條，或還在工具列附近，就展開
++    RECT hot = { x - s(60), wr.top, x + m_Width + s(60), wr.top + s(4) };
++    RECT nearHandle = { hx - s(40), wr.top, hx + m_HandleW + s(40), hy + m_HandleH + s(36) };
++    RECT bar = { x - s(24), wr.top, x + m_Width + s(24), y + m_Height + s(24) };
++    bool inHot = PtInRect(&hot, pt) != FALSE || PtInRect(&nearHandle, pt) != FALSE;
++    bool inBar = m_Visible && m_Expanded && PtInRect(&bar, pt) != FALSE;
++    if (active && (inHot || inBar || GetCapture() == hwnd)) {
++        m_LastInside = now;
++    }
++
++    // E2L_TOOLBAR_ALWAYS：測試用，一直展開
++    static const bool always = GetEnvironmentVariableW(L"E2L_TOOLBAR_ALWAYS", nullptr, 0) > 0;
++    if (!active && !always) {
++        if (m_Visible) {
++            ShowWindow(hwnd, SW_HIDE);
++            m_Visible = false;
++            m_Hover = -1;
++        }
++        return;
++    }
++    bool expand = always || now < m_ShowUntil || now - m_LastInside < 700;
++    if (expand != m_Expanded) {
++        m_Expanded = expand;
++        m_Hover = -1;
++    }
++    if (expand) {
++        SetWindowPos(hwnd, HWND_TOPMOST, x, y, m_Width, m_Height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
++    }
++    else {
++        SetWindowPos(hwnd, HWND_TOPMOST, hx, hy, m_HandleW, m_HandleH, SWP_NOACTIVATE | SWP_SHOWWINDOW);
++    }
++    int shape = expand ? 1 : 2;
++    if (shape != m_Shape) {
++        m_Shape = shape;
++        if (expand) setShape(hwnd, m_Width, m_Height, s(12));
++        else setShape(hwnd, m_HandleW, m_HandleH, m_HandleH / 2);
++    }
++    m_Visible = true;
++    // 狀態可能被快捷鍵改了：重畫
++    InvalidateRect(hwnd, nullptr, FALSE);
++}
++
++#else
++
++void* E2LEmbed::parent() { return nullptr; }
++bool E2LEmbed::attach(void*, void*) { return false; }
++void E2LEmbed::request(void*, int) {}
++void E2LEmbed::focus(void*) {}
++void E2LEmbed::notifyHost(const char*) {}
++E2LToolbar::~E2LToolbar() {}
++void E2LToolbar::start(void*, const wchar_t*) {}
++void E2LToolbar::stop() {}
++
++#endif
+diff --git a/app/streaming/e2ltoolbar.h b/app/streaming/e2ltoolbar.h
+new file mode 100644
+index 0000000..06c995d
+--- /dev/null
++++ b/app/streaming/e2ltoolbar.h
+@@ -0,0 +1,91 @@
++#pragma once
++
++// Easy2Link：串流畫面上方的浮動工具列（只在 Windows）。
++// 串流期間 Qt 的事件迴圈不會跑，所以工具列是一個獨立執行緒上的原生視窗，
++// 按下按鈕時用 SDL 使用者事件把動作交回串流的主迴圈執行。
++
++#include <atomic>
++
++#include <QtGlobal>
++
++#include <thread>
++
++#define SDL_CODE_E2L_TOOLBAR_ACTION 200
++
++// Easy2Link：串流畫面嵌在 Easy2Link 控制台視窗裡（環境變數 E2L_EMBED_HWND 指定外層視窗）。
++// 嵌入時全螢幕、縮小由外層視窗處理（送 "Easy2Link.ViewerRequest" 訊息給它）。
++namespace E2LEmbed {
++enum Request { RequestFullScreen = 1, RequestMinimize = 2 };
++void* parent();                        // 要嵌入的外層視窗；沒有就是 nullptr
++bool attach(void* child, void* parent); // 把串流視窗變成外層視窗的子視窗、填滿它
++void request(void* child, int what);
++void focus(void* child);               // 點到畫面時拿鍵盤焦點
++void notifyHost(const char* line);     // 告訴 Easy2Link 服務（例如 "E2L:SAS"：請那台電腦送 Ctrl+Alt+Del）
++}
++
++// Easy2Link：畫質資訊只顯示一行簡易版（解析度、FPS、延遲）
++extern std::atomic<bool> g_E2LSimpleStats;
++
++class E2LToolbar
++{
++public:
++    enum Action {
++        ActionMouseMode = 1,  // 遠端桌面滑鼠／遊戲滑鼠
++        ActionCursor,         // 顯示這台的游標
++        ActionFullScreen,     // 全螢幕／視窗
++        ActionStats,          // 畫質、延遲資訊
++        ActionCtrlAltDel,     // 請那台電腦送 Ctrl+Alt+Del（Sunshine 送不出來，由那台的 Easy2Link 處理）
++        ActionMinimize,       // 縮小
++        ActionDisconnect,     // 結束串流
++    };
++
++    // 主迴圈更新的狀態（工具列用來顯示按鈕目前的樣子）
++    std::atomic<bool> absoluteMouse { true };
++    std::atomic<bool> cursorShown { true };
++    std::atomic<bool> fullScreen { false };
++    std::atomic<int> statsMode { 0 };     // 0 關、1 詳細、2 簡易
++
++    E2LToolbar() = default;
++    ~E2LToolbar();
++
++    // streamWindow：串流視窗的 HWND（標頭不引入 windows.h，避免和其他標頭衝突）
++    void start(void* streamWindow, const wchar_t* title);
++    void stop();
++
++private:
++    friend struct E2LToolbarWin;
++    void run();
++    void layout();
++    void paint(void* graphics, void* dc, int width, int height);
++    void tick();
++    int hitTest(int x, int y);
++    void click(int index);
++
++    struct Button {
++        int action;
++        int left, top, right, bottom;
++    };
++
++    std::thread m_Thread;
++    std::atomic<void*> m_Hwnd { nullptr };
++    void* m_Stream = nullptr;
++    wchar_t m_Title[128] = {};
++    Button m_Buttons[8] = {};
++    int m_ButtonCount = 0;
++    int m_Hover = -1;
++    int m_Pressed = -1;
++    int m_Width = 0;
++    int m_Height = 0;
++    bool m_Visible = false;
++    bool m_Expanded = true;
++    int m_Shape = 0;
++    int m_HandleW = 0;
++    int m_HandleH = 0;
++    std::atomic<bool> m_Failed { false };
++    unsigned long long m_ShowUntil = 0;   // 一開始先顯示幾秒，讓使用者知道有工具列
++    unsigned long long m_LastInside = 0;
++    void* m_Font = nullptr;
++    void* m_IconFont = nullptr;
++    void* m_TitleFont = nullptr;
++    unsigned m_Dpi = 96;
++};
+diff --git a/app/streaming/input/input.cpp b/app/streaming/input/input.cpp
+index 2597f99..f9e0dee 100644
+--- a/app/streaming/input/input.cpp
++++ b/app/streaming/input/input.cpp
+@@ -22,7 +22,8 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
+       m_FakeMouseCaptureActive(false),
+       m_KeyboardCaptureActive(false),
+       m_CaptureSystemKeysMode(prefs.captureSysKeysMode),
+-      m_MouseCursorCapturedVisibilityState(SDL_DISABLE),
++      // Easy2Link：遠端桌面滑鼠模式預設顯示這台的游標（被看的電腦沒畫游標時也看得到）
++      m_MouseCursorCapturedVisibilityState(SDL_ENABLE),
+       m_LongPressTimer(0),
+       m_StreamWidth(streamWidth),
+       m_StreamHeight(streamHeight),
+diff --git a/app/streaming/input/input.h b/app/streaming/input/input.h
+index 151c69c..d75247e 100644
+--- a/app/streaming/input/input.h
++++ b/app/streaming/input/input.h
+@@ -142,6 +142,11 @@ public:
+ 
+     bool isCaptureActive();
+ 
++    // Easy2Link 工具列
++    void runToolbarAction(int action);
++    bool isAbsoluteMouse() { return m_AbsoluteMouseMode; }
++    bool isCursorShown() { return m_MouseCursorCapturedVisibilityState == SDL_ENABLE; }
++
+     bool isSystemKeyCaptureActive();
+ 
+     void setCaptureActive(bool active);
+diff --git a/app/streaming/input/keyboard.cpp b/app/streaming/input/keyboard.cpp
+index 29e218d..737753c 100644
+--- a/app/streaming/input/keyboard.cpp
++++ b/app/streaming/input/keyboard.cpp
+@@ -1,4 +1,5 @@
+ #include "streaming/session.h"
++#include "streaming/e2ltoolbar.h"
+ 
+ #include <Limelight.h>
+ #include "SDL_compat.h"
+@@ -22,6 +23,41 @@
+ #define GET_KEYPRESS_EXTENDED_MODIFIER(x) ((char)(((x) >> 16) & 0xFF))
+ #define GET_KEYPRESS_FLAGS(x) ((char)(((x) >> 24) & 0xFF))
+ 
++void SdlInputHandler::runToolbarAction(int action)
++{
++    switch (action) {
++    case E2LToolbar::ActionMouseMode: performSpecialKeyCombo(KeyComboToggleMouseMode); break;
++    case E2LToolbar::ActionCursor:
++        // 工具列只會在遠端桌面滑鼠模式下點得到
++        m_MouseCursorCapturedVisibilityState = !m_MouseCursorCapturedVisibilityState;
++        if (!SDL_GetRelativeMouseMode()) {
++            SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
++        }
++        break;
++    case E2LToolbar::ActionFullScreen: performSpecialKeyCombo(KeyComboToggleFullScreen); break;
++    case E2LToolbar::ActionStats: {
++        // 關 → 詳細 → 簡易 → 關
++        auto& om = Session::get()->getOverlayManager();
++        if (!om.isOverlayEnabled(Overlay::OverlayDebug)) {
++            g_E2LSimpleStats = false;
++            om.setOverlayState(Overlay::OverlayDebug, true);
++        }
++        else if (!g_E2LSimpleStats) {
++            g_E2LSimpleStats = true;
++        }
++        else {
++            om.setOverlayState(Overlay::OverlayDebug, false);
++            g_E2LSimpleStats = false;
++        }
++        break;
++    }
++    case E2LToolbar::ActionCtrlAltDel: E2LEmbed::notifyHost("E2L:SAS"); break;
++    case E2LToolbar::ActionMinimize: performSpecialKeyCombo(KeyComboToggleMinimize); break;
++    case E2LToolbar::ActionDisconnect: performSpecialKeyCombo(KeyComboQuit); break;
++    default: break;
++    }
++}
++
+ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
+ {
+     switch (combo) {
+@@ -98,6 +134,9 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
+     case KeyComboToggleMinimize:
+         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                     "Detected minimize combo");
++        if (Session::get()->embedRequest(E2LEmbed::RequestMinimize)) {
++            break;
++        }
+         SDL_MinimizeWindow(m_Window);
+         break;
+ 
+diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
+index 40c1e59..8dee272 100644
+--- a/app/streaming/session.cpp
++++ b/app/streaming/session.cpp
+@@ -6,6 +6,7 @@
+ #include <Limelight.h>
+ #include "SDL_compat.h"
+ #include "utils.h"
++#include <SDL_syswm.h>
+ 
+ #ifdef HAVE_FFMPEG
+ #include "video/ffmpeg.h"
+@@ -1502,8 +1503,21 @@ void Session::updateOptimalWindowDisplayMode()
+     SDL_SetWindowDisplayMode(m_Window, &bestMode);
+ }
+ 
++bool Session::embedRequest(int what)
++{
++    if (m_EmbedWindow == nullptr) {
++        return false;
++    }
++    E2LEmbed::request(m_EmbedWindow, what);
++    return true;
++}
++
+ void Session::toggleFullscreen()
+ {
++    if (embedRequest(E2LEmbed::RequestFullScreen)) {
++        return;
++    }
++
+     bool fullScreen = !(SDL_GetWindowFlags(m_Window) & m_FullScreenFlag);
+ 
+ #if defined(Q_OS_WIN32) || defined(Q_OS_DARWIN)
+@@ -1777,6 +1791,18 @@ void Session::interrupt()
+     SDL_PushEvent(&event);
+ }
+ 
++void Session::syncToolbar()
++{
++    if (m_InputHandler != nullptr) {
++        m_Toolbar.absoluteMouse = m_InputHandler->isAbsoluteMouse();
++        m_Toolbar.cursorShown = m_InputHandler->isCursorShown();
++    }
++    if (m_Window != nullptr && m_EmbedWindow == nullptr) {
++        m_Toolbar.fullScreen = (SDL_GetWindowFlags(m_Window) & SDL_WINDOW_FULLSCREEN) != 0;
++    }
++    m_Toolbar.statsMode = !m_OverlayManager.isOverlayEnabled(Overlay::OverlayDebug) ? 0 : (g_E2LSimpleStats ? 2 : 1);
++}
++
+ void Session::exec()
+ {
+     // If the connection failed, clean up and abort the connection.
+@@ -1843,7 +1869,7 @@ void Session::exec()
+ #ifdef Q_OS_DARWIN
+     std::string windowName = QString(m_Computer->name).toStdString();
+ #else
+-    std::string windowName = QString(m_Computer->name + " - Moonlight").toStdString();
++    std::string windowName = QString("Easy2Link 高畫質 — " + m_Computer->name).toStdString();
+ #endif
+ 
+     m_Window = SDL_CreateWindow(windowName.c_str(),
+@@ -1903,6 +1929,23 @@ void Session::exec()
+     // for if/when we enter full-screen mode.
+     updateOptimalWindowDisplayMode();
+ 
++#ifdef Q_OS_WIN32
++    // Easy2Link：串流畫面上方的浮動工具列
++    {
++        SDL_SysWMinfo wmInfo;
++        SDL_VERSION(&wmInfo.version);
++        if (SDL_GetWindowWMInfo(m_Window, &wmInfo) && wmInfo.subsystem == SDL_SYSWM_WINDOWS) {
++            void* embed = E2LEmbed::parent();
++            if (embed != nullptr && !m_IsFullScreen && E2LEmbed::attach((void*)wmInfo.info.win.window, embed)) {
++                m_EmbedWindow = (void*)wmInfo.info.win.window;
++                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Embedded in Easy2Link window");
++            }
++            syncToolbar();
++            m_Toolbar.start((void*)wmInfo.info.win.window, (const wchar_t*)m_Computer->name.utf16());
++        }
++    }
++#endif
++
+     // Enter full screen if requested
+     if (m_IsFullScreen) {
+         SDL_SetWindowFullscreen(m_Window, m_FullScreenFlag);
+@@ -1995,6 +2038,10 @@ void Session::exec()
+             continue;
+         }
+ #endif
++        if (event.type == SDL_KEYUP || event.type == SDL_WINDOWEVENT) {
++            syncToolbar();
++        }
++
+         switch (event.type) {
+         case SDL_QUIT:
+             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+@@ -2003,6 +2050,10 @@ void Session::exec()
+ 
+         case SDL_USEREVENT:
+             switch (event.user.code) {
++            case SDL_CODE_E2L_TOOLBAR_ACTION:
++                m_InputHandler->runToolbarAction((int)(intptr_t)event.user.data1);
++                syncToolbar();
++                break;
+             case SDL_CODE_FRAME_READY:
+                 if (m_VideoDecoder != nullptr) {
+                     m_VideoDecoder->renderFrameOnMainThread();
+@@ -2252,6 +2303,9 @@ void Session::exec()
+             break;
+         case SDL_MOUSEBUTTONDOWN:
+         case SDL_MOUSEBUTTONUP:
++            if (m_EmbedWindow != nullptr && event.type == SDL_MOUSEBUTTONDOWN) {
++                E2LEmbed::focus(m_EmbedWindow);
++            }
+             presence.runCallbacks();
+             m_InputHandler->handleMouseButtonEvent(&event.button);
+             break;
+@@ -2311,6 +2365,8 @@ DispatchDeferredCleanup:
+     // Switch back to synchronous logging mode
+     StreamUtils::exitAsyncLoggingMode();
+ 
++    m_Toolbar.stop();
++
+     // Uncapture the mouse and hide the window immediately,
+     // so we can return to the Qt GUI ASAP.
+     m_InputHandler->setCaptureActive(false);
+diff --git a/app/streaming/session.h b/app/streaming/session.h
+index 53ac9e0..1d1ba69 100644
+--- a/app/streaming/session.h
++++ b/app/streaming/session.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include "e2ltoolbar.h"
+ #include <QSemaphore>
+ #include <QQuickWindow>
+ 
+@@ -281,6 +282,13 @@ private:
+     Uint32 m_DropAudioEndTime;
+ 
+     Overlay::OverlayManager m_OverlayManager;
++    E2LToolbar m_Toolbar;
++    void syncToolbar();
++    void* m_EmbedWindow = nullptr;   // 嵌在 Easy2Link 視窗裡時，串流視窗的 HWND
++public:
++    // 嵌入模式時把全螢幕、縮小交給外層視窗；不是嵌入模式回傳 false
++    bool embedRequest(int what);
++private:
+ 
+     static CONNECTION_LISTENER_CALLBACKS k_ConnCallbacks;
+     static Session* s_ActiveSession;
+diff --git a/app/streaming/video/ffmpeg.cpp b/app/streaming/video/ffmpeg.cpp
+index c20d312..8b46a3f 100644
+--- a/app/streaming/video/ffmpeg.cpp
++++ b/app/streaming/video/ffmpeg.cpp
+@@ -1,4 +1,5 @@
+ #include <Limelight.h>
++#include "streaming/e2ltoolbar.h"
+ #include "ffmpeg.h"
+ #include "utils.h"
+ #include "streaming/session.h"
+@@ -804,6 +805,21 @@ void FFmpegVideoDecoder::addVideoStats(VIDEO_STATS& src, VIDEO_STATS& dst)
+ 
+ void FFmpegVideoDecoder::stringifyVideoStats(VIDEO_STATS& stats, char* output, int length)
+ {
++    // Easy2Link：簡易版，一行就好
++    if (g_E2LSimpleStats && length > 0) {
++        char rtt[24] = "-";
++        if (stats.lastRtt != 0) {
++            snprintf(rtt, sizeof(rtt), "%u ms", stats.lastRtt);
++        }
++        snprintf(output, length, "%dx%d  %.0f FPS  Ping %s  Drop %.1f%%",
++                 m_VideoDecoderCtx != nullptr ? m_VideoDecoderCtx->width : 0,
++                 m_VideoDecoderCtx != nullptr ? m_VideoDecoderCtx->height : 0,
++                 stats.renderedFps,
++                 rtt,
++                 stats.totalFrames != 0 ? (float)stats.networkDroppedFrames / stats.totalFrames * 100 : 0.0f);
++        return;
++    }
++
+     int offset = 0;
+     const char* codecString;
+     int ret;

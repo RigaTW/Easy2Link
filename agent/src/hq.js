@@ -1,17 +1,16 @@
-// 區網高畫質：電腦對電腦，用開源的 Sunshine（被看的電腦）＋ Moonlight（看的電腦）串流。
-// 兩個都是 GPL-3.0，第一次用的時候才從官方 GitHub 下載固定版本（比對 SHA-256），不放進安裝檔。
+// 高畫質：電腦對電腦，用開源的 Sunshine（被看的電腦）＋ Easy2Link 高畫質觀看程式（看的電腦）串流。
+// 觀看程式是 Moonlight 改成 Easy2Link 介面的版本（原始碼與建置方式在 viewer/）。
+// 都是 GPL-3.0，第一次用的時候才從 GitHub 下載固定版本（比對 SHA-256），不放進安裝檔。
 // 配對用群組的加密連線交換隨機 PIN，使用者不用輸入；Sunshine 的網頁管理只開放本機。
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './config.js';
 import { listMonitors, SCREEN_EXE } from './desktop.js';
-
-const HERE = path.dirname(fileURLToPath(import.meta.url));
+import { TAILSCALE_RANGE } from './tailscale.js';
 
 const HQ_DIR = path.join(DATA_DIR, 'hq');
 
@@ -22,15 +21,36 @@ const TOOLS = {
     sha256: '233008e46f4c0e501a586cbfd6c4fd4a4c0d414a0b5fc7f13c070eb92ec3824b',
     dir: 'sunshine-2026.914',
     exe: path.join('Sunshine', 'sunshine.exe'),
+    mb: 36,
   },
-  moonlight: {
-    name: 'Moonlight',
-    url: 'https://github.com/moonlight-stream/moonlight-qt/releases/download/v6.2.0/MoonlightPortable-x64-6.2.0.zip',
-    sha256: '6f91d268b41ed5ca8066d9d7578dc403b8db190991ff48f00b1700465f8f7ebf',
-    dir: 'moonlight-6.2.0',
+  // viewer/build.ps1 建出來的，放在 Easy2Link 的 GitHub Releases
+  viewer: {
+    name: '高畫質觀看程式',
+    url: 'https://github.com/RigaTW/Easy2Link/releases/download/v0.9.30/e2l-viewer-6.2.0-e2l.4.zip',
+    sha256: '1196d29e78872d85ce98ee57dcdfff2c15eca7438eb2660e07efd8e562d3dd76',
+    dir: 'viewer-6.2.0-e2l.4',
     exe: 'Moonlight.exe',
+    mb: 55,
   },
 };
+
+// 以前用官方 Moonlight 時的資料夾：裡面有配對用的金鑰，搬到觀看程式才不用重新配對
+const OLD_MOONLIGHT_DIR = 'moonlight-6.2.0';
+const VIEWER_SETTINGS = path.join('Moonlight Game Streaming Project', 'Moonlight.ini');
+
+async function viewerExe(onStatus) {
+  const exe = await ensureTool('viewer', onStatus);
+  const ini = path.join(path.dirname(exe), VIEWER_SETTINGS);
+  const old = path.join(HQ_DIR, OLD_MOONLIGHT_DIR, VIEWER_SETTINGS);
+  if (!existsSync(ini) && existsSync(old)) {
+    try {
+      mkdirSync(path.dirname(ini), { recursive: true });
+      copyFileSync(old, ini);
+    } catch {}
+  }
+  return exe;
+}
+export const ensureViewer = (onStatus = () => {}) => viewerExe(onStatus);
 
 export const SUNSHINE_PORT = 47989; // 47984、47989、48010（TCP），47998～48000（UDP）；網頁管理 47990 只開本機
 
@@ -39,7 +59,7 @@ const downloading = new Map();
 
 /** 下載、驗證、解壓縮（已經有了就直接回傳執行檔路徑）。 */
 export function ensureTool(key, onStatus = () => {}) {
-  if (process.platform !== 'win32') return Promise.reject(new Error('區網高畫質目前只支援 Windows'));
+  if (process.platform !== 'win32') return Promise.reject(new Error('高畫質目前只支援 Windows'));
   const t = TOOLS[key];
   const dir = path.join(HQ_DIR, t.dir);
   const exe = path.join(dir, t.exe);
@@ -47,7 +67,7 @@ export function ensureTool(key, onStatus = () => {}) {
   if (downloading.has(key)) return downloading.get(key);
   const job = (async () => {
     mkdirSync(HQ_DIR, { recursive: true });
-    onStatus(`第一次使用，正在下載 ${t.name}（約 36 MB）…`);
+    onStatus(`第一次使用，正在下載 ${t.name}（約 ${t.mb} MB）…`);
     const res = await fetch(t.url, { redirect: 'follow' });
     if (!res.ok) throw new Error(`下載 ${t.name} 失敗：HTTP ${res.status}`);
     const buf = Buffer.from(await res.arrayBuffer());
@@ -193,9 +213,9 @@ export function startSunshine(name, onStatus = () => {}) {
     let elevated = await hqElevatedReady(exe);
     if (!elevated && !elevDeclined && !process.env.E2L_HQ_NO_ELEVATE) {
       state.firewall = 'pending';
-      onStatus('請在這台電腦上按「是」（讓區網高畫質能操作系統管理員權限的視窗，並開放防火牆給區網；只要一次）…');
+      onStatus('請在這台電腦上按「是」（讓高畫質能操作系統管理員權限的視窗、送出 Ctrl+Alt+Del，並開放防火牆給區網和 Tailscale；只要一次）…');
       elevated = await setupElevated(exe, name, creds).catch((e) => {
-        console.warn('區網高畫質：系統管理員權限設定失敗', e.message);
+        console.warn('高畫質：系統管理員權限設定失敗', e.message);
         return false;
       });
       if (!elevated) elevDeclined = true;
@@ -218,7 +238,7 @@ export function startSunshine(name, onStatus = () => {}) {
       for (let i = 0; i < 60; i++) {
         try {
           await api('GET', '/api/clients/list', null, creds);
-          console.log('Sunshine 已啟動（系統管理員權限），可以接受區網高畫質連線');
+          console.log('Sunshine 已啟動（系統管理員權限），可以接受高畫質連線');
           return { port: SUNSHINE_PORT };
         } catch {}
         await sleep(1000);
@@ -246,7 +266,7 @@ export function startSunshine(name, onStatus = () => {}) {
       if (proc.exitCode !== null) throw new Error('Sunshine 啟動失敗（詳細內容在 hq\\sunshine-state\\sunshine.log）');
       try {
         await api('GET', '/api/clients/list', null, creds);
-        console.log('Sunshine 已啟動，可以接受區網高畫質連線');
+        console.log('Sunshine 已啟動，可以接受高畫質連線');
         return { port: SUNSHINE_PORT };
       } catch {}
       await sleep(1000);
@@ -259,7 +279,7 @@ export function startSunshine(name, onStatus = () => {}) {
     () => Object.assign(state, { ready: true, text: me.mode === 'task' ? 'Sunshine 已啟動（系統管理員權限）' : 'Sunshine 已啟動' }),
     (e) => {
       Object.assign(state, { ready: false, error: e.message });
-      console.warn('區網高畫質：', e.message);
+      console.warn('高畫質：', e.message);
       if (sunshine === me) sunshine = null;
     },
   );
@@ -270,6 +290,11 @@ export function startSunshine(name, onStatus = () => {}) {
 // 和電腦螢幕的「系統管理員模式」一樣：排程工作執行的是 Program Files 裡的副本（一般權限的程式改不了），
 // 設定檔和程式清單設成唯讀，Sunshine 的網頁管理也不能把它們改成執行別的程式。
 const HQ_TASK = 'Easy2Link\\HQ';
+const SAS_TASK = 'Easy2Link\\HQ-SAS'; // 系統帳戶：送 Ctrl+Alt+Del
+// 系統管理員設定的版本：設定內容（排程工作、防火牆）改了就加一，被看的電腦會重新詢問一次
+const SETUP_VERSION = '2';
+// Sunshine 開放給區網和 Tailscale（100.64.0.0/10）
+const HQ_REMOTE = ['LocalSubnet', TAILSCALE_RANGE];
 const PROT_DIR = path.join(process.env.ProgramW6432 || process.env.ProgramFiles || 'C:\\Program Files', 'Easy2Link HQ');
 const PROT_SUN = path.join(PROT_DIR, 'Sunshine', 'sunshine.exe');
 const PROT_LAUNCHER = path.join(PROT_DIR, 'e2l-screen.exe');
@@ -300,6 +325,12 @@ async function sunshinePids(exe) {
 async function hqElevatedReady(exe) {
   if (process.platform !== 'win32') return false;
   if (!(await runFile('schtasks.exe', ['/query', '/tn', HQ_TASK])).ok) return false;
+  if (!(await runFile('schtasks.exe', ['/query', '/tn', SAS_TASK])).ok) return false;
+  try {
+    if (readFileSync(path.join(PROT_DIR, 'setup-version'), 'utf8').trim() !== SETUP_VERSION) return false;
+  } catch {
+    return false;
+  }
   if (fileHash(PROT_SUN) !== fileHash(exe) || fileHash(PROT_LAUNCHER) !== fileHash(SCREEN_EXE)) return false;
   try {
     return noName(readFileSync(PROT_CONF, 'utf8')) === noName(sunshineConfig('', PROT_STATE).conf);
@@ -316,11 +347,21 @@ async function setupElevated(exe, name, creds) {
   const { conf, apps } = sunshineConfig(name, PROT_STATE);
   const xml = `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-<RegistrationInfo><Description>Easy2Link 區網高畫質：被看的電腦執行 Sunshine（系統管理員權限才能操作遊戲、模擬器等視窗）</Description></RegistrationInfo>
+<RegistrationInfo><Description>Easy2Link 高畫質：被看的電腦執行 Sunshine（系統管理員權限才能操作遊戲、模擬器等視窗）</Description></RegistrationInfo>
 <Principals><Principal id="Author"><UserId>${sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
 <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><AllowStartOnDemand>true</AllowStartOnDemand><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>
 <Actions Context="Author"><Exec><Command>${xmlEsc(PROT_LAUNCHER)}</Command><Arguments>hqhost "${xmlEsc(PROT_SUN)}" "${xmlEsc(PROT_CONF)}"</Arguments><WorkingDirectory>${xmlEsc(PROT_DIR)}</WorkingDirectory></Exec></Actions>
 </Task>`;
+  // Ctrl+Alt+Del：系統帳戶執行（程式放在只有系統管理員能改的資料夾），這個使用者可以啟動它
+  const sasXml = `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+<RegistrationInfo><Description>Easy2Link 高畫質：看的電腦按工具列的 Ctrl+Alt+Del 時，在這台送出 Ctrl+Alt+Del</Description><SecurityDescriptor>D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;GRGX;;;${sid})</SecurityDescriptor></RegistrationInfo>
+<Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowStartOnDemand>true</AllowStartOnDemand><ExecutionTimeLimit>PT1M</ExecutionTimeLimit></Settings>
+<Actions Context="Author"><Exec><Command>${xmlEsc(PROT_LAUNCHER)}</Command><Arguments>sas</Arguments></Exec></Actions>
+</Task>`;
+  const sasFile = path.join(PROT_DIR, 'hq-sas.xml');
+  const sasKey = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System';
   const xmlFile = path.join(PROT_DIR, 'hq-task.xml');
   const ro = (f) => `& icacls.exe ${psq(f)} /inheritance:r /grant:r '*S-1-5-32-544:(R)' '*S-1-5-18:(R)' '*S-1-5-32-545:(R)' | Out-Null`;
   const fw = 'Easy2Link HQ（系統管理員）';
@@ -347,7 +388,15 @@ async function setupElevated(exe, name, creds) {
     `& schtasks.exe /create /tn ${psq(HQ_TASK)} /xml ${psq(xmlFile)} /f | Out-Null`,
     '$code = $LASTEXITCODE',
     `Remove-Item -LiteralPath ${psq(xmlFile)} -Force -ErrorAction SilentlyContinue`,
-    `if (-not (Get-NetFirewallRule -DisplayName ${psq(fw)} -ErrorAction SilentlyContinue)) { New-NetFirewallRule -DisplayName ${psq(fw)} -Direction Inbound -Program ${psq(PROT_SUN)} -RemoteAddress LocalSubnet -Action Allow -Profile Any | Out-Null }`,
+    `[IO.File]::WriteAllText(${psq(sasFile)}, ${psq(sasXml)}, [Text.Encoding]::Unicode)`,
+    `& schtasks.exe /create /tn ${psq(SAS_TASK)} /xml ${psq(sasFile)} /f | Out-Null`,
+    `Remove-Item -LiteralPath ${psq(sasFile)} -Force -ErrorAction SilentlyContinue`,
+    // 允許系統服務送 Ctrl+Alt+Del（Windows 預設不允許；已經設定成其他允許值就不動）
+    `$v = (Get-ItemProperty -Path ${psq(sasKey)} -Name SoftwareSASGeneration -ErrorAction SilentlyContinue).SoftwareSASGeneration`,
+    `if (-not $v) { Set-ItemProperty -Path ${psq(sasKey)} -Name SoftwareSASGeneration -Value 1 -Type DWord }`,
+    `$ra = @(${HQ_REMOTE.map(psq).join(', ')})`,
+    `if (Get-NetFirewallRule -DisplayName ${psq(fw)} -ErrorAction SilentlyContinue) { Set-NetFirewallRule -DisplayName ${psq(fw)} -RemoteAddress $ra } else { New-NetFirewallRule -DisplayName ${psq(fw)} -Direction Inbound -Program ${psq(PROT_SUN)} -RemoteAddress $ra -Action Allow -Profile Any | Out-Null }`,
+    `[IO.File]::WriteAllText(${psq(path.join(PROT_DIR, 'setup-version'))}, ${psq(SETUP_VERSION)}, $u)`,
     'exit $code',
   ].join('\n');
   const enc = Buffer.from(script, 'utf16le').toString('base64');
@@ -356,6 +405,19 @@ async function setupElevated(exe, name, creds) {
     300000,
   ).catch(() => {});
   return hqElevatedReady(exe);
+}
+
+/** 在這些位址裡找連得到 Sunshine 的（區網優先，再來是 Tailscale）。 */
+export async function pickAddress(addresses) {
+  for (const a of addresses) if (await reachable(a, 1500)) return a;
+  return null;
+}
+
+/** 看的電腦按了工具列的 Ctrl+Alt+Del：在這台送出（要先在這台按過一次「是」建立排程工作）。 */
+export async function sendSas() {
+  if (process.platform !== 'win32') throw new Error('只支援 Windows 電腦');
+  const r = await runFile('schtasks.exe', ['/run', '/tn', SAS_TASK]);
+  if (!r.ok) throw new Error('這台還沒設定 Ctrl+Alt+Del：再按一次「高畫質」，並在這台按「是」');
 }
 
 const ps = (cmd, timeout = 15000) =>
@@ -380,13 +442,13 @@ function allowFirewall(exe, tag) {
     try {
       if (await has()) return (state.firewall = 'ok');
       state.firewall = 'pending';
-      console.log('區網高畫質：請在這台電腦上按「是」，開放防火牆給區網');
-      const inner = `New-NetFirewallRule -DisplayName ${psq(name)} -Direction Inbound -Program ${psq(exe)} -RemoteAddress LocalSubnet -Action Allow -Profile Any | Out-Null`;
+      console.log('高畫質：請在這台電腦上按「是」，開放防火牆給區網');
+      const inner = `New-NetFirewallRule -DisplayName ${psq(name)} -Direction Inbound -Program ${psq(exe)} -RemoteAddress ${HQ_REMOTE.join(',')} -Action Allow -Profile Any | Out-Null`;
       await ps(`Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',${psq(inner)}`, 300000).catch(() => {});
       state.firewall = (await has()) ? 'ok' : 'denied';
     } catch (e) {
       state.firewall = 'denied';
-      console.warn('區網高畫質：防火牆沒有開放', e.message);
+      console.warn('高畫質：防火牆沒有開放', e.message);
     } finally {
       firewallJob = null;
     }
@@ -426,7 +488,7 @@ export function stopSunshine() {
   sunshine = null;
 }
 
-// ---------- 看的電腦：Moonlight ----------
+// ---------- 看的電腦：高畫質觀看程式 ----------
 
 export const newPin = () => String(randomInt(1000, 10000));
 
@@ -444,10 +506,10 @@ export function reachable(address, timeout = 2000) {
   });
 }
 
-/** 用 PIN 配對；Moonlight 配對成功後會自己結束。 */
-export async function moonlightPair(address, pin, onStatus = () => {}) {
-  const exe = await ensureTool('moonlight', onStatus);
-  const proc = spawn(exe, ['pair', address, '--pin', pin], { cwd: path.dirname(exe), stdio: ['ignore', 'pipe', 'pipe'] });
+/** 用 PIN 配對（觀看程式配對完不會自己結束，由呼叫的一方看紀錄決定什麼時候關掉）。 */
+export async function moonlightPair(address, pin, onStatus = () => {}, embed = 0) {
+  const exe = await viewerExe(onStatus);
+  const proc = spawn(exe, ['pair', address, '--pin', pin], { cwd: path.dirname(exe), stdio: ['ignore', 'pipe', 'pipe'], env: viewerEnv(embed) });
   let log = '';
   const keep = (d) => (log = (log + d.toString()).slice(-4000));
   proc.stdout.on('data', keep);
@@ -456,39 +518,68 @@ export async function moonlightPair(address, pin, onStatus = () => {}) {
   return { proc, done, log: () => log };
 }
 
+// embed：Easy2Link 控制台視窗裡放畫面的視窗代碼（觀看程式的畫面都嵌在裡面，不另外跳出視窗）
+function viewerEnv(embed) {
+  const env = { ...process.env };
+  delete env.E2L_EMBED_HWND;
+  if (embed) env.E2L_EMBED_HWND = String(embed);
+  return env;
+}
+
 function bestResolution() {
   return listMonitors()
     .then((list) => {
       const arr = typeof list === 'string' ? JSON.parse(list) : list;
       const m = (arr || []).find((x) => x.primary) || (arr || [])[0];
-      return m?.width && m?.height ? { w: m.width, h: m.height } : null;
+      return m?.width && m?.height ? { w: m.width, h: m.height, hz: m.hz > 1 ? m.hz : 60 } : null;
     })
     .catch(() => null);
 }
 
-/** 開始串流（全螢幕，無邊框）：解析度跟這台的主螢幕一樣，位元率照 Moonlight 的建議值。 */
-// 視窗換成 Easy2Link 的標題和圖示（e2l-screen brand 會一直盯到 Moonlight 結束）
-const ICON = [path.resolve(HERE, '..', '..', 'Easy2Link.ico'), path.resolve(HERE, '..', '..', 'windows', 'tray', 'Easy2Link.ico')].find((p) => existsSync(p));
-function brandWindow(pid, title) {
-  if (!pid || !existsSync(SCREEN_EXE)) return;
-  try {
-    const p = spawn(SCREEN_EXE, ['brand', String(pid), title, ...(ICON ? [ICON] : [])], { stdio: 'ignore', detached: true, windowsHide: true });
-    p.on('error', () => {});
-    p.unref();
-  } catch {}
+/** 這台主螢幕的更新率（被看的電腦回報給看的電腦，用來決定每秒幾張）。 */
+export async function primaryHz() {
+  return (await bestResolution())?.hz || 60;
 }
 
-export async function moonlightStream(address, onStatus = () => {}, name = '') {
-  const exe = await ensureTool('moonlight', onStatus);
-  const r = (await bestResolution()) || { w: 1920, h: 1080 };
+/** 開始串流：解析度跟這台的主螢幕一樣，位元率照 Moonlight 的建議值。
+ *  embed：Easy2Link 控制台視窗裡放串流畫面的視窗代碼，有的話嵌在裡面，沒有就自己開全螢幕無邊框視窗。
+ *  視窗標題、圖示、上方工具列都由觀看程式自己處理。 */
+export async function moonlightStream(address, onStatus = () => {}, embed = 0, onCommand = () => {}, { wan = false, remoteHz = 60 } = {}) {
+  const exe = await viewerExe(onStatus);
+  const r = (await bestResolution()) || { w: 1920, h: 1080, hz: 60 };
+  // 每秒幾張：兩台螢幕更新率比較低的那個（那台螢幕只畫 60 張，要再多也沒有；這台只顯示得出 60 張也一樣）
+  // 經過 Tailscale（外網）最多 60，頻寬才夠
+  let fps = Math.max(30, Math.min(240, r.hz || 60, remoteHz || 60));
+  if (wan) fps = Math.min(fps, 60);
   const px = r.w * r.h;
-  const kbps = px >= 3840 * 2160 ? 80000 : px >= 2560 * 1440 ? 40000 : 20000;
+  // 位元率照解析度，再依每秒張數加：60fps 的基準，120fps 約 1.6 倍
+  let kbps = px >= 3840 * 2160 ? 80000 : px >= 2560 * 1440 ? 40000 : 20000;
+  if (fps > 60) kbps = Math.round(kbps * Math.min(2, 1 + (fps - 60) / 100));
+  kbps = Math.min(kbps, 150000);
+  // 經過 Tailscale（外網）：上傳頻寬通常比較小，最多 20 Mbps
+  if (wan) kbps = Math.min(kbps, 20000);
   // absolute-mouse：遠端桌面模式，看得到自己的滑鼠、指到哪點到哪（預設的遊戲模式會鎖住、隱藏滑鼠）
   // yuv444：文字比較清楚（兩邊顯示卡都支援才會用）；keep-awake：串流時這台不要關螢幕
-  const args = ['stream', address, 'Desktop', '--resolution', `${r.w}x${r.h}`, '--fps', '60', '--bitrate', String(kbps), '--display-mode', 'borderless',
+  const args = ['stream', address, 'Desktop', '--resolution', `${r.w}x${r.h}`, '--fps', String(fps), '--bitrate', String(kbps), '--display-mode', embed ? 'windowed' : 'borderless',
     '--absolute-mouse', '--yuv444', '--keep-awake', '--capture-system-keys', 'fullscreen'];
-  const proc = spawn(exe, args, { cwd: path.dirname(exe), stdio: 'ignore', detached: true });
+  // 觀看程式會在標準輸出寫「E2L:指令」（例如工具列的 Ctrl+Alt+Del）
+  const proc = spawn(exe, args, { cwd: path.dirname(exe), stdio: ['ignore', 'pipe', 'ignore'], detached: true, env: viewerEnv(embed) });
+  let buf = '';
+  proc.stdout.on('data', (d) => {
+    buf = (buf + d.toString()).slice(-8192);
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (line.startsWith('E2L:')) {
+        try {
+          onCommand(line.slice(4));
+        } catch {}
+      }
+    }
+  });
+  proc.stdout.on('error', () => {});
+  proc.on('error', () => {});
   proc.unref();
-  brandWindow(proc.pid, name ? `Easy2Link 高畫質 — ${name}` : 'Easy2Link 高畫質');
-  return { resolution: `${r.w}x${r.h}`, mbps: kbps / 1000 };
+  return { embedded: !!embed, resolution: `${r.w}x${r.h}`, fps, mbps: kbps / 1000 };
 }

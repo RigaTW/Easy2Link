@@ -1,6 +1,7 @@
 import dgram from 'node:dgram';
 import os from 'node:os';
 import WebSocket from 'ws';
+import { isTailscaleAddress, tailscaleStatus } from './tailscale.js';
 
 const MAGIC = 'emu-remote/1';
 
@@ -49,13 +50,15 @@ export class PeerDirectory {
       const prev = this.peers.get(m.id);
       const addresses = new Set(prev?.addresses || []);
       addresses.add(rinfo.address);
+      // 區網位址排前面，Tailscale 位址排後面（同時連得到時走區網）
+      const rank = (a) => (isTailscaleAddress(a) ? 1 : 0);
       this.peers.set(m.id, {
         id: m.id,
         name: m.name,
         gid: m.gid || null,
         npub: typeof m.npub === 'string' && /^[0-9a-f]{64}$/.test(m.npub) ? m.npub : null,
         port: m.port,
-        addresses: [rinfo.address, ...[...addresses].filter((a) => a !== rinfo.address)],
+        addresses: [rinfo.address, ...[...addresses].filter((a) => a !== rinfo.address)].sort((a, b) => rank(a) - rank(b)),
         lastSeen: Date.now(),
       });
     });
@@ -80,6 +83,15 @@ export class PeerDirectory {
     );
     for (const b of broadcastAddresses()) {
       this.sock.send(msg, this.config.discoveryPort, b, () => {});
+    }
+    // 廣播過不了 Tailscale：直接送給 Tailscale 上每一台在線的電腦（只有同群組的會回應、顯示）
+    if (this.config.group) {
+      tailscaleStatus()
+        .then((ts) => {
+          if (!ts.running) return;
+          for (const p of ts.peers) if (p.online) this.sock.send(msg, this.config.discoveryPort, p.ip, () => {});
+        })
+        .catch(() => {});
     }
   }
 

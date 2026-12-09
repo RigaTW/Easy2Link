@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Easy2Link 控制台</title>
-<link rel="icon" href="icon.png?v=0.8.1">
+<link rel="icon" href="icon.png?v=0.9.30">
 <script>
   // 先決定白天／黑夜，避免畫面先閃一下別的顏色
   (() => {
@@ -14,163 +14,183 @@
 </script>
 <script src="vendor/qrcode.js"></script>
 <style>
+  /* 冷色石板藍的底，長春花藍當強調色；綠色只代表「在線」 */
   :root, [data-theme="light"] {
-    --bg:#FFFFFF; --side:#F7F8FA; --card:#FFFFFF; --card-line:#E3E5E8; --card-hover:#C9CED6; --thumb:#F0F2F5; --off-icon:#B4BAC3;
-    --text:#1A1D21; --text2:#5F6670; --text3:#8A9099; --line:#E3E5E8; --input:#F7F8FA; --input-line:#D9DCE1;
-    --seg:#EEF0F3; --seg-sel:#FFFFFF; --seg-shadow:0 1px 2px rgba(16,24,40,.08); --nav-sel:#E6EEFB; --nav-sel-fg:#1D5BD8; --hover:#EEF0F3;
-    --accent:#1D5BD8; --accent-hover:#174BB3; --live:#1F9D55; --warn:#A86A00; --warn-dot:#D9A441; --warn-line:#E8CF9A; --danger:#C4372E;
-    --chip:rgba(255,255,255,.94); --shadow:0 8px 24px rgba(16,24,40,.14); color-scheme:light;
+    --bg:#F3F5F9; --side:#E9EDF3; --card:#FFFFFF; --card-line:#DCE1EA; --card-hover:#C3CBD8; --thumb:#E2E6EE; --off-icon:#A9B1BF;
+    --text:#161A23; --text2:#535C6B; --text3:#7F8796; --line:#DCE1EA; --input:#FFFFFF; --input-line:#D3D9E3;
+    --fill:#E3E7EF; --fill-hover:#D7DCE6; --tonal:rgba(61,90,254,.10); --tonal-hover:rgba(61,90,254,.17);
+    --seg:#E3E7EF; --seg-sel:#FFFFFF; --seg-shadow:0 1px 2px rgba(22,26,35,.10); --nav-sel:#DDE3FF; --nav-sel-fg:#2C47E0; --hover:#DFE4EC;
+    --accent:#3D5AFE; --accent-hover:#2C47E0; --accent-fg:#2C47E0; --live:#16A36A; --warn:#9A6200; --warn-dot:#D99A2B; --warn-line:#E8CF9A; --danger:#C93A3A;
+    --chip:rgba(255,255,255,.92); --shadow:0 18px 48px rgba(22,26,35,.18), 0 2px 6px rgba(22,26,35,.06); color-scheme:light;
   }
   [data-theme="dark"] {
-    --bg:#16181C; --side:#1B1E23; --card:#1F2227; --card-line:#2C3036; --card-hover:#3A3F47; --thumb:#191B1F; --off-icon:#4A5059;
-    --text:#E8EAED; --text2:#A0A6AF; --text3:#7D838C; --line:#2C3036; --input:#1F2227; --input-line:#353A41;
-    --seg:#23262B; --seg-sel:#33373E; --seg-shadow:none; --nav-sel:#1E2B45; --nav-sel-fg:#8AB0F5; --hover:#262A30;
-    --accent:#3B76E8; --accent-hover:#5089F0; --live:#3DBE74; --warn:#E0A93E; --warn-dot:#E0A93E; --warn-line:#5A4520; --danger:#F07167;
-    --chip:rgba(22,24,28,.86); --shadow:0 8px 24px rgba(0,0,0,.45); color-scheme:dark;
+    --bg:#151922; --side:#10141B; --card:#1B202A; --card-line:#262C38; --card-hover:#343C4C; --thumb:#0F1218; --off-icon:#465063;
+    --text:#E7EAF0; --text2:#9AA3B2; --text3:#6F7889; --line:#232936; --input:#1B202A; --input-line:#2C3343;
+    --fill:#232937; --fill-hover:#2C3344; --tonal:rgba(110,139,255,.14); --tonal-hover:rgba(110,139,255,.22);
+    --seg:#1B202A; --seg-sel:#2C3344; --seg-shadow:none; --nav-sel:rgba(110,139,255,.14); --nav-sel-fg:#A9B9FF; --hover:#1F2531;
+    --accent:#5B76FF; --accent-hover:#6E8BFF; --accent-fg:#A9B9FF; --live:#38C98A; --warn:#E3AE48; --warn-dot:#E3AE48; --warn-line:#5A4520; --danger:#F27A70;
+    --chip:rgba(12,15,21,.78); --shadow:0 18px 48px rgba(0,0,0,.55), 0 2px 6px rgba(0,0,0,.3); color-scheme:dark;
   }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
-  body { margin:0; font-family:"Microsoft JhengHei UI", "Segoe UI", system-ui, sans-serif; font-size:14px; background:var(--bg); color:var(--text); }
-  .mono { font-family:"Cascadia Mono", Consolas, monospace; }
-  button, select { font:inherit; font-size:13px; color:var(--text); background:var(--card); border:1px solid var(--input-line); border-radius:6px; height:32px; padding:0 12px; cursor:pointer; white-space:nowrap; flex-shrink:0; }
-  button:hover:not(:disabled) { background:var(--hover); }
-  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  body { margin:0; font-family:"Segoe UI Variable Text", "Segoe UI", "Microsoft JhengHei UI", system-ui, sans-serif; font-size:14px; line-height:1.45; background:var(--bg); color:var(--text); -webkit-font-smoothing:antialiased; }
+  /* 數字：等寬數字，不用程式碼字型 */
+  .mono { font-family:inherit; font-variant-numeric:tabular-nums; }
+  button, select { font:inherit; font-size:13px; font-weight:500; color:var(--text); background:var(--fill); border:1px solid transparent; border-radius:8px; height:32px; padding:0 13px; cursor:pointer; white-space:nowrap; flex-shrink:0; transition:background-color .12s, color .12s; }
+  button:hover:not(:disabled) { background:var(--fill-hover); }
+  button:active:not(:disabled) { transform:translateY(.5px); }
+  button.primary { background:var(--accent); color:#fff; font-weight:600; }
   button.primary:hover:not(:disabled) { background:var(--accent-hover); }
-  button.warn { color:var(--warn); border-color:var(--warn-line); background:transparent; }
+  button.warn { color:var(--warn); background:transparent; border-color:var(--warn-line); }
   button.danger { color:var(--danger); }
-  button.ghost { border-color:transparent; background:transparent; color:var(--text2); }
-  button:disabled { opacity:.5; cursor:default; }
+  button.ghost { background:transparent; color:var(--text2); }
+  button.ghost:hover:not(:disabled) { background:var(--hover); color:var(--text); }
+  button:disabled { opacity:.45; cursor:default; }
   button:focus-visible, select:focus-visible, input:focus-visible, .card:focus-visible, a:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-  .muted { color:var(--text2); font-size:13px; line-height:1.6; }
+  select { padding-right:8px; }
+  .muted { color:var(--text2); font-size:13px; line-height:1.65; }
   .err { color:var(--danger); font-size:13px; }
-  input, textarea { width:100%; font:inherit; color:var(--text); background:var(--input); border:1px solid var(--input-line); border-radius:6px; padding:7px 9px; }
+  input, textarea { width:100%; font:inherit; color:var(--text); background:var(--input); border:1px solid var(--input-line); border-radius:8px; padding:8px 10px; }
+  input:focus, textarea:focus { border-color:var(--accent); outline:none; box-shadow:0 0 0 3px var(--tonal); }
   label { display:block; font-size:13px; color:var(--text2); margin:12px 0 4px; }
   .dot { width:7px; height:7px; border-radius:50%; background:var(--off-icon); display:inline-block; flex-shrink:0; }
-  .dot.on { background:var(--live); } .dot.warn { background:var(--warn-dot); }
-  svg.i { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
+  .dot.on { background:var(--live); box-shadow:0 0 0 3px color-mix(in srgb, var(--live) 22%, transparent); } .dot.warn { background:var(--warn-dot); }
+  svg.i { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
 
   /* ---------- 版面 ---------- */
   #app { display:flex; min-height:100vh; }
-  #nav { width:248px; flex-shrink:0; padding:18px 12px; display:flex; flex-direction:column; gap:18px; background:var(--side); border-right:1px solid var(--line); position:sticky; top:0; height:100vh; overflow:auto; }
+  #nav { width:244px; flex-shrink:0; padding:18px 12px 14px; display:flex; flex-direction:column; gap:20px; background:var(--side); position:sticky; top:0; height:100vh; overflow:auto; }
   body.bare #nav, body.bare .tools, body.bare #hints { display:none; }
-  .brand { display:flex; align-items:center; gap:10px; padding:0 6px; font-weight:700; font-size:16px; }
-  .brand .logo { width:28px; height:28px; border-radius:7px; background:var(--accent); display:flex; align-items:center; justify-content:center; color:#fff; }
-  .brand .logo svg { width:17px; height:17px; stroke-width:2.4; }
+  .brand { display:flex; align-items:center; gap:10px; padding:0 6px; font-family:"Segoe UI Variable Display", "Segoe UI", "Microsoft JhengHei UI", sans-serif; font-weight:650; font-size:16px; letter-spacing:.1px; }
+  .brand .logo { width:30px; height:30px; display:block; }
   .brand button { margin-left:auto; width:32px; padding:0; display:flex; align-items:center; justify-content:center; }
-  #groupBox { display:flex; align-items:center; justify-content:space-between; width:100%; height:auto; padding:8px 12px; text-align:left; border-radius:8px; }
-  #groupBox small { display:block; font-size:11px; color:var(--text3); }
-  #groupBox b { display:block; font-size:14px; }
+  #groupBox { display:flex; align-items:center; justify-content:space-between; width:100%; height:auto; padding:9px 12px; text-align:left; border-radius:10px; background:var(--card); }
+  #groupBox:hover { background:var(--card); box-shadow:inset 0 0 0 1px var(--card-hover); }
+  #groupBox small { display:block; font-size:11px; font-weight:400; color:var(--text3); }
+  #groupBox b { display:block; font-size:14px; font-weight:600; }
   .navlist { display:flex; flex-direction:column; gap:2px; }
-  .navlist button, .navlist a { display:flex; align-items:center; gap:10px; width:100%; height:36px; padding:0 12px; border:0; border-radius:6px; background:none; color:var(--text); font-size:14px; text-decoration:none; cursor:pointer; }
-  .navlist button svg, .navlist a svg { color:var(--text2); }
-  .navlist .sel { background:var(--nav-sel); color:var(--nav-sel-fg); font-weight:600; }
-  .navlist .sel svg { color:var(--nav-sel-fg); }
+  .navlist button, .navlist a { display:flex; align-items:center; gap:10px; width:100%; height:36px; padding:0 12px; border:0; border-radius:8px; background:none; color:var(--text2); font-size:14px; font-weight:500; text-decoration:none; cursor:pointer; }
+  .navlist button:hover, .navlist a:hover { background:var(--hover); color:var(--text); }
+  .navlist button svg, .navlist a svg { color:inherit; }
+  .navlist .sel, .navlist .sel:hover { background:var(--nav-sel); color:var(--nav-sel-fg); font-weight:600; }
   .navlist .n { margin-left:auto; font-size:12px; color:var(--text3); }
   .navlist .sel .n { color:var(--nav-sel-fg); }
-  .badge { margin-left:auto; font-size:11px; padding:0 6px; border-radius:4px; background:var(--accent); color:#fff; line-height:18px; }
-  .navhead { padding:0 12px 4px; font-size:12px; color:var(--text3); }
+  .badge { margin-left:auto; font-size:11px; padding:0 6px; border-radius:9px; background:var(--accent); color:#fff; line-height:18px; }
+  .navhead { padding:0 12px 6px; font-size:12px; color:var(--text3); }
   .navfoot { margin-top:auto; display:flex; flex-direction:column; gap:10px; }
-  #netBox { padding:10px 12px; border-radius:8px; background:var(--card); border:1px solid var(--line); font-size:12px; display:flex; flex-direction:column; gap:3px; cursor:pointer; }
-  #netBox .t { display:flex; align-items:center; gap:6px; }
+  #netBox { padding:10px 12px; border-radius:10px; background:var(--card); font-size:12px; display:flex; flex-direction:column; gap:3px; cursor:pointer; }
+  #netBox:hover { box-shadow:inset 0 0 0 1px var(--card-hover); }
+  #netBox .t { display:flex; align-items:center; gap:7px; font-weight:500; }
   #netBox .s { color:var(--text3); }
-  #pairBtn { height:40px; display:flex; align-items:center; justify-content:center; gap:8px; }
-  #main { flex:1; min-width:0; padding:22px 32px 40px; display:flex; flex-direction:column; gap:22px; }
+  #pairBtn { height:40px; display:flex; align-items:center; justify-content:center; gap:8px; border-radius:10px; }
+  #main { flex:1; min-width:0; padding:24px 34px 44px; display:flex; flex-direction:column; gap:26px; }
   .top { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
   .top .title { margin-right:auto; }
-  .top h1 { margin:0; font-size:22px; }
-  #summary { font-size:13px; color:var(--text2); margin-top:3px; }
-  .search { display:flex; align-items:center; gap:8px; width:260px; height:36px; padding:0 10px; border-radius:6px; background:var(--input); border:1px solid var(--input-line); color:var(--text3); }
-  .search input { border:0; background:none; padding:0; outline:none; }
-  .search kbd { white-space:nowrap; font-family:"Cascadia Mono", Consolas, monospace; font-size:11px; padding:0 5px; border:1px solid var(--input-line); border-radius:3px; }
-  .seg { display:flex; padding:2px; border-radius:6px; background:var(--seg); }
-  .seg button { height:30px; border:0; border-radius:4px; background:none; color:var(--text2); }
+  .top h1 { margin:0; font-family:"Segoe UI Variable Display", "Segoe UI", "Microsoft JhengHei UI", sans-serif; font-size:24px; font-weight:650; letter-spacing:-.2px; }
+  #summary { font-size:13px; color:var(--text2); margin-top:4px; }
+  .search { display:flex; align-items:center; gap:8px; width:260px; height:36px; margin:0; padding:0 10px; border-radius:10px; background:var(--card); border:1px solid var(--input-line); color:var(--text3); }
+  .search:focus-within { border-color:var(--accent); box-shadow:0 0 0 3px var(--tonal); }
+  .search input { border:0; background:none; padding:0; outline:none; box-shadow:none; }
+  .search kbd { white-space:nowrap; font-family:inherit; font-size:11px; padding:0 6px; border-radius:5px; background:var(--fill); color:var(--text2); line-height:18px; }
+  .seg { display:flex; padding:3px; border-radius:10px; background:var(--seg); }
+  .seg button { height:30px; border:0; border-radius:7px; background:none; color:var(--text2); }
   .seg button:hover:not(:disabled) { background:none; color:var(--text); }
-  .seg button.sel { background:var(--seg-sel); color:var(--text); box-shadow:var(--seg-shadow); }
-  #refresh { width:36px; height:36px; padding:0; display:flex; align-items:center; justify-content:center; color:var(--text2); }
+  .seg button.sel, .seg button.sel:hover:not(:disabled) { background:var(--seg-sel); color:var(--text); box-shadow:var(--seg-shadow); }
+  #refresh { width:36px; height:36px; padding:0; display:flex; align-items:center; justify-content:center; color:var(--text2); border-radius:10px; }
   #hints { display:flex; flex-wrap:wrap; gap:18px; font-size:12px; color:var(--text3); }
 
-  /* ---------- 模擬器卡片 ---------- */
-  .host { display:flex; flex-direction:column; gap:12px; scroll-margin-top:16px; }
-  .host h2 { margin:0; font-size:15px; display:flex; align-items:baseline; gap:10px; }
-  .host h2 small { font-size:12px; font-weight:400; color:var(--text3); }
-  .host h2 .hqbtn { margin-left:auto; height:26px; font-size:12px; font-weight:500; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(232px,1fr)); gap:14px; }
-  .card { display:flex; flex-direction:column; border-radius:8px; background:var(--card); border:1px solid var(--card-line); overflow:hidden; outline:none; }
-  .card:hover { border-color:var(--card-hover); }
-  .thumb { position:relative; aspect-ratio:16/9; background:var(--thumb); display:flex; align-items:center; justify-content:center; color:var(--off-icon); }
+  /* ---------- 每部電腦、模擬器縮圖 ---------- */
+  .host { display:flex; flex-direction:column; gap:14px; scroll-margin-top:16px; }
+  .host h2 { margin:0; font-family:"Segoe UI Variable Display", "Segoe UI", "Microsoft JhengHei UI", sans-serif; font-size:18px; font-weight:650; display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; }
+  .host h2 small { font-family:"Segoe UI Variable Text", "Segoe UI", "Microsoft JhengHei UI", sans-serif; font-size:12.5px; font-weight:400; color:var(--text3); }
+  .host h2 .hqbtn { height:28px; padding:0 12px 0 10px; display:inline-flex; align-items:center; gap:6px; border-radius:14px; font-size:12.5px; font-weight:600; background:var(--tonal); color:var(--accent-fg); }
+  .host h2 .hqbtn:hover:not(:disabled) { background:var(--tonal-hover); }
+  .host h2 .hqbtn svg { width:15px; height:15px; stroke-width:2; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(236px,1fr)); gap:20px 16px; }
+  /* 縮圖就是卡片：不加外框、不加陰影 */
+  .card { display:flex; flex-direction:column; gap:2px; border-radius:12px; background:none; outline:none; }
+  .thumb { position:relative; aspect-ratio:16/9; border-radius:12px; overflow:hidden; background:var(--thumb); display:flex; align-items:center; justify-content:center; color:var(--off-icon); box-shadow:inset 0 0 0 1px var(--card-line); transition:box-shadow .15s; }
+  .card:hover .thumb { box-shadow:inset 0 0 0 1px var(--card-hover); }
+  .card.can:hover .thumb { box-shadow:0 0 0 2px var(--accent); }
   .card.can { cursor:pointer; }
   .thumb img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
-  .chip { position:absolute; top:8px; left:8px; display:flex; align-items:center; gap:6px; padding:1px 8px; border-radius:4px; background:var(--chip); font-size:11px; line-height:20px; color:var(--text); }
+  .chip { position:absolute; top:8px; left:8px; display:flex; align-items:center; gap:6px; padding:1px 9px 1px 8px; border-radius:11px; background:var(--chip); backdrop-filter:blur(8px); font-size:11.5px; font-weight:500; line-height:20px; color:var(--text); }
   .chip.r { left:auto; right:8px; }
   .chip.off { color:var(--text2); } .chip.warn { color:var(--warn); }
-  .info { display:flex; align-items:center; gap:8px; padding:10px 8px 10px 12px; }
+  .info { display:flex; align-items:center; gap:8px; padding:8px 2px 0 4px; }
   .info .tx { min-width:0; margin-right:auto; }
   .info .name { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .info .sub { font-size:12px; color:var(--text3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .more { width:30px; padding:0; border-color:transparent; background:none; color:var(--text2); display:flex; align-items:center; justify-content:center; }
-  #menu { position:fixed; z-index:20; min-width:160px; padding:4px; border-radius:8px; background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow); display:none; }
+  .info button { height:30px; }
+  .more { width:30px; padding:0; background:none; color:var(--text2); display:flex; align-items:center; justify-content:center; }
+  #menu { position:fixed; z-index:20; min-width:170px; padding:5px; border-radius:12px; background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow); display:none; }
   #menu.show { display:block; }
-  #menu button { display:block; width:100%; text-align:left; border:0; background:none; height:34px; }
+  #menu button { display:block; width:100%; text-align:left; border:0; background:none; height:34px; border-radius:7px; font-weight:400; }
   #menu button:hover { background:var(--hover); }
   #menu hr { border:0; border-top:1px solid var(--line); margin:4px 0; }
 
   /* ---------- 開始使用、歡迎畫面 ---------- */
-  .panel { background:var(--card); border:1px solid var(--card-line); border-radius:8px; padding:16px; display:flex; flex-direction:column; gap:8px; }
-  .panel h2 { margin:0; font-size:16px; }
+  .panel { background:var(--card); border-radius:14px; padding:18px; display:flex; flex-direction:column; gap:8px; }
+  .panel h2 { margin:0; font-size:16px; font-weight:650; }
   #guide ul { list-style:none; padding:0; margin:4px 0 0; }
-  #guide li { display:flex; gap:10px; align-items:center; min-height:38px; border-top:1px solid var(--line); }
+  #guide li { display:flex; gap:10px; align-items:center; min-height:40px; border-top:1px solid var(--line); }
   #guide li:first-child { border-top:0; }
   .step { width:18px; height:18px; border-radius:50%; border:1.5px solid var(--input-line); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
   .step.ok { background:var(--live); border-color:var(--live); color:#fff; }
   .step.ok svg { width:12px; height:12px; stroke-width:3; }
   .step.wait { border-style:dashed; }
   .welcome { max-width:760px; margin:40px auto; display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-  .welcome .panel { padding:20px; gap:10px; }
+  .welcome .panel { padding:22px; gap:10px; }
   .welcome button { margin-top:8px; }
 
   /* ---------- 觀看視窗 ---------- */
   #viewer { position:fixed; inset:0; background:var(--bg); display:none; flex-direction:column; z-index:10; }
   #viewer.show { display:flex; }
   #viewer:focus { outline:none; }
-  #vbar { height:36px; flex-shrink:0; display:flex; align-items:center; gap:10px; padding:0 14px; background:var(--side); border-bottom:1px solid var(--line); font-size:12px; color:var(--text2); }
+  #vbar { height:38px; flex-shrink:0; display:flex; align-items:center; gap:10px; padding:0 14px; background:var(--side); font-size:12px; color:var(--text2); }
   #vbar .nm { color:var(--text); font-weight:600; }
   #vmetrics { margin-left:auto; }
   #vbody { flex:1; display:flex; min-height:0; }
   #stage { flex:1; display:flex; align-items:center; justify-content:center; min-width:0; background:#000; position:relative; }
   #v { max-width:100%; max-height:100%; touch-action:none; background:#000; }
-  #side { width:64px; flex-shrink:0; display:flex; flex-direction:column; gap:4px; align-items:center; padding:12px 0; background:var(--side); border-left:1px solid var(--line); }
-  #side button.ctl, #side .icon { width:44px; height:44px; padding:0; border:0; background:none; color:var(--text2); display:flex; align-items:center; justify-content:center; }
+  #side { width:64px; flex-shrink:0; display:flex; flex-direction:column; gap:4px; align-items:center; padding:12px 0; background:var(--side); }
+  #side button.ctl, #side .icon { width:44px; height:44px; padding:0; border-radius:10px; background:none; color:var(--text2); display:flex; align-items:center; justify-content:center; }
   #side button.ctl:hover, #side .icon:hover { background:var(--hover); color:var(--text); }
   #side button.on { background:var(--nav-sel); color:var(--nav-sel-fg); }
   #side .sep { width:32px; height:1px; background:var(--line); margin:6px 0; }
-  #side select { width:52px; height:30px; padding:0 2px; font-size:12px; text-align:center; font-family:"Cascadia Mono", Consolas, monospace; }
+  #side select { width:52px; height:30px; padding:0 2px; font-size:12px; text-align:center; font-variant-numeric:tabular-nums; }
   #closeViewer { margin-top:auto; }
-  #kmHint { position:absolute; top:14px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:10px; padding:6px 12px; border-radius:6px; background:var(--accent); color:#fff; font-size:13px; pointer-events:none; transition:opacity .4s; white-space:nowrap; }
-  #kmHint kbd { font-family:"Cascadia Mono", Consolas, monospace; font-size:11px; padding:0 6px; border-radius:3px; background:rgba(255,255,255,.2); }
-  #vstatus { position:absolute; left:14px; top:14px; padding:5px 10px; border-radius:6px; background:var(--chip); color:var(--text); font-size:13px; white-space:pre-line; max-width:calc(100% - 100px); line-height:1.6; }
-  #vfoot { position:absolute; right:14px; bottom:14px; padding:5px 10px; border-radius:6px; background:var(--chip); color:var(--text2); font-size:12px; transition:opacity .6s; pointer-events:none; }
+  #kmHint { position:absolute; top:14px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:10px; padding:7px 14px; border-radius:18px; background:var(--accent); color:#fff; font-size:13px; pointer-events:none; transition:opacity .4s; white-space:nowrap; }
+  #kmHint kbd { font-family:inherit; font-size:11px; padding:0 6px; border-radius:4px; background:rgba(255,255,255,.2); }
+  #vstatus { position:absolute; left:14px; top:14px; padding:6px 11px; border-radius:10px; background:var(--chip); backdrop-filter:blur(10px); color:var(--text); font-size:13px; white-space:pre-line; max-width:calc(100% - 100px); line-height:1.6; }
+  #vfoot { position:absolute; right:14px; bottom:14px; padding:5px 11px; border-radius:10px; background:var(--chip); backdrop-filter:blur(10px); color:var(--text2); font-size:12px; transition:opacity .6s; pointer-events:none; }
 
   /* ---------- 對話框 ---------- */
   .winlist { display:flex; flex-direction:column; gap:6px; max-height:55vh; overflow:auto; margin:10px 0; }
-  .winlist button { display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; padding:8px 10px; }
+  .winlist button { display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; padding:9px 12px; height:auto; border-radius:10px; }
   .winlist button b { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
-  .winlist button span { font-size:12px; }
+  .winlist button span { font-size:12px; font-weight:400; }
   .winrow { display:flex; gap:6px; }
   .winrow > button:first-child { flex:1; min-width:0; }
   .winlist button.wshare { flex:none; align-items:center; justify-content:center; padding:8px 12px; }
-  dialog { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:10px; width:min(560px,94vw); box-shadow:var(--shadow); padding:20px; }
-  dialog::backdrop { background:rgba(10,12,16,.45); }
-  dialog h3 { margin:0 0 6px; font-size:17px; }
-  .row { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; flex-wrap:wrap; }
-  .code { font-size:44px; letter-spacing:10px; font-weight:700; text-align:center; margin:10px 0 4px; font-family:"Cascadia Mono", Consolas, monospace; }
+  dialog { background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:16px; width:min(560px,94vw); box-shadow:var(--shadow); padding:22px 24px; }
+  dialog[open] { animation:dlgIn .16s ease-out; }
+  @keyframes dlgIn { from { opacity:0; transform:translateY(6px) scale(.985); } }
+  dialog::backdrop { background:rgba(8,11,17,.42); backdrop-filter:blur(3px); }
+  dialog h3 { margin:0 0 8px; font-family:"Segoe UI Variable Display", "Segoe UI", "Microsoft JhengHei UI", sans-serif; font-size:18px; font-weight:650; }
+  .row { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; flex-wrap:wrap; }
+  .code { font-size:44px; letter-spacing:10px; font-weight:700; text-align:center; margin:10px 0 4px; font-variant-numeric:tabular-nums; }
   .qr { display:flex; justify-content:center; margin:8px 0; }
-  .qr svg { background:#fff; border-radius:8px; }
-  code { background:var(--input); padding:1px 5px; border-radius:4px; word-break:break-all; font-family:"Cascadia Mono", Consolas, monospace; font-size:12px; }
+  .qr svg { background:#fff; border-radius:10px; }
+  code { background:var(--fill); padding:1px 6px; border-radius:5px; word-break:break-all; font-family:"Cascadia Mono", Consolas, monospace; font-size:12px; }
   table { width:100%; border-collapse:collapse; font-size:13px; }
-  td, th { text-align:left; padding:8px 4px; border-bottom:1px solid var(--line); }
+  td, th { text-align:left; padding:9px 4px; border-bottom:1px solid var(--line); }
   th { color:var(--text3); font-weight:400; }
-  .pill { display:inline-block; font-size:12px; padding:0 8px; border-radius:4px; background:var(--nav-sel); color:var(--nav-sel-fg); line-height:20px; }
+  .pill { display:inline-block; font-size:12px; padding:0 9px; border-radius:10px; background:var(--nav-sel); color:var(--nav-sel-fg); line-height:20px; }
   details summary { cursor:pointer; margin-top:12px; }
+  .hqnote { margin-top:12px; padding:10px 12px; border-radius:10px; background:var(--fill); font-size:12.5px; color:var(--text2); line-height:1.6; }
+  .hqnote a { color:var(--accent-fg); }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
   @media (max-width:760px) {
     #nav { display:none; }
     #main { padding:16px; }
@@ -182,7 +202,7 @@
 <div id="app">
   <aside id="nav" aria-label="側欄">
     <div class="brand">
-      <span class="logo"><svg class="i" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span>
+      <img class="logo" src="icon.png?v=0.9.30" alt="">
       Easy2Link
       <button id="themeBtn" class="ghost" title="切換白天／黑夜"><svg class="i" viewBox="0 0 24 24"><path id="themeIcon"/></svg></button>
     </div>
@@ -462,7 +482,7 @@ function render() {
   const mine = hosts.filter((h) => !h.friend);
   const all = mine.flatMap(emus);
   const online = all.filter((d) => d.online).length;
-  $('summary').textContent = guest ? `${me.guest.mode === 'control' ? '可以操作' : '只能觀看'}` : `${online} 台可連線 · 共 ${all.length} 台 · ${mine.length} 部電腦`;
+  $('summary').textContent = guest ? `${me.guest.mode === 'control' ? '可以操作' : '只能觀看'}` : `${mine.length} 部電腦，${all.length} 台裝置，${online} 台可連線`;
   $('emuCount').textContent = all.length || '';
   $('pcList').innerHTML = mine.map((h, i) => `<a href="#host-${i}" data-jump="host-${i}"><span class="dot ${h.error ? '' : 'on'}"></span>${esc(h.name)}${h.self ? '（這台）' : ''}<span class="n mono">${emus(h).length}</span></a>`).join('');
   if (guest) {
@@ -478,8 +498,8 @@ function render() {
     const on = emus(h).filter((d) => d.online).length;
     const title = friend
       ? (h.devices.length ? `${esc(h.friend.name)} 分享給你 <small>${esc(h.name)}</small>` : `${esc(h.friend.name)} <small>好友</small>`)
-      : `${esc(h.name)} <small>${h.self ? '這台 · ' : ''}${on} 台可連線 · ${emus(h).length} 台</small>` +
-        (admin && me.local && !h.self && !h.error ? `<button class="hqbtn" data-hq="${esc(h.id)}" data-hqname="${esc(h.name)}" title="用 Sunshine＋Moonlight 看這台電腦的整個螢幕：畫質高、60fps、延遲很低（要在同一個區網）">區網高畫質</button>` : '');
+      : `${esc(h.name)} <small>${h.self ? '這台電腦，' : ''}${on}／${emus(h).length} 台可連線</small>` +
+        (admin && me.local && !h.self && !h.error ? `<button class="hqbtn" data-hq="${esc(h.id)}" data-hqname="${esc(h.name)}" title="看這台電腦的整個螢幕：60fps、畫質高、延遲低。同一個區網直接連；不在同一個區網時，兩台都要登入同一個 Tailscale">${ICON_HQ}高畫質</button>` : '');
     return `<section class="host" id="host-${mine.indexOf(h)}"><h2>${title}</h2>
       ${h.error ? `<p class="err">${esc(h.error)}</p>` : ''}
       ${cards ? `<div class="grid">${cards}</div>` : h.error ? '' : `<p class="muted">${friend ? '還沒有分享模擬器給你' : '沒有找到雷電或 MuMu 模擬器'}</p>`}</section>`;
@@ -785,16 +805,28 @@ $('alertsBtn').onclick = async () => {
   };
 };
 
-// ---------- 區網高畫質：Sunshine（那台）＋ Moonlight（這台） ----------
+// ---------- 高畫質：Sunshine（那台）＋ 高畫質觀看程式（這台），區網直連或透過 Tailscale ----------
+const ICON_HQ = '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M8.5 8.5v5M8.5 11h3M11.5 8.5v5M14.5 8.5h1.5a2 2 0 0 1 2 2v1a2 2 0 0 1-2 2h-1.5z"/></svg>';
 async function hqWatch(host, name) {
-  openDialog(`<h3>區網高畫質：${esc(name)}</h3>
-    <p class="muted">用開源的 Sunshine＋Moonlight 看那台電腦的整個螢幕（60fps、高位元率、低延遲）。兩台要在同一個區網。</p>
+  openDialog(`<h3>高畫質：${esc(name)}</h3>
+    <p class="muted">看那台電腦的整個螢幕，60fps、畫質高、延遲低。同一個區網會直接連，不在同一個區網就透過 Tailscale。</p>
     <p id="hqMsg">準備中…</p>
+    <div id="hqNote" class="hqnote" hidden></div>
     <div class="row"><button id="hqClose">關閉</button></div>`);
   $('hqClose').onclick = () => dlg.close();
+  // 這台沒有 Tailscale：先說明在外面要怎麼用（不影響區網）
+  request({ type: 'tailscaleStatus' }, 'tailscale').then((t) => {
+    if (t.running || !$('hqNote')) return;
+    $('hqNote').hidden = false;
+    $('hqNote').innerHTML = t.installed
+      ? '不在同一個區網時要用 Tailscale：這台已經安裝，但還沒登入或沒有連線。打開 Tailscale 登入，兩台要用同一個帳號。'
+      : '不在同一個區網時，兩台都要安裝 <a href="https://tailscale.com/download/windows" target="_blank" rel="noopener">Tailscale</a>（個人使用免費），並登入同一個帳號。在同一個區網不需要。';
+  }).catch(() => {});
   try {
-    const r = await request({ type: 'hqWatch', host }, 'hq-started');
-    if ($('hqMsg')) $('hqMsg').innerHTML = `已經開始串流（${esc(r.resolution)}、${r.mbps} Mbps）。<br><b>結束：按 Ctrl＋Alt＋Shift＋Q</b><br>Ctrl＋Alt＋Shift＋M：切換滑鼠模式（遠端桌面／遊戲）· Ctrl＋Alt＋Shift＋S：顯示畫質、延遲 · Ctrl＋Alt＋Shift＋X：切換全螢幕`;
+    const r = await request({ type: 'hqWatch', host, embed: window.e2lEmbed || 0 }, 'hq-started');
+    // 畫面嵌在這個視窗裡：對話框關掉，串流結束就回到控制台
+    if (r.embedded) return dlg.close();
+    if ($('hqMsg')) $('hqMsg').innerHTML = `已經開始串流（${esc(r.resolution)}、${r.fps || 60} fps、${r.mbps} Mbps）。<br><b>滑鼠移到畫面最上面會出現工具列</b>：切換滑鼠模式、顯示游標、全螢幕、畫質資訊、結束。<br>快捷鍵：Ctrl＋Alt＋Shift＋Q 結束 · M 切換滑鼠模式 · S 畫質資訊 · X 全螢幕`;
   } catch (e) {
     if ($('hqMsg')) { $('hqMsg').className = 'err'; $('hqMsg').textContent = '失敗：' + e.message; }
   }
@@ -1479,8 +1511,9 @@ $('settingsBtn').onclick = async () => {
     <p class="muted">群組：${s.group ? esc(s.group.name) : '（沒有）'}<br>同群組的其他電腦：${members}<br>
       這台電腦的位址：${s.addresses.map((a) => `<code>${esc(a)}</code>`).join(' ')}</p>
     <div class="panel" style="padding:10px 12px;margin:8px 0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-      <span>版本 <b>${esc(s.version)}</b> <small class="muted" id="uMsg">自動更新：同群組有電腦裝了新版，其他電腦會自動跟著更新</small></span>
+      <span>版本 <b>${esc(s.version)}</b> <small class="muted" id="uMsg"></small></span>
       <button id="uCheck">檢查更新</button></div>
+      <label style="display:flex;gap:8px;align-items:center;margin:8px 0 0"><input type="checkbox" id="uAuto" ${s.autoUpdate !== false ? 'checked' : ''} style="width:auto">自動更新（有新版時自動下載安裝，Easy2Link 會重新啟動）</label>
       <div id="gVers" class="muted" style="margin-top:8px;font-size:12px"></div></div>
     <div class="row" style="justify-content:space-between">
       <span><button id="sNet">外面連線檢查</button> <button class="danger" id="sRotate">重設群組密鑰</button> <button class="danger" id="sLeave">離開群組</button></span>
@@ -1497,6 +1530,14 @@ $('settingsBtn').onclick = async () => {
     dlg.close(); send({ type: 'hello' });
   };
   $('sNet').onclick = netCheckDialog;
+  const uHint = () => ($('uMsg').textContent = $('uAuto').checked
+    ? '有新版會自動更新（同群組的電腦、GitHub）'
+    : '自動更新已關閉：有新版時會在這裡提示，按「檢查更新」才安裝');
+  uHint();
+  $('uAuto').onchange = async () => {
+    uHint();
+    try { await request({ type: 'setSettings', autoUpdate: $('uAuto').checked }, 'settings-ok'); } catch (e) { $('uMsg').textContent = e.message; }
+  };
   const uShow = (u) => { if (u.message) $('uMsg').textContent = u.message; };
   request({ type: 'updateStatus' }, 'update-status').then(uShow).catch(() => {});
   // 群組裡其他電腦的版本：比這台舊的可以直接叫它檢查更新（那台要 0.9.16 以上才能遠端觸發）

@@ -12,8 +12,17 @@ Easy2Link 本身以 [GPL-3.0](LICENSE) 授權。以下是它用到的第三方�
 | [werift](https://github.com/shinyoshiaki/werift-webrtc) | WebRTC | MIT | npm |
 | [ws](https://github.com/websockets/ws) | WebSocket | MIT | npm |
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | 配對 QR code | MIT | npm |
+| [Microsoft WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2) 1.0.4370.26 | 控制台視窗（用 Windows 內建的 WebView2 執行環境顯示） | BSD-3-Clause（安裝後見 `WebView2-LICENSE.txt`） | `windows/build.ps1` 打包時從 NuGet 下載固定版本 |
 
 其餘間接相依套件的授權，見 `agent/node_modules` 裡各自的 LICENSE 檔。
+
+「區網高畫質」第一次使用時才下載（比對固定的 SHA-256），不放進安裝檔：
+
+| 元件 | 用途 | 授權 | 怎麼取得 |
+|---|---|---|---|
+| [Sunshine](https://github.com/LizardByte/Sunshine) v2026.914 lite | 被看的電腦：擷取並編碼整個螢幕 | GPL-3.0 | 從 Sunshine 官方 GitHub Releases 下載，未修改 |
+| Easy2Link 高畫質觀看程式（以 [Moonlight](https://github.com/moonlight-stream/moonlight-qt) v6.2.0 修改） | 看的電腦：解碼、顯示、送出滑鼠鍵盤 | GPL-3.0 | 修改內容與建置腳本在 [`viewer/`](viewer)，建好的檔案放在本專案的 GitHub Releases；內含 Qt、FFmpeg、SDL 等元件，授權見 Moonlight 原始碼 |
+
 
 ## 手機 App（Flutter）
 
@@ -27,4 +36,4 @@ Easy2Link 本身以 [GPL-3.0](LICENSE) 授權。以下是它用到的第三方�
 
 ## 商標
 
-LDPlayer（雷電模擬器）、MuMu 模擬器等名稱屬於各自的權利人，本專案只用來說明相容性，與他們沒有關係。
+LDPlayer（雷電模擬器）、MuMu 模擬器、Tailscale 等名稱屬於各自的權利人，本專案只用來說明相容性，與他們沒有關係。Easy2Link 不內含、不安裝 Tailscale，只讀取使用者自己安裝的 Tailscale 狀態。
