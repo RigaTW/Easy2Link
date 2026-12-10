@@ -797,6 +797,18 @@ class _ViewerPageState extends State<ViewerPage> {
         child: InkWell(onTap: onTap, child: SizedBox(width: 48, height: 48, child: Icon(icon, size: 20, color: p.text))),
       );
 
+  Widget _textKey(Palette p, String label, String tip, VoidCallback onTap) => Tooltip(
+        message: tip,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: p.text))),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
@@ -867,6 +879,10 @@ class _ViewerPageState extends State<ViewerPage> {
         _key(p, Icons.circle_outlined, '主畫面', () => _ctl({'t': 'key', 'k': 'home'})),
         sep,
         _key(p, Icons.crop_square, '最近使用', () => _ctl({'t': 'key', 'k': 'recents'})),
+        sep,
+        _textKey(p, '音量−', '模擬器音量調小', () => _ctl({'t': 'key', 'k': 'voldown'})),
+        sep,
+        _textKey(p, '音量＋', '模擬器音量調大', () => _ctl({'t': 'key', 'k': 'volup'})),
       ];
     }
     final video = Center(
