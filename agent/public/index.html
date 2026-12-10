@@ -1523,12 +1523,16 @@ function showGuestLink(g, addresses, port, npub) {
   const uri = `easy2link://guest?h=${addresses.join(',')}&p=${port}&t=${g.token}&n=${npub}`;
   const ts = addresses.find((a) => a.startsWith('100.')) || addresses[0];
   const web = `http://${ts}:${port}/?guest=${g.token}`;
+  // 網頁觀看（GitHub Pages）：在外面、網咖也能用，分享代碼只放在 # 後面，不會傳到網站
+  const pub = `https://rigatw.github.io/Easy2Link/v/#k=${encodeURIComponent(g.token)}&p=${npub}`;
   openDialog(`<h3>分享給 ${esc(g.label)}</h3>
     <p class="muted">${g.mode === 'control' ? '可以操作' : '只能觀看'} · ${g.expires ? '到 ' + new Date(g.expires).toLocaleString() + ' 為止' : '不限期'}</p>
     <div class="qr">${qrSvg(uri, 3)}</div>
-    <p class="muted">朋友用 Easy2Link App 掃描上面的 QR Code，在哪裡都能連（直接點對點連到這台電腦，不經過伺服器）。<br>
-      同一個 Wi-Fi 也可以用瀏覽器打開：<code>${esc(web)}</code></p>
-    <div class="row"><button id="gCopy">複製網址</button><button class="primary" id="gDone">完成</button></div>`);
+    <p class="muted">朋友用 Easy2Link App 掃描上面的 QR Code，在哪裡都能連（直接點對點連到這台電腦，不經過伺服器）。</p>
+    <p class="muted"><b>沒有 App（網咖、別人的電腦）</b>：用瀏覽器打開這個網址，在哪裡都能連：<br><code style="word-break:break-all">${esc(pub)}</code><br>用完請關掉分頁。</p>
+    <p class="muted">同一個 Wi-Fi 也可以用：<code>${esc(web)}</code></p>
+    <div class="row"><button id="gCopyPub" class="primary">複製網頁網址</button><button id="gCopy">複製區網網址</button><button id="gDone">完成</button></div>`);
+  $('gCopyPub').onclick = () => navigator.clipboard.writeText(pub).then(() => ($('gCopyPub').textContent = '已複製'));
   $('gCopy').onclick = () => navigator.clipboard.writeText(web).then(() => ($('gCopy').textContent = '已複製'));
   $('gDone').onclick = () => dlg.close();
 }
