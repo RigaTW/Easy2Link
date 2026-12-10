@@ -90,6 +90,20 @@ function releaseSession(key, viewer) {
   }
 }
 
+/** 一個 Opus 封包有幾個取樣（48kHz），從開頭的 TOC 位元組算（RFC 6716 3.1） */
+export function opusSamples(data) {
+  if (!data || !data.length) return 0;
+  const toc = data[0];
+  const config = toc >> 3;
+  const frame =
+    config < 12 ? [480, 960, 1920, 2880][config & 3] // SILK：10/20/40/60ms
+      : config < 16 ? [480, 960][config & 1] // Hybrid：10/20ms
+        : [120, 240, 480, 960][config & 3]; // CELT：2.5/5/10/20ms
+  const code = toc & 3;
+  const count = code === 0 ? 1 : code === 3 ? (data[1] ?? 0) & 0x3f : 2;
+  return frame * count;
+}
+
 const h264 = () =>
   new RTCRtpCodecParameters({
     mimeType: 'video/H264',
@@ -208,14 +222,24 @@ export class Viewer {
     session.on('frame', this.onFrame);
 
     if (withAudio) {
-      // 聲音（Opus）：電腦每包 20ms；模擬器照 scrcpy 送來的時間戳記
+      // 聲音（Opus）。時間戳記照每包實際的長度一包一包往上加：
+      // 模擬器送來的時間是擷取的時間，每包 20ms 卻會標成 18～22ms，瀏覽器會把間隔當成掉了聲音一直補，
+      // 聲音越積越多（實測每秒多 0.24 秒）。來源跳超過 200ms（暫停、重新開始）才重新對齊。
       const audioTrack = new MediaStreamTrack({ kind: 'audio' });
-      pc.addTransceiver(audioTrack, { direction: 'sendonly' });
+      const audioTrx = pc.addTransceiver(audioTrack, { direction: 'sendonly' });
+      // 畫面和聲音放在不同的串流：同一個串流瀏覽器會做影音同步，聲音慢了畫面也跟著延後
+      transceiver.sender.streamId = 'e2l-video';
+      audioTrx.sender.streamId = 'e2l-audio';
       let seq = Math.floor(Math.random() * 65535);
+      let outTs = null;
+      let lastDur = 960;
       this.onOpus = ({ data, ts }) => {
         if (pc.connectionState !== 'connected') return;
+        outTs = outTs === null ? ts : (outTs + lastDur) >>> 0;
+        if (Math.abs((ts - outTs) | 0) > 48 * 200) outTs = ts;
+        lastDur = opusSamples(data) || 960;
         seq = (seq + 1) & 0xffff;
-        audioTrack.writeRtp(new RtpPacket(new RtpHeader({ payloadType: 111, sequenceNumber: seq, timestamp: ts, marker: false }), data));
+        audioTrack.writeRtp(new RtpPacket(new RtpHeader({ payloadType: 111, sequenceNumber: seq, timestamp: outTs, marker: false }), data));
       };
       session.on('opus', this.onOpus);
     }
