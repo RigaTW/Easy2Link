@@ -286,14 +286,32 @@ class AgentClient {
     return r;
   }
 
-  Future<List<EmuHost>> listHosts() async {
-    final r = await request({'type': 'list'}, 'hosts', timeout: const Duration(seconds: 60));
+  /// onPart：電腦一台一台回來時先回報（新版電腦才會送；舊版只有最後的完整清單）
+  Future<List<EmuHost>> listHosts({void Function(List<EmuHost>)? onPart}) async {
+    final sub = onPart == null
+        ? null
+        : messages.where((m) => m['type'] == 'hosts-part').listen((m) {
+            onPart((m['hosts'] as List).map((e) => EmuHost.fromJson(e as Map<String, dynamic>)).toList());
+          });
+    final Map<String, dynamic> r;
+    try {
+      r = await request({'type': 'list'}, 'hosts', timeout: const Duration(seconds: 60));
+    } finally {
+      await sub?.cancel();
+    }
     return (r['hosts'] as List).map((e) => EmuHost.fromJson(e as Map<String, dynamic>)).toList();
   }
 
   /// 模擬器目前畫面的小縮圖（base64 JPEG）。
+  /// 好幾台同時要：用主機和模擬器配對回來的縮圖，不會貼錯張。
   Future<String?> thumb(String host, String device) async {
-    final r = await request({'type': 'thumb', 'host': host, 'device': device}, 'thumb', timeout: const Duration(seconds: 20));
+    final f = messages.firstWhere((r) =>
+        (r['type'] == 'thumb' && r['device'] == device && r['host'] == host) ||
+        r['type'] == 'disconnected' ||
+        (r['type'] == 'error' && r['request'] == 'thumb'));
+    send({'type': 'thumb', 'host': host, 'device': device});
+    final r = await f.timeout(const Duration(seconds: 20));
+    if (r['type'] != 'thumb') throw AgentException(r['message'] as String? ?? '抓不到縮圖');
     return r['data'] as String?;
   }
 

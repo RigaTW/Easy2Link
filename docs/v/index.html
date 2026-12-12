@@ -51,6 +51,10 @@
   #bar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
   #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #000c; border: 1px solid var(--line); padding: 8px 14px; border-radius: 10px; font-size: 13px; z-index: 3; transition: opacity .3s; }
   @media (max-width: 560px) { #bar .metrics { display: none; } }
+  #typebar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(10px, env(safe-area-inset-bottom)); z-index: 3; width: min(560px, calc(100% - 20px));
+    display: flex; gap: 6px; padding: 6px; border-radius: 12px; background: #161a22f2; border: 1px solid #ffffff22; }
+  #typebar input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: inherit; font-size: 16px; padding: 6px 8px; }
+  #typebar button { flex: none; background: #ffffff14; border: 1px solid #ffffff22; border-radius: 8px; height: 34px; min-width: 38px; padding: 0 8px; cursor: pointer; font-size: 14px; }
   #keys { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;
     padding: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); background: #000d; max-height: 45vh; overflow-y: auto; }
   #keys button { min-width: 62px; height: 36px; padding: 0 8px; border-radius: 8px; background: #ffffff14; border: 1px solid #ffffff22; font-size: 13px; cursor: pointer; }
@@ -87,6 +91,7 @@
     <button data-key="volup" title="模擬器音量＋"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 12h6M19 9v6"/></svg></button>
     <button data-key="voldown" title="模擬器音量－"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 12h6"/></svg></button>
   </span>
+  <button id="typeBtn" title="打字（可以打中文；點到輸入框時也會自動出現）" class="hidden"><svg viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg></button>
   <select id="quality" title="畫質">
     <option value="1080">1080p</option>
     <option value="900">900p</option>
@@ -108,6 +113,7 @@
 </div></div>
 
 <div id="keys" class="hidden"></div>
+<div id="typebar" class="hidden"><input id="typeIn" autocomplete="off" enterkeyhint="send" placeholder="打字送過去（可以打中文）"><button id="typeSend" title="只送文字，不按 Enter">送出</button><button id="typeDel" title="刪除">⌫</button><button id="typeClose" title="收起">✕</button></div>
 
 <div id="toast" class="hidden"></div>
 
@@ -222,6 +228,8 @@ async function answer(m) {
   desktopMode = !!m.desktop; // 分享的是電腦螢幕：滑鼠、鍵盤操作
   $('ctlBtns').classList.toggle('hidden', viewOnly || desktopMode);
   $('keysBtn').classList.toggle('hidden', viewOnly || !desktopMode);
+  $('typeBtn').classList.toggle('hidden', viewOnly);
+  if (viewOnly) closeType();
   if (!desktopMode || viewOnly) $('keys').classList.add('hidden');
   resetZoom();
   // 畫面裡已經有那台電腦的游標：可以操作時藏起這邊的游標，不然會看到兩個
@@ -239,7 +247,10 @@ async function answer(m) {
     v.srcObject.addTrack(e.track);
     v.play().catch(() => { v.muted = true; drawSound(); v.play().catch(() => {}); });
   };
-  pc.ondatachannel = (e) => { dc = e.channel; };
+  pc.ondatachannel = (e) => {
+    dc = e.channel;
+    dc.onmessage = (ev) => { try { const x = JSON.parse(ev.data); if (x.t === 'ime') remoteIme(!!x.show); } catch {} };
+  };
   pc.onconnectionstatechange = () => {
     const s = pc.connectionState;
     if (s === 'connected') {
@@ -282,6 +293,7 @@ function startStats() {
 
 function cleanup() {
   clearInterval(pingTimer); clearInterval(statsTimer);
+  try { closeType(); } catch {}
   try { releaseDeskKeys(); } catch {}
   try { conn?.send({ type: 'stop' }); } catch {}
   conn?.close(1000); conn = null;
@@ -436,11 +448,7 @@ for (const [label, mods, vk] of KEYS) {
   b.textContent = label;
   b.onclick = () => {
     if (mods === 'zoom') return resetZoom();
-    if (mods === 'text') {
-      const t = prompt('輸入到電腦（文字會打在電腦目前的游標位置）');
-      if (t) ctl({ t: 'text', s: t });
-      return;
-    }
+    if (mods === 'text') return openType();
     for (const m of mods) ctl({ t: 'vk', a: 0, k: m });
     ctl({ t: 'vk', a: 0, k: vk }); ctl({ t: 'vk', a: 1, k: vk });
     for (const m of [...mods].reverse()) ctl({ t: 'vk', a: 1, k: m });
@@ -448,6 +456,48 @@ for (const [label, mods, vk] of KEYS) {
   $('keys').append(b);
 }
 $('keysBtn').onclick = () => $('keys').classList.toggle('hidden');
+
+// 打字列：用這台的鍵盤或輸入法（可以打中文）打字送過去；對方點到輸入框時也會自動出現
+let typeAuto = false;
+function openType(auto = false) {
+  if (viewOnly) return;
+  typeAuto = auto;
+  $('typebar').classList.remove('hidden');
+  $('typeIn').focus();
+}
+function closeType() {
+  typeAuto = false;
+  $('typebar').classList.add('hidden');
+  $('typeIn').value = '';
+  $('typeIn').blur();
+}
+function remoteIme(show) {
+  const open = !$('typebar').classList.contains('hidden');
+  if (show && !open) openType(true);
+  else if (!show && open && typeAuto && !$('typeIn').value) closeType();
+}
+function sendTyped() {
+  const t = $('typeIn').value;
+  if (!t) return;
+  ctl({ t: 'text', s: t });
+  $('typeIn').value = '';
+  typeAuto = false;
+}
+// Enter／刪除：電腦送 Windows 虛擬鍵碼，模擬器送 Android 按鍵碼
+function typeKey(enter) {
+  if (desktopMode) { const k = enter ? 13 : 8; ctl({ t: 'vk', a: 0, k }); ctl({ t: 'vk', a: 1, k }); }
+  else { const c = enter ? 66 : 67; ctl({ t: 'kc', a: 0, c, m: 0, r: 0 }); ctl({ t: 'kc', a: 1, c, m: 0, r: 0 }); }
+}
+$('typeBtn').onclick = () => ($('typebar').classList.contains('hidden') ? openType() : closeType());
+$('typeSend').onclick = () => { sendTyped(); $('typeIn').focus(); };
+$('typeDel').onclick = () => { typeKey(false); $('typeIn').focus(); };
+$('typeClose').onclick = closeType;
+$('typeIn').addEventListener('keydown', (e) => {
+  if (e.isComposing || e.keyCode === 229) return; // 輸入法還在選字
+  if (e.key === 'Enter') { e.preventDefault(); sendTyped(); typeKey(true); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeType(); }
+  else if (e.key === 'Backspace' && !e.target.value) { e.preventDefault(); typeKey(false); }
+});
 
 $('v').addEventListener('wheel', (e) => {
   if (!desktopMode || viewOnly) return;

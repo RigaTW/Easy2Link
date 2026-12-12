@@ -21,7 +21,7 @@ import * as hq from './hq.js';
 import * as usb from './usb.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.39';
+export const VERSION = '0.9.41';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -266,7 +266,8 @@ function localShares() {
   };
 }
 
-async function hostsList(allowRelay) {
+/** onPart：每拿到一台電腦的清單就先回報（主頁不用等最慢的那台才顯示） */
+async function hostsList(allowRelay, onPart = () => {}) {
   const self = { id: config.id, name: config.name, self: true, devices: [] };
   const friendHosts = allowRelay ? friends.friendHosts().catch(() => []) : Promise.resolve([]);
   try {
@@ -277,18 +278,24 @@ async function hostsList(allowRelay) {
   // 電腦螢幕：自己群組都看得到；好友、訪客要另外分享（見 friendDevices 和 guest 的清單）
   if (desktopAvailable()) self.devices.unshift(desktopDevice());
   if (!allowRelay) return [self];
+  onPart([self]);
   const others = await Promise.all(
     directory.list().map(async (p) => {
+      let h;
       try {
         const m = await peerRequest(p, config.group.secret, { type: 'list' }, 'hosts', 15000);
-        const h = m.hosts[0];
-        return { id: p.id, name: h.name, devices: h.devices, error: h.error };
+        const x = m.hosts[0];
+        h = { id: p.id, name: x.name, devices: x.devices, error: x.error };
       } catch (e) {
-        return { id: p.id, name: p.name || p.addresses[0], devices: [], error: e.message };
+        h = { id: p.id, name: p.name || p.addresses[0], devices: [], error: e.message };
       }
+      onPart([h]);
+      return h;
     }),
   );
-  return [self, ...others, ...(await friendHosts)];
+  const fh = await friendHosts;
+  if (fh.length) onPart(fh);
+  return [self, ...others, ...fh];
 }
 
 /** 好友能看到的：這台電腦上分享給他的模擬器（附上權限）。 */
@@ -446,7 +453,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
                 : (await discover(config)).filter((d) => d.id === guest.device);
             send({ type: 'hosts', hosts: [{ id: config.id, name: config.name, self: true, devices }] });
           } else {
-            send({ type: 'hosts', hosts: await hostsList(allowRelay && !!config.group) });
+            send({ type: 'hosts', hosts: await hostsList(allowRelay && !!config.group, (hosts) => send({ type: 'hosts-part', hosts })) });
           }
           break;
         }

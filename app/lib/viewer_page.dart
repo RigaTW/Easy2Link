@@ -256,6 +256,7 @@ class _ViewerPageState extends State<ViewerPage> {
         try {
           final m = jsonDecode(msg.text) as Map<String, dynamic>;
           if (m['t'] == 'clip' && m['s'] is String) _gotClip(m['s'] as String);
+          if (m['t'] == 'ime') _remoteIme(m['show'] == true);
         } catch (_) {}
       };
     };
@@ -716,27 +717,94 @@ class _ViewerPageState extends State<ViewerPage> {
     _ctl({'t': 'vk', 'a': 1, 'k': vk});
   }
 
-  /// 用手機鍵盤（可以打中文）輸入文字到電腦。
-  Future<void> _typeText() async {
-    final ctl = TextEditingController();
-    final text = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('輸入到電腦'),
-        content: TextField(
-          controller: ctl,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: '文字會打在電腦目前的游標位置'),
-          onSubmitted: (v) => Navigator.pop(c, v),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(c, ctl.text), child: const Text('送出')),
-        ],
-      ),
-    );
-    if (text != null && text.isNotEmpty) _ctl({'t': 'text', 's': text});
+  // ---------- 打字列：用手機鍵盤（可以打中文）輸入到模擬器或電腦 ----------
+  final _typeCtl = TextEditingController();
+  final _typeFocus = FocusNode();
+  bool _typing = false;
+  bool _typingAuto = false; // 是對方的輸入框叫出來的（對方關掉輸入框時一起收起來）
+
+  void _openTyping({bool auto = false}) {
+    if (_viewOnly) return;
+    setState(() {
+      _typing = true;
+      _typingAuto = auto;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _typeFocus.requestFocus());
   }
+
+  void _closeTyping() {
+    _typeFocus.unfocus();
+    setState(() {
+      _typing = false;
+      _typingAuto = false;
+    });
+  }
+
+  /// 對方的輸入框打開／關掉了（點到對話框、搜尋欄…）
+  void _remoteIme(bool show) {
+    if (!mounted || _viewOnly) return;
+    if (show && !_typing) _openTyping(auto: true);
+    if (!show && _typing && _typingAuto && _typeCtl.text.isEmpty) _closeTyping();
+  }
+
+  void _sendTyped() {
+    final t = _typeCtl.text;
+    if (t.isEmpty) return;
+    _ctl({'t': 'text', 's': t});
+    _typeCtl.clear();
+    _typingAuto = false; // 打過字就不要自動收起來
+  }
+
+  /// 刪除、Enter：模擬器送 Android 按鍵碼，電腦送 Windows 虛擬鍵碼
+  void _typeKey(bool enter) {
+    if (_desktop) {
+      _vk(enter ? 13 : 8);
+    } else {
+      final c = enter ? 66 : 67;
+      _ctl({'t': 'kc', 'a': 0, 'c': c, 'm': 0, 'r': 0});
+      _ctl({'t': 'kc', 'a': 1, 'c': c, 'm': 0, 'r': 0});
+    }
+  }
+
+  void _typeText() => _typing ? _closeTyping() : _openTyping();
+
+  Widget _typingBar(Palette p) => Material(
+        color: p.surface,
+        elevation: 6,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+          child: Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _typeCtl,
+                focusNode: _typeFocus,
+                style: TextStyle(color: p.text, fontSize: 15),
+                textInputAction: TextInputAction.send,
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: InputBorder.none,
+                  hintText: _desktop ? '打在電腦的游標位置' : '打在模擬器的輸入框',
+                  hintStyle: TextStyle(color: p.text3),
+                ),
+                // 鍵盤的「送出」：送文字再按 Enter（聊天、搜尋都是這樣用）
+                onSubmitted: (_) {
+                  _sendTyped();
+                  _typeKey(true);
+                  _typeFocus.requestFocus();
+                },
+              ),
+            ),
+            IconButton(tooltip: '只送文字（不按 Enter）', icon: Icon(Icons.send_outlined, color: p.accent, size: 20), onPressed: () {
+              _sendTyped();
+              _typeFocus.requestFocus();
+            }),
+            IconButton(tooltip: '刪除', icon: Icon(Icons.backspace_outlined, color: p.text, size: 20), onPressed: () => _typeKey(false)),
+            IconButton(tooltip: 'Enter', icon: Icon(Icons.keyboard_return, color: p.text, size: 20), onPressed: () => _typeKey(true)),
+            IconButton(tooltip: '收起鍵盤', icon: Icon(Icons.keyboard_hide_outlined, color: p.text2, size: 20), onPressed: _closeTyping),
+          ]),
+        ),
+      );
 
   Future<void> _pickQuality() async {
     final result = await showModalBottomSheet<(String, int)>(
@@ -764,6 +832,8 @@ class _ViewerPageState extends State<ViewerPage> {
 
   @override
   void dispose() {
+    _typeCtl.dispose();
+    _typeFocus.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     Prefs.keepScreenOn(false);
     _downTimer?.cancel();
@@ -874,6 +944,8 @@ class _ViewerPageState extends State<ViewerPage> {
           }),
           sep,
         ],
+        _key(p, Icons.keyboard_outlined, '打字（點到輸入框時也會自動跳出）', _typeText),
+        sep,
         _key(p, Icons.arrow_back, '返回', () => _ctl({'t': 'key', 'k': 'back'})),
         sep,
         _key(p, Icons.circle_outlined, '主畫面', () => _ctl({'t': 'key', 'k': 'home'})),
@@ -1098,7 +1170,11 @@ class _ViewerPageState extends State<ViewerPage> {
                 ),
             ];
           }
-          return Stack(children: [Positioned.fill(child: video), ...chrome]);
+          return Stack(children: [
+            Positioned.fill(child: video),
+            ...chrome,
+            if (_typing) Positioned(left: 8, right: 8, bottom: 8, child: _typingBar(p)),
+          ]);
         }),
       ),
     );

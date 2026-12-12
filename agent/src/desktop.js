@@ -176,7 +176,7 @@ export class DesktopSession extends EventEmitter {
             const on = t[8] === '1';
             this.blocked = on ? t.slice(10) || '系統管理員權限的程式' : null;
             this.emit('blocked', this.blocked);
-          }
+          } else if (t.startsWith('ime ')) this.emit('ime', t[4] === '1'); // 焦點在不在輸入框
           continue;
         }
         const pf = buf.readBigUInt64BE(0);
@@ -344,7 +344,7 @@ function friendly(reason) {
 }
 
 // ---------- 縮圖 ----------
-const THUMB_TTL = 15_000;
+const THUMB_TTL = 2_500; // 主頁卡片每 3 秒要一次
 let thumbCache = null; // { at, data, pending }
 
 export function desktopThumb(width = 320) {

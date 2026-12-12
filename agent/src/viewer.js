@@ -290,6 +290,9 @@ export class Viewer {
       // 前景是系統管理員權限的視窗：一般模式下滑鼠鍵盤會被 Windows 擋掉，告訴觀看的人
       this.onBlocked = (app) => this.send({ type: 'desk-blocked', app: app || null, elevated: !!session.elevated });
       session.on('blocked', this.onBlocked);
+      // 電腦：焦點進到輸入框（網頁搜尋欄、對話框）→ 手機跳出鍵盤
+      this.onIme = (show) => this.sendIme(!!show);
+      session.on('ime', this.onIme);
       if (session.blocked) this.onBlocked(session.blocked);
     }
     if (this.desktop && this.clipboard) {
@@ -332,10 +335,40 @@ export class Viewer {
       else if (m.t === 'clip' && typeof m.s === 'string') this.session.setClipboard(m.s);
       return;
     }
-    if (m.t === 'touch') this.session.touch(m.a, m.id ?? 0, m.x, m.y);
+    if (m.t === 'touch') {
+      this.session.touch(m.a, m.id ?? 0, m.x, m.y);
+      if (m.a === 1) this.checkIme(); // 放開手指：看看是不是點到了輸入框
+    } else if (m.t === 'text' && typeof m.s === 'string') this.session.text(m.s);
     else if (m.t === 'key') this.session.key(m.k);
     else if (m.t === 'kc') this.session.keycode(m.a, m.c, m.m, m.r);
     else if (m.t === 'keymap?') this.pushKeymap(true);
+  }
+
+  /** 通知觀看端：目前有沒有輸入框在等打字（手機就跳出鍵盤） */
+  sendIme(show) {
+    if (this.imeShown === show) return;
+    this.imeShown = show;
+    if (this.dc?.readyState === 'open') this.dc.send(JSON.stringify({ t: 'ime', show }));
+  }
+
+  /** 模擬器：點擊後 0.4 秒、1.2 秒各查一次輸入法（遊戲打開輸入框通常要一點時間） */
+  checkIme() {
+    if (!this.session.imeState) return;
+    clearTimeout(this.imeTimer);
+    const check = async (again) => {
+      const st = await this.session.imeState().catch(() => null);
+      if (this.closed || !st) return;
+      if (this.imeKey === undefined) this.imeKey = st.key; // 第一次：只記下來，不算新的要求
+      else if (st.key !== this.imeKey) {
+        this.imeKey = st.key;
+        this.sendIme(st.show);
+        return;
+      }
+      if (st.shown) this.sendIme(true);
+      if (again) this.imeTimer = setTimeout(() => check(false), 800);
+    };
+    if (this.imeKey === undefined) this.session.imeState().then((st) => { if (st && this.imeKey === undefined) this.imeKey = st.key; }).catch(() => {});
+    this.imeTimer = setTimeout(() => check(true), 400);
   }
 
   /** 手機每 10 秒回報一次收到的狀況，寫進紀錄方便查卡頓的原因。 */
@@ -381,6 +414,8 @@ export class Viewer {
     if (this.onFrame) this.session?.off('frame', this.onFrame);
     if (this.onSize) this.session?.off('size', this.onSize);
     if (this.onBlocked) this.session?.off('blocked', this.onBlocked);
+    if (this.onIme) this.session?.off('ime', this.onIme);
+    clearTimeout(this.imeTimer);
     if (this.onOpus) this.session?.off('opus', this.onOpus);
     if (this.onClip) this.session?.off('clip', this.onClip);
     if (this.desktop) this.session?.releaseAll?.();

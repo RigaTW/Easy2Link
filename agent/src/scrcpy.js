@@ -12,8 +12,10 @@ export const SERVER_VERSION = '5.0.1';
 const devicePath = (scid) => `/data/local/tmp/emu-remote-scrcpy-${scid}.jar`;
 
 const MSG_INJECT_KEYCODE = 0;
+const MSG_INJECT_TEXT = 1;
 const MSG_INJECT_TOUCH = 2;
 const MSG_BACK_OR_SCREEN_ON = 4;
+const MSG_SET_CLIPBOARD = 9;
 const MSG_RESET_VIDEO = 17;
 
 // 編碼器不接受指定 H.264 profile 的模擬器（例如 MuMu 只有舊式 OMX.google.h264.encoder），改用預設設定
@@ -308,6 +310,53 @@ export class ScrcpySession extends EventEmitter {
     b.writeUInt32BE(repeat >>> 0, 6);
     b.writeUInt32BE(meta >>> 0, 10);
     this._send(b);
+  }
+
+  /**
+   * 輸入文字。英數字和常用符號直接打（scrcpy 的 INJECT_TEXT 只認得鍵盤上有的字）；
+   * 中文、表情符號等改成放進模擬器的剪貼簿再貼上。
+   */
+  text(s) {
+    s = String(s || '');
+    if (!s) return;
+    if (/^[\x20-\x7e]*$/.test(s)) {
+      // 一次最多 300 位元組
+      for (let i = 0; i < s.length; i += 280) {
+        const t = Buffer.from(s.slice(i, i + 280), 'utf8');
+        const b = Buffer.alloc(5);
+        b.writeUInt8(MSG_INJECT_TEXT, 0);
+        b.writeUInt32BE(t.length, 1);
+        this._send(Buffer.concat([b, t]));
+      }
+      return;
+    }
+    const t = Buffer.from(s.slice(0, 20000), 'utf8');
+    const b = Buffer.alloc(14);
+    b.writeUInt8(MSG_SET_CLIPBOARD, 0);
+    b.writeBigUInt64BE(0n, 1); // sequence 0＝不要回覆
+    b.writeUInt8(1, 9); // paste
+    b.writeUInt32BE(t.length, 10);
+    this._send(Buffer.concat([b, t]));
+  }
+
+  /**
+   * 遊戲或 App 要求「顯示鍵盤」了嗎（有輸入框在等打字）。
+   * 雷電的輸入法常常不真的顯示（mInputShown 一直是 false），所以看最近一筆顯示／隱藏要求：
+   * 回傳 { key: 那一筆的時間, show: 是不是要求顯示 }，或 null（查不到）。
+   */
+  async imeState() {
+    const out = String(await adbS(this.serial, ['shell', 'dumpsys', 'input_method'], { timeout: 4000 }).catch(() => ''));
+    if (!out) return null;
+    const shown = /mInputShown=true/.test(out);
+    let key = '';
+    let reason = '';
+    const re = /SoftInputShowHideHistory #\d+:\s*\n\s*time=([^\n]+?)\s*\(timestamp=(\d+)\)\s*\n\s*reason=(\S+)/g;
+    let best = -1;
+    for (let m; (m = re.exec(out)); ) {
+      const ts = Number(m[2]);
+      if (ts > best) { best = ts; key = m[2]; reason = m[3]; }
+    }
+    return { key, show: shown || /^SHOW/.test(reason), shown };
   }
 
   /**

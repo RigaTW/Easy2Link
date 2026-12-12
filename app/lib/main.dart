@@ -74,9 +74,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _load();
       _checkLaunchAlert();
     });
-    // 在家裡（區網）時縮圖每 30 秒更新一次；在外面經由中繼站時只在重新整理時抓
-    _thumbTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (_via == 'lan' && _foreground && !_loading && ModalRoute.of(context)?.isCurrent == true) _refreshThumbs();
+    // 縮圖：在家裡（區網）每 3 秒更新；在外面經由公共中繼站時每 20 秒（中繼站傳圖片比較慢，也有流量限制）
+    _thumbTimer = Timer.periodic(const Duration(seconds: 3), (t) {
+      if (!_foreground || _loading || ModalRoute.of(context)?.isCurrent != true) return;
+      if (_via != 'lan' && t.tick % 7 != 0) return;
+      _refreshThumbs();
     });
   }
 
@@ -84,12 +86,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _thumbTimer?.cancel();
+    _thumbClient?.close();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     _foreground = s == AppLifecycleState.resumed;
+    if (!_foreground) {
+      // 到背景：關掉抓縮圖的連線，回來再連
+      _thumbClient?.close();
+      _thumbClient = null;
+    }
     if (_foreground && _ready) _checkLaunchAlert();
   }
 
@@ -144,7 +152,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final client = AgentClient(ep);
     try {
       await client.connect();
-      final hosts = await client.listHosts();
+      // 先顯示已經回來的電腦（這台通常最快），其他的回來一台補一台
+      final parts = <EmuHost>[];
+      final hosts = await client.listHosts(onPart: (got) {
+        for (final h in got) {
+          final i = parts.indexWhere((x) => x.id == h.id);
+          if (i >= 0) {
+            parts[i] = h;
+          } else {
+            parts.add(h);
+          }
+        }
+        if (mounted) setState(() => _hosts = [...parts]);
+      });
       await store.saveMember(ep, store.groupName); // 記住連得上的位址順序與網路身分
       final up = await AppUpdate.fromHello(client);
       if (mounted) setState(() => _update = up);
@@ -165,31 +185,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
+  /// 各台模擬器的縮圖同時要（各自回來就各自更新）
   Future<void> _loadThumbs(AgentClient client, List<EmuHost> hosts) async {
-    for (final h in hosts) {
-      if (h.friend) continue;
-      for (final d in h.devices.where((d) => d.online)) {
-        try {
-          final data = await client.thumb(h.id, d.id);
-          if (data != null && mounted) setState(() => _thumbs['${h.id}|${d.id}'] = base64Decode(data));
-        } catch (_) {
-          // 抓不到縮圖就留空白
-        }
-      }
-    }
+    await Future.wait([
+      for (final h in hosts)
+        if (!h.friend)
+          for (final d in h.devices.where((d) => d.online))
+            client.thumb(h.id, d.id).then((data) {
+              if (data != null && mounted) setState(() => _thumbs['${h.id}|${d.id}'] = base64Decode(data));
+            }).catchError((_) {}), // 抓不到縮圖就留空白
+    ]);
   }
+
+  /// 抓縮圖用的連線：一直開著重複用（每 3 秒重連一次太慢）
+  AgentClient? _thumbClient;
 
   Future<void> _refreshThumbs() async {
     final ep = store.member;
     if (ep == null || _thumbsBusy || !_hosts.any((h) => h.devices.any((d) => d.online))) return;
     _thumbsBusy = true;
-    final client = AgentClient(ep);
     try {
-      await client.connect();
+      var client = _thumbClient;
+      if (client == null || !client.isOpen) {
+        client?.close();
+        client = AgentClient(ep);
+        _thumbClient = client;
+        await client.connect();
+      }
       await _loadThumbs(client, _hosts);
     } catch (_) {
+      _thumbClient?.close();
+      _thumbClient = null;
     } finally {
-      client.close();
       _thumbsBusy = false;
     }
   }

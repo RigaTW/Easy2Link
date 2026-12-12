@@ -1858,6 +1858,49 @@ namespace Easy2Link.Screen
             Notice(now);
         }
 
+        // 焦點是不是在輸入框（網頁搜尋欄、對話框的文字欄…）：是的話通知觀看端，手機就跳出鍵盤。
+        // 放開滑鼠或 Tab 之後查一次；UI Automation 遇到沒回應的程式可能會卡住，所以最多等 1.5 秒。
+        static int focusSeq;
+        static string lastIme = "";
+        static void ScheduleFocusCheck()
+        {
+            int seq = Interlocked.Increment(ref focusSeq);
+            Task.Run(async () =>
+            {
+                await Task.Delay(350);
+                if (seq != Volatile.Read(ref focusSeq)) return;
+                bool edit;
+                try
+                {
+                    var t = Task.Run(() => FocusIsEditable());
+                    if (!t.Wait(1500)) return;
+                    edit = t.Result;
+                }
+                catch { return; }
+                string now = edit ? "ime 1" : "ime 0";
+                if (now == lastIme) return;
+                lastIme = now;
+                Notice(now);
+            });
+        }
+
+        static bool FocusIsEditable()
+        {
+            try
+            {
+                var el = System.Windows.Automation.AutomationElement.FocusedElement;
+                if (el == null) return false;
+                var ct = el.Current.ControlType;
+                bool edit = ct == System.Windows.Automation.ControlType.Edit;
+                if (!edit && ct != System.Windows.Automation.ControlType.Document && ct != System.Windows.Automation.ControlType.ComboBox) return false;
+                object vp;
+                if (el.TryGetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern, out vp))
+                    return !((System.Windows.Automation.ValuePattern)vp).Current.IsReadOnly;
+                return edit;
+            }
+            catch { return false; }
+        }
+
         static void DpiAware()
         {
             try { if (Native.SetProcessDpiAwarenessContext(new IntPtr(-4)) != IntPtr.Zero) return; } catch { }
@@ -2357,12 +2400,13 @@ namespace Easy2Link.Screen
                         if (down) { cap.Activate(); CheckBlocked(); }
                         uint f = b == 1 ? (down ? 0x8u : 0x10u) : b == 2 ? (down ? 0x20u : 0x40u) : (down ? 0x2u : 0x4u);
                         Input.Mouse(cap, D(p[2]), D(p[3]), f, 0);
+                        if (!down && b == 0) ScheduleFocusCheck();
                         break;
                     }
                 case "w": Input.Mouse(cap, D(p[2]), D(p[3]), 0x800, (uint)int.Parse(p[1])); break;
                 case "h": Input.Mouse(cap, D(p[2]), D(p[3]), 0x1000, (uint)int.Parse(p[1])); break;
                 case "kd": cap.Activate(); CheckBlocked(); Input.Key(int.Parse(p[1]), false); break;
-                case "ku": Input.Key(int.Parse(p[1]), true); break;
+                case "ku": Input.Key(int.Parse(p[1]), true); if (p[1] == "9") ScheduleFocusCheck(); break;
             }
         }
     }

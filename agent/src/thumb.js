@@ -1,10 +1,11 @@
-// 模擬器卡片上的縮圖：用 adb 截圖，再交給 Windows 內建的 System.Drawing 縮成小張 JPEG。
+// 模擬器卡片上的縮圖：用 adb 取不壓縮的畫面，在這裡縮小、轉成小張 JPEG（jpeg.js），主頁可以幾秒更新一次。
 // 每台模擬器的縮圖快取一小段時間，控制台和手機同時要也只截一次。
 import { execFile, spawn } from 'node:child_process';
 import { ADB } from './adb.js';
+import { downscale, encodeJpeg } from './jpeg.js';
 
 const ADB_ENV = { ...process.env, ANDROID_ADB_SERVER_PORT: process.env.EMU_REMOTE_ADB_PORT || '5038' };
-const TTL = 15_000;
+const TTL = 2_500; // 主頁卡片每 3 秒要一次；同一時間多個觀看端要也只截一次
 const cache = new Map(); // serial → { at, data, pending }
 
 export function screencap(serial) {
@@ -15,6 +16,22 @@ export function screencap(serial) {
       const i = out.indexOf(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
       if (i < 0) return reject(new Error('截圖失敗'));
       resolve(out.subarray(i));
+    });
+  });
+}
+
+/** 不壓縮的截圖（模擬器不用做 PNG 壓縮，快很多）：回傳 { w, h, data, offset } */
+export function screencapRaw(serial) {
+  return new Promise((resolve, reject) => {
+    execFile(ADB, ['-s', serial, 'exec-out', 'screencap'], { encoding: 'buffer', timeout: 8000, maxBuffer: 128 * 1024 * 1024, windowsHide: true, env: ADB_ENV }, (err, out) => {
+      if (err) return reject(err);
+      if (out.length < 16) return reject(new Error('截圖失敗'));
+      const w = out.readUInt32LE(0);
+      const h = out.readUInt32LE(4);
+      const fmt = out.readUInt32LE(8);
+      const offset = out.length - w * h * 4; // 檔頭 12 或 16 位元組（看 Android 版本）
+      if (!w || !h || fmt !== 1 || offset < 12 || offset > 16) return reject(new Error('截圖格式不支援'));
+      resolve({ w, h, data: out, offset });
     });
   });
 }
@@ -59,8 +76,13 @@ export async function thumbnail(serial, width = 320) {
   const c = cache.get(serial);
   if (c?.data && now - c.at < TTL) return c.data;
   if (c?.pending) return c.pending;
-  const pending = screencap(serial)
-    .then((png) => shrink(png, width))
+  const pending = screencapRaw(serial)
+    .then(({ w, h, data, offset }) => {
+      const dh = Math.max(1, Math.round((h * width) / w));
+      return encodeJpeg(downscale(data, w, h, width, dh, 4, offset), width, dh, 72).toString('base64');
+    })
+    // 不支援原始格式的模擬器：退回原本的 PNG ＋ 縮圖
+    .catch(() => screencap(serial).then((png) => shrink(png, width)))
     .then((data) => {
       cache.set(serial, { at: Date.now(), data });
       return data;
