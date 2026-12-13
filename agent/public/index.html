@@ -123,7 +123,9 @@
   .card:hover .thumb { box-shadow:inset 0 0 0 1px var(--card-hover); }
   .card.can:hover .thumb { box-shadow:0 0 0 2px var(--accent); }
   .card.can { cursor:pointer; }
-  .thumb img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+  .thumb img, .thumb video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+  .thumb video { opacity:0; transition:opacity .25s; pointer-events:none; }
+  .thumb video.on { opacity:1; }
   .chip { position:absolute; top:8px; left:8px; display:flex; align-items:center; gap:6px; padding:1px 9px 1px 8px; border-radius:11px; background:var(--chip); backdrop-filter:blur(8px); font-size:11.5px; font-weight:500; line-height:20px; color:var(--text); }
   .chip.r { left:auto; right:8px; }
   .chip.off { color:var(--text2); } .chip.warn { color:var(--warn); }
@@ -563,6 +565,7 @@ function render() {
   }).join('');
   $('list').innerHTML = (admin ? guideHtml(hosts) : '') + (sections || '<p class="muted">沒有符合的模擬器</p>');
   if (admin) bindGuide();
+  for (const k of live.keys()) liveAttach(k);
 }
 
 // ---------- 縮圖 ----------
@@ -570,6 +573,86 @@ function render() {
 let thumbTimer = null;
 const thumbAsked = new Map(); // 主機|模擬器 → 送出要求的時間（還沒回來就不重複要）
 const THUMB_EVERY = 3000;
+const DESKTOP_THUMB_EVERY = 15000; // 電腦螢幕的縮圖 15 秒更新一次就好
+const thumbGot = new Map(); // 主機|裝置 → 上次收到縮圖的時間
+
+// ---------- 即時縮圖：看得到的模擬器卡片直接播 360p 小串流（沒有聲音、只能看） ----------
+// 每張卡片一條自己的連線（一條連線同時只能看一台），看不到、開始觀看或切到別的視窗就停。
+const LIVE_MAX = 6;
+const LIVE_FPS = 30;
+const live = new Map(); // 主機|模擬器 → { ws, pc, video, playing }
+function liveStart(h, d) {
+  const key = devKey(h, d);
+  if (live.has(key)) return;
+  const video = document.createElement('video');
+  video.muted = true; video.autoplay = true; video.playsInline = true;
+  const L = { ws: null, pc: null, video, playing: false };
+  live.set(key, L);
+  const secret = localStorage.getItem('emuremote.secret') || '';
+  const ws = new WebSocket(`ws://${location.host}/ws${secret ? '?token=' + encodeURIComponent(secret) : ''}`);
+  L.ws = ws;
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'watch', host: h.id, device: d.id, quality: '360', fps: LIVE_FPS, thumb: true }));
+  ws.onclose = () => liveStop(key);
+  ws.onmessage = async (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'closed' || m.type === 'error') return liveStop(key);
+    if (m.type !== 'offer') return;
+    L.pc?.close();
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    L.pc = pc;
+    pc.ontrack = (e) => {
+      try { e.receiver.playoutDelayHint = 0; } catch {}
+      if (e.track.kind !== 'video') return;
+      video.srcObject = new MediaStream([e.track]);
+      video.play().catch(() => {});
+    };
+    pc.onconnectionstatechange = () => pc.connectionState === 'failed' && liveStop(key);
+    await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+    await pc.setLocalDescription(await pc.createAnswer());
+    if (pc.iceGatheringState !== 'complete') {
+      await new Promise((r) => { pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && r(); setTimeout(r, 2000); });
+    }
+    ws.readyState === 1 && ws.send(JSON.stringify({ type: 'answer', sdp: pc.localDescription.sdp }));
+  };
+  // 有畫面了才蓋在截圖上（淡入），連不上的就繼續用截圖
+  video.addEventListener('playing', () => { L.playing = true; video.classList.add('on'); });
+  liveAttach(key);
+}
+function liveStop(key) {
+  const L = live.get(key);
+  if (!L) return;
+  live.delete(key);
+  try { L.ws.onclose = null; L.ws.close(); } catch {}
+  try { L.pc?.close(); } catch {}
+  L.video.remove();
+  L.video.srcObject = null;
+}
+const liveStopAll = () => [...live.keys()].forEach(liveStop);
+// 重新畫清單後把影片搬到新的卡片裡（不用重新連線）
+function liveAttach(key) {
+  const L = live.get(key);
+  const box = document.querySelector(`[data-thumb="${CSS.escape(key)}"]`);
+  if (!L || !box || L.video.parentElement === box) return;
+  box.append(L.video);
+  L.video.play().catch(() => {});
+}
+function liveSync() {
+  if (guestToken || current || document.hidden) return liveStopAll();
+  const want = [];
+  for (const h of lastHosts) {
+    if (h.friend || !h.live) continue; // 舊版的電腦不會做 360p 縮圖（會變成 720p 而且擋住它自動更新）
+    for (const d of h.devices) {
+      if (d.online && !isDesktopLikeId(d.id) && cardVisible(devKey(h, d))) want.push([h, d]);
+    }
+  }
+  const keys = new Set(want.slice(0, LIVE_MAX).map(([h, d]) => devKey(h, d)));
+  for (const k of [...live.keys()]) if (!keys.has(k)) liveStop(k);
+  for (const [h, d] of want.slice(0, LIVE_MAX)) liveStart(h, d);
+  for (const k of live.keys()) liveAttach(k);
+}
+let liveScrollT = null;
+addEventListener('scroll', () => { clearTimeout(liveScrollT); liveScrollT = setTimeout(liveSync, 400); }, true);
+addEventListener('resize', () => { clearTimeout(liveScrollT); liveScrollT = setTimeout(liveSync, 400); });
 function cardVisible(key) {
   const box = document.querySelector(`[data-thumb="${CSS.escape(key)}"]`);
   if (!box) return false;
@@ -587,18 +670,22 @@ function loadThumbs() {
         const key = devKey(h, d);
         // 第一次（還沒有縮圖）不管看不看得到都要，捲過去時已經有畫面
         if (thumbs.has(key) && !cardVisible(key)) continue;
+        if (thumbs.has(key) && live.get(key)?.playing) continue; // 已經在播即時畫面
+        if (thumbs.has(key) && isDesktopLikeId(d.id) && now - (thumbGot.get(key) || 0) < DESKTOP_THUMB_EVERY - 500) continue;
         if (now - (thumbAsked.get(key) || 0) < 10000) continue;
         thumbAsked.set(key, now);
         send({ type: 'thumb', host: h.id, device: d.id });
       }
     }
   }
+  liveSync();
   thumbTimer = setTimeout(loadThumbs, THUMB_EVERY);
 }
 function gotThumb(m) {
   if (!m.data) return;
   const key = `${m.host}|${m.device}`;
   thumbAsked.delete(key);
+  thumbGot.set(key, Date.now());
   const url = 'data:image/jpeg;base64,' + m.data;
   thumbs.set(key, url);
   const box = document.querySelector(`[data-thumb="${CSS.escape(key)}"]`);
@@ -607,7 +694,7 @@ function gotThumb(m) {
   if (!img) { img = document.createElement('img'); img.alt = ''; box.prepend(img); }
   img.src = url;
 }
-document.addEventListener('visibilitychange', () => !document.hidden && lastHosts.length && loadThumbs());
+document.addEventListener('visibilitychange', () => (document.hidden ? liveStopAll() : lastHosts.length && loadThumbs()));
 
 // ---------- 搜尋與篩選 ----------
 $('search').addEventListener('input', () => { query = $('search').value.trim().toLowerCase(); render(); });
@@ -1055,6 +1142,7 @@ $('monSel').onchange = () => {
 };
 function watch(k) {
   current = k;
+  liveStopAll();
   blockedShown = false;
   setDesktopMode(isDesktopLikeId(k.device));
   closeMenu();

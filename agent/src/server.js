@@ -21,7 +21,7 @@ import * as hq from './hq.js';
 import * as usb from './usb.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.41';
+export const VERSION = '0.9.43';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -268,7 +268,8 @@ function localShares() {
 
 /** onPart：每拿到一台電腦的清單就先回報（主頁不用等最慢的那台才顯示） */
 async function hostsList(allowRelay, onPart = () => {}) {
-  const self = { id: config.id, name: config.name, self: true, devices: [] };
+  // live：這台會做主頁的即時縮圖（360p 小串流）；舊版沒有這個欄位，觀看端就只用截圖
+  const self = { id: config.id, name: config.name, self: true, live: true, devices: [] };
   const friendHosts = allowRelay ? friends.friendHosts().catch(() => []) : Promise.resolve([]);
   try {
     self.devices = await discover(config);
@@ -285,7 +286,7 @@ async function hostsList(allowRelay, onPart = () => {}) {
       try {
         const m = await peerRequest(p, config.group.secret, { type: 'list' }, 'hosts', 15000);
         const x = m.hosts[0];
-        h = { id: p.id, name: x.name, devices: x.devices, error: x.error };
+        h = { id: p.id, name: x.name, live: !!x.live, devices: x.devices, error: x.error };
       } catch (e) {
         h = { id: p.id, name: p.name || p.addresses[0], devices: [], error: e.message };
       }
@@ -460,8 +461,9 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
         case 'watch': {
           need('admin', 'member', 'guest', 'friend');
           stopWatching();
-          viewing.add(ws);
-          const q = { quality: m.quality, fps: m.fps };
+          // 主頁的即時縮圖不算「有人在看」（不然控制台開著就永遠不會自動更新）
+          if (!m.thumb) viewing.add(ws);
+          const q = { quality: m.quality, fps: m.fps, ...(m.thumb ? { thumb: true } : {}) };
           if (role === 'friend') {
             const share = remoteHost ? null : friends.shares(friend.pub).find((s) => s.device === m.device);
             if (!share) throw new Error('沒有權限');

@@ -140,7 +140,7 @@ export class ScrcpySession extends EventEmitter {
     if (!this.port) throw new Error(`adb forward 失敗：${fwd}`);
 
     const o = this.opts;
-    this.wantAudio = !NO_AUDIO.has(this.serial) && (await sdkOf(this.serial)) >= 30;
+    this.wantAudio = this.opts.audio !== false && !NO_AUDIO.has(this.serial) && (await sdkOf(this.serial)) >= 30;
     this.audio = false;
     const args = [
       'shell',

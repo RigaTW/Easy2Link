@@ -62,7 +62,7 @@ class EmuDevice {
 }
 
 class EmuHost {
-  EmuHost({required this.id, required this.name, required this.self, required this.devices, this.error, this.friend = false, this.friendName});
+  EmuHost({required this.id, required this.name, required this.self, required this.devices, this.error, this.friend = false, this.friendName, this.live = false});
 
   factory EmuHost.fromJson(Map<String, dynamic> j) => EmuHost(
         id: j['id'] as String,
@@ -71,6 +71,7 @@ class EmuHost {
         error: j['error'] as String?,
         friend: j['friend'] != null,
         friendName: (j['friend'] as Map?)?['name'] as String?,
+        live: j['live'] == true,
         devices: ((j['devices'] as List?) ?? []).map((e) => EmuDevice.fromJson(e as Map<String, dynamic>)).toList(),
       );
 
@@ -83,6 +84,8 @@ class EmuHost {
   /// 朋友的群組名稱（例如「小明家」）
   final String? friendName;
   final List<EmuDevice> devices;
+  /// 這台電腦會做主頁的即時縮圖（0.9.42 以上）
+  final bool live;
 }
 
 class AgentException implements Exception {

@@ -4,10 +4,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'agent_client.dart';
 import 'alerts_page.dart';
 import 'desktop_picker.dart';
+import 'live_thumb.dart';
 import 'native.dart';
 import 'prefs.dart';
 import 'scan_page.dart';
@@ -58,6 +60,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   String? _hostFilter;
   bool _showAllOff = false;
   final Map<String, Uint8List> _thumbs = {};
+  /// 上次收到縮圖的時間（電腦螢幕 15 秒更新一次就好）
+  final Map<String, DateTime> _thumbGot = {};
+  /// 即時縮圖：在家裡時，清單最上面幾台開著的模擬器直接播 360p 小串流
+  final Map<String, LiveThumb> _live = {};
+  static const _liveMax = 4;
   Timer? _thumbTimer;
   bool _thumbsBusy = false;
   bool _foreground = true;
@@ -76,7 +83,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
     // 縮圖：在家裡（區網）每 3 秒更新；在外面經由公共中繼站時每 20 秒（中繼站傳圖片比較慢，也有流量限制）
     _thumbTimer = Timer.periodic(const Duration(seconds: 3), (t) {
-      if (!_foreground || _loading || ModalRoute.of(context)?.isCurrent != true) return;
+      final active = _foreground && ModalRoute.of(context)?.isCurrent == true;
+      _syncLive(active && _via == 'lan');
+      if (!active || _loading) return;
       if (_via != 'lan' && t.tick % 7 != 0) return;
       _refreshThumbs();
     });
@@ -87,6 +96,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _thumbTimer?.cancel();
     _thumbClient?.close();
+    _stopLive();
     super.dispose();
   }
 
@@ -97,6 +107,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // 到背景：關掉抓縮圖的連線，回來再連
       _thumbClient?.close();
       _thumbClient = null;
+      _stopLive();
     }
     if (_foreground && _ready) _checkLaunchAlert();
   }
@@ -190,11 +201,52 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await Future.wait([
       for (final h in hosts)
         if (!h.friend)
-          for (final d in h.devices.where((d) => d.online))
+          for (final d in h.devices.where((d) => d.online && _wantThumb('${h.id}|${d.id}', d)))
             client.thumb(h.id, d.id).then((data) {
-              if (data != null && mounted) setState(() => _thumbs['${h.id}|${d.id}'] = base64Decode(data));
+              if (data == null || !mounted) return;
+              _thumbGot['${h.id}|${d.id}'] = DateTime.now();
+              setState(() => _thumbs['${h.id}|${d.id}'] = base64Decode(data));
             }).catchError((_) {}), // 抓不到縮圖就留空白
     ]);
+  }
+
+  /// 已經在播即時畫面的不用再截圖；電腦螢幕 15 秒更新一次
+  bool _wantThumb(String key, EmuDevice d) {
+    if (!_thumbs.containsKey(key)) return true;
+    if (_live[key]?.playing == true) return false;
+    final got = _thumbGot[key];
+    return d.product != 'desktop' || got == null || DateTime.now().difference(got) > const Duration(seconds: 14);
+  }
+
+  /// 開著的模擬器（不含電腦螢幕、好友的）取清單最上面幾台播即時畫面
+  void _syncLive(bool on) {
+    final ep = store.member;
+    final want = <String, (EmuHost, EmuDevice)>{};
+    if (on && ep != null) {
+      for (final h in _hosts) {
+        if (h.friend || !h.live || (_hostFilter != null && h.id != _hostFilter)) continue;
+        for (final d in h.devices) {
+          if (want.length >= _liveMax) break;
+          if (d.online && d.product != 'desktop') want['${h.id}|${d.id}'] = (h, d);
+        }
+      }
+    }
+    for (final k in _live.keys.toList()) {
+      if (!want.containsKey(k) || _live[k]!.closed) _live.remove(k)?.close();
+    }
+    want.forEach((k, v) {
+      if (_live.containsKey(k)) return;
+      final l = LiveThumb(ep!, v.$1.id, v.$2.id, () => mounted ? setState(() {}) : null);
+      _live[k] = l;
+      l.start();
+    });
+  }
+
+  void _stopLive() {
+    for (final l in _live.values) {
+      l.close();
+    }
+    _live.clear();
   }
 
   /// 抓縮圖用的連線：一直開著重複用（每 3 秒重連一次太慢）
@@ -392,6 +444,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _open(Endpoint ep, String hostId, String deviceId, String name, {String hostName = '', bool switchable = false, String desktopName = '電腦螢幕'}) async {
+    _stopLive(); // 開始觀看：先關掉主頁的即時縮圖
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ViewerPage(
           endpoint: ep, hostId: hostId, deviceId: deviceId, deviceName: name, hostName: hostName, switchable: switchable, desktopName: desktopName),
@@ -504,9 +557,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       child: SizedBox(
         width: 112,
         height: 63,
-        child: t != null
-            ? Image.memory(t, fit: BoxFit.cover, gaplessPlayback: true)
-            : ColoredBox(color: p.thumb, child: Icon(Icons.image_outlined, color: p.text3, size: 20)),
+        child: Stack(fit: StackFit.expand, children: [
+          t != null
+              ? Image.memory(t, fit: BoxFit.cover, gaplessPlayback: true)
+              : ColoredBox(color: p.thumb, child: Icon(Icons.image_outlined, color: p.text3, size: 20)),
+          if (_live[key]?.playing == true)
+            RTCVideoView(_live[key]!.renderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
+        ]),
       ),
     );
   }

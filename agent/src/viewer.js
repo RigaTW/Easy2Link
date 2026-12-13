@@ -36,11 +36,14 @@ export const QUALITIES = {
   900: { maxSize: 1600, bitRate: 5_000_000, lanBitRate: 8_000_000, max60: false },
   720: { maxSize: 1280, bitRate: 4_000_000, lanBitRate: 8_000_000, max60: true },
   540: { maxSize: 960, bitRate: 2_000_000, lanBitRate: 4_000_000, max60: true },
+  // 主頁卡片的即時縮圖：小畫面、沒有聲音、只能看（格數由觀看端決定，最多 30）
+  360: { maxSize: 640, bitRate: 700_000, lanBitRate: 1_000_000, max60: false, thumb: true },
 };
 
 export function normalizeQuality(q = {}, serial) {
   if (isDesktopLike(serial)) return normalizeDesktopQuality(q);
   const quality = QUALITIES[q.quality] ? String(q.quality) : '720';
+  if (QUALITIES[quality].thumb) return { quality, fps: Math.max(5, Math.min(30, Math.round(Number(q.fps) || 30))), lan: !!q.lan };
   const fps = Number(q.fps) === 60 && QUALITIES[quality].max60 ? 60 : Math.min(30, QUALITIES[quality].fpsCap || 30);
   return { quality, fps, lan: !!q.lan };
 }
@@ -59,6 +62,7 @@ async function getSession(serial, q) {
           maxSize: preset.maxSize,
           maxFps: q.fps,
           bitRate: Math.round((q.lan ? preset.lanBitRate : preset.bitRate) * (q.fps === 60 ? 1.5 : 1)),
+          audio: !preset.thumb,
         });
   entry = { key, session: s, viewers: new Set(), promise: null };
   entry.promise = s.start().then(() => s);
@@ -167,8 +171,13 @@ const opusCodec = () =>
   new RTCRtpCodecParameters({ mimeType: 'audio/opus', clockRate: 48000, channels: 2, parameters: 'minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1' });
 
 export class Viewer {
-  constructor(serial, send, { quality, fps, lan = false, allowControl = true, clipboard = false, restricted = false } = {}) {
+  constructor(serial, send, { quality, fps, lan = false, allowControl = true, clipboard = false, restricted = false, thumb = false } = {}) {
     this.serial = serial;
+    // 主頁的即時縮圖：固定 360p、只能看
+    if (thumb) {
+      quality = '360';
+      allowControl = false;
+    }
     this.send = send;
     this.desktop = isDesktopLike(serial);
     this.q = normalizeQuality({ quality, fps, lan }, serial);
