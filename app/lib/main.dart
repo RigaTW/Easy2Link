@@ -64,7 +64,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final Map<String, DateTime> _thumbGot = {};
   /// 即時縮圖：在家裡時，清單最上面幾台開著的模擬器直接播 360p 小串流
   final Map<String, LiveThumb> _live = {};
-  static const _liveMax = 4;
+  /// 大預覽時一個畫面放得下的卡片比較少，同時播的也少一點
+  int get _liveMax => _big ? 3 : 4;
+  /// 卡片種類：all／emu（只看模擬器）／desk（只看電腦螢幕）
+  String _kind = 'all';
+  /// 大預覽：一張張滿版的 16:9 卡片
+  bool _big = false;
+  bool _kindOk(EmuDevice d) => _kind == 'all' || (_kind == 'desk') == (d.product == 'desktop');
   Timer? _thumbTimer;
   bool _thumbsBusy = false;
   bool _foreground = true;
@@ -76,6 +82,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    Future.wait([Prefs.get('home.kind'), Prefs.get('home.big')]).then((v) {
+      if (!mounted) return;
+      setState(() {
+        if (const ['all', 'emu', 'desk'].contains(v[0])) _kind = v[0]!;
+        _big = v[1] == '1';
+      });
+    });
     store.load().then((_) {
       setState(() => _ready = true);
       _load();
@@ -227,7 +240,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (h.friend || !h.live || (_hostFilter != null && h.id != _hostFilter)) continue;
         for (final d in h.devices) {
           if (want.length >= _liveMax) break;
-          if (d.online && d.product != 'desktop') want['${h.id}|${d.id}'] = (h, d);
+          if (d.online && d.product != 'desktop' && _kindOk(d)) want['${h.id}|${d.id}'] = (h, d);
         }
       }
     }
@@ -550,21 +563,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   // ---------- 畫面 ----------
-  Widget _thumbBox(String key, Palette p) {
+  Widget _thumbBox(String key, Palette p, {bool big = false}) {
     final t = _thumbs[key];
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: SizedBox(
-        width: 112,
-        height: 63,
-        child: Stack(fit: StackFit.expand, children: [
+    final box = Stack(fit: StackFit.expand, children: [
           t != null
               ? Image.memory(t, fit: BoxFit.cover, gaplessPlayback: true)
               : ColoredBox(color: p.thumb, child: Icon(Icons.image_outlined, color: p.text3, size: 20)),
           if (_live[key]?.playing == true)
             RTCVideoView(_live[key]!.renderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
-        ]),
-      ),
+        ]);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(big ? 8 : 4),
+      child: big ? AspectRatio(aspectRatio: 16 / 9, child: box) : SizedBox(width: 112, height: 63, child: box),
     );
   }
 
@@ -572,9 +582,34 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final sub = h.friend
         ? '${h.friendName ?? h.name} 分享 · ${d.mode == 'control' ? '可以操作' : '只能觀看'}'
         : '${h.name} · ${prettyProduct(d.product)}';
+    void onTap() => !h.friend && d.id == 'desktop' ? _openDesktop(h, d) : _open(store.member!, h.id, d.id, d.name, hostName: h.name);
+    final onLong = d.product == 'desktop' ? (h.friend || d.id != 'desktop' ? null : () => _desktopMenu(h, d)) : () => _deviceMenu(h, d);
+    if (_big) {
+      // 大預覽：滿版 16:9 畫面，名稱放在下面
+      return InkWell(
+        onTap: onTap,
+        onLongPress: onLong,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _thumbBox('${h.id}|${d.id}', p, big: true),
+            const SizedBox(height: 8),
+            Row(children: [
+              Container(width: 6, height: 6, decoration: BoxDecoration(color: p.live, shape: BoxShape.circle)),
+              const SizedBox(width: 8),
+              Flexible(child: Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text))),
+              const SizedBox(width: 8),
+              Expanded(child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.text2))),
+              Icon(Icons.chevron_right, color: p.text3),
+            ]),
+          ]),
+        ),
+      );
+    }
     return InkWell(
-      onTap: () => !h.friend && d.id == 'desktop' ? _openDesktop(h, d) : _open(store.member!, h.id, d.id, d.name, hostName: h.name),
-      onLongPress: d.product == 'desktop' ? (h.friend || d.id != 'desktop' ? null : () => _desktopMenu(h, d)) : () => _deviceMenu(h, d),
+      onTap: onTap,
+      onLongPress: onLong,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(children: [
@@ -655,6 +690,50 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           TextSpan(text: '$n', style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()])),
         ])),
       ).withStyle(TextStyle(fontSize: 13, color: p.text2));
+
+  /// 卡片種類（全部／模擬器／電腦螢幕）和預覽大小
+  Widget _viewBar(Palette p) {
+    Widget chip(String id, String label) {
+      final sel = _kind == id;
+      return Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: Material(
+          color: sel ? p.accent.withValues(alpha: .14) : Colors.transparent,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () {
+              setState(() => _kind = id);
+              Prefs.set('home.kind', id);
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Text(label, style: TextStyle(fontSize: 13, color: sel ? p.accent : p.text2, fontWeight: sel ? FontWeight.w600 : FontWeight.w400)),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 8, 6),
+      child: Row(children: [
+        chip('all', '全部'),
+        chip('emu', '模擬器'),
+        chip('desk', '電腦螢幕'),
+        const Spacer(),
+        IconButton(
+          tooltip: _big ? '改成小預覽' : '改成大預覽',
+          visualDensity: VisualDensity.compact,
+          icon: Icon(_big ? Icons.view_list_outlined : Icons.view_agenda_outlined, color: p.text2),
+          onPressed: () {
+            setState(() => _big = !_big);
+            Prefs.set('home.big', _big ? '1' : '0');
+          },
+        ),
+      ]),
+    );
+  }
 
   Widget _hostChips(Palette p) {
     final all = _hosts.fold<int>(0, (n, h) => n + h.devices.length);
@@ -785,8 +864,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
 
     final shown = _hostFilter == null ? _hosts : _hosts.where((h) => h.id == _hostFilter).toList();
-    final live = [for (final h in shown) for (final d in h.devices) if (d.online) (h, d)];
-    final off = [for (final h in shown) for (final d in h.devices) if (!d.online) (h, d)]..sort((a, b) {
+    final live = [for (final h in shown) for (final d in h.devices) if (d.online && _kindOk(d)) (h, d)];
+    final off = [for (final h in shown) for (final d in h.devices) if (!d.online && _kindOk(d)) (h, d)]..sort((a, b) {
         int rank(EmuDevice d) => d.needRestart ? 0 : d.poweredOn ? 1 : 2;
         return rank(a.$2).compareTo(rank(b.$2));
       });
@@ -854,7 +933,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (live.isEmpty) {
         list.add(Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Text('目前沒有開著的模擬器', style: TextStyle(color: p.text3)),
+          child: Text(_kind == 'desk' ? '目前沒有可連線的電腦螢幕' : '目前沒有開著的模擬器', style: TextStyle(color: p.text3)),
         ));
       }
       list.addAll(live.map((x) => _liveTile(x.$1, x.$2, p)));
@@ -896,6 +975,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         child: Column(children: [
           _header(p),
           if (_hosts.length > 1) _hostChips(p),
+          if (store.member != null && _hosts.isNotEmpty) _viewBar(p),
           Container(height: 1, color: p.line),
           SizedBox(height: 2, child: _loading ? const LinearProgressIndicator(minHeight: 2) : null),
           Expanded(

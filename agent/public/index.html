@@ -87,7 +87,7 @@
   .top { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
   .top .title { margin-right:auto; }
   /* 搜尋、篩選、重新整理是一組：視窗窄的時候整組一起換行，重新整理不會單獨掉到下一行 */
-  .top .actions { display:flex; align-items:center; gap:12px; min-width:0; }
+  .top .actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; min-width:0; }
   @media (max-width: 720px) { .top .actions { width:100%; } .top .search { flex:1; width:auto; min-width:0; } }
   .top h1 { margin:0; font-family:"Segoe UI Variable Display", "Segoe UI", "Microsoft JhengHei UI", sans-serif; font-size:24px; font-weight:650; letter-spacing:-.2px; }
   #summary { font-size:13px; color:var(--text2); margin-top:4px; }
@@ -117,6 +117,8 @@
   .usbname small { color:var(--muted); font-size:12px; }
   .usbrow button { flex:none; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(236px,1fr)); gap:20px 16px; }
+  #list.big .grid { grid-template-columns:repeat(auto-fill,minmax(min(440px,100%),1fr)); gap:24px 20px; }
+  .seg.icons button { width:34px; padding:0; display:inline-flex; align-items:center; justify-content:center; }
   /* 縮圖就是卡片：不加外框、不加陰影 */
   .card { display:flex; flex-direction:column; gap:2px; border-radius:12px; background:none; outline:none; }
   .thumb { position:relative; aspect-ratio:16/9; border-radius:12px; overflow:hidden; background:var(--thumb); display:flex; align-items:center; justify-content:center; color:var(--off-icon); box-shadow:inset 0 0 0 1px var(--card-line); transition:box-shadow .15s; }
@@ -256,6 +258,12 @@
         <input id="search" placeholder="搜尋模擬器" aria-label="搜尋模擬器"><kbd>Ctrl K</kbd></label>
       <div class="seg tools" id="filter" role="tablist" aria-label="篩選">
         <button class="sel" data-f="all">全部</button><button data-f="online">可連線</button><button data-f="off">未啟動</button>
+      </div>
+      <div class="seg tools" id="kind" role="tablist" aria-label="種類">
+        <button class="sel" data-k="all">全部</button><button data-k="emu">模擬器</button><button data-k="desk">電腦螢幕</button>
+      </div>
+      <div class="seg tools icons" id="size" role="tablist" aria-label="預覽大小">
+        <button class="sel" data-s="normal" title="標準預覽"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg></button><button data-s="big" title="大預覽：一眼看清楚遊戲畫面"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><rect x="3" y="4" width="18" height="16" rx="2"/></svg></button>
       </div>
       <button id="refresh" class="tools" title="重新整理" hidden><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/></svg></button>
       </div>
@@ -452,6 +460,8 @@ function showLogin() {
 
 // ---------- 清單 ----------
 let lastHosts = [], filter = 'all', query = '';
+// 卡片種類（全部／模擬器／電腦螢幕）與預覽大小：記在這個瀏覽器
+let kind = ['all', 'emu', 'desk'].includes(localStorage.getItem('emuremote.kind')) ? localStorage.getItem('emuremote.kind') : 'all';
 let partialHosts = null; // 清單載入中：已經回來的電腦（先顯示這台，其他電腦回來一台補一台）
 function gotHostsPart(m) {
   if (!partialHosts) return;
@@ -526,6 +536,7 @@ function cardHtml(h, d, opts = {}) {
 }
 
 const matches = (h, d) =>
+  (kind === 'all' || (kind === 'desk') === (d.kind === 'desktop')) &&
   (filter === 'all' || (filter === 'online' ? d.online : !d.online)) &&
   (!query || `${d.name} ${d.product} ${prettyProduct(d.product)} ${h.name}`.toLowerCase().includes(query));
 
@@ -544,7 +555,7 @@ function render() {
   }
   const sections = hosts.map((h, i) => {
     const devs = h.devices.filter((d) => matches(h, d));
-    if (!devs.length && (filter !== 'all' || query) && !h.error) return '';
+    if (!devs.length && (filter !== 'all' || kind !== 'all' || query) && !h.error) return '';
     const friend = !!h.friend;
     if (h.self) selfHost = h.id;
     // 可連線的用大卡片（有即時縮圖）；其他的收成精簡清單，不用捲很久才找到開著的
@@ -563,7 +574,7 @@ function render() {
       ${h.error ? `<p class="err">${esc(h.error)}</p>` : ''}
       ${cards ? cards : h.error ? '' : `<p class="muted">${friend ? '還沒有分享模擬器給你' : '沒有找到雷電或 MuMu 模擬器'}</p>`}</section>`;
   }).join('');
-  $('list').innerHTML = (admin ? guideHtml(hosts) : '') + (sections || '<p class="muted">沒有符合的模擬器</p>');
+  $('list').innerHTML = (admin ? guideHtml(hosts) : '') + (sections || `<p class="muted">沒有符合的${kind === 'desk' ? '電腦螢幕' : kind === 'emu' ? '模擬器' : '裝置'}</p>`);
   if (admin) bindGuide();
   for (const k of live.keys()) liveAttach(k);
 }
@@ -704,10 +715,30 @@ $('filter').addEventListener('click', (e) => {
   for (const x of $('filter').children) x.classList.toggle('sel', x === b);
   render();
 });
+$('kind').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-k]'); if (!b) return;
+  kind = b.dataset.k;
+  localStorage.setItem('emuremote.kind', kind);
+  for (const x of $('kind').children) x.classList.toggle('sel', x === b);
+  render();
+  liveSync();
+});
+function setSize(sz) {
+  $('list').classList.toggle('big', sz === 'big');
+  for (const x of $('size').children) x.classList.toggle('sel', x.dataset.s === sz);
+}
+$('size').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-s]'); if (!b) return;
+  localStorage.setItem('emuremote.size', b.dataset.s);
+  setSize(b.dataset.s);
+  liveSync(); // 卡片變大，看得到的張數會變
+});
+setSize(localStorage.getItem('emuremote.size') === 'big' ? 'big' : 'normal');
+for (const x of $('kind').children) x.classList.toggle('sel', x.dataset.k === kind);
 $('pcList').addEventListener('click', (e) => {
   const a = e.target.closest('[data-jump]'); if (!a) return;
   e.preventDefault();
-  if (filter !== 'all' || query) { filter = 'all'; query = ''; $('search').value = ''; for (const x of $('filter').children) x.classList.toggle('sel', x.dataset.f === 'all'); render(); }
+  if (filter !== 'all' || query) { filter = 'all'; query = ''; $('search').value = ''; for (const x of $('filter').children) x.classList.toggle('sel', x.dataset.f === 'all'); render(); liveSync(); }
   $(a.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 $('navEmu').onclick = (e) => { e.preventDefault(); $('main').scrollIntoView({ behavior: 'smooth' }); window.scrollTo({ top: 0, behavior: 'smooth' }); };
