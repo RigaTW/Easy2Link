@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'l10n.dart';
+
 /// 白底藍灰（白天）與深灰藍（黑夜）兩套顏色，和電腦控制台一樣。
 class Palette {
   const Palette._({
@@ -131,7 +133,7 @@ bool isDesktopLikeId(String id) => id == 'desktop' || RegExp(r'^(desktop:\d{1,2}
 
 /// 雷電的產品名稱改成「雷電 9」「雷電 14」這種好讀的寫法。
 String prettyProduct(String p) {
-  if (p == 'desktop') return '電腦螢幕';
+  if (p == 'desktop') return tr('電腦螢幕', 'Computer screen');
   final m = RegExp(r'^LDPlayer(\d+)', caseSensitive: false).firstMatch(p);
-  return m != null ? '雷電 ${m.group(1)}' : p;
+  return m != null ? tr('雷電 ${m.group(1)}', 'LDPlayer ${m.group(1)}') : p;
 }

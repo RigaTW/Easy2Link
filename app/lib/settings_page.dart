@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'agent_client.dart';
+import 'l10n.dart';
 import 'native.dart';
 import 'prefs.dart';
 import 'store.dart';
@@ -87,7 +88,7 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
 
   Future<void> _toggleAlerts(bool on) async {
     if (on) {
-      if (store.member == null) return _snack('要先綁定自己的電腦');
+      if (store.member == null) return _snack(tr('要先綁定自己的電腦', 'Pair your own computer first'));
       final s = await Native.alertsState();
       if (!s.notifAllowed) await Native.askNotifPermission();
       await Native.alertsStart();
@@ -103,9 +104,9 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
     try {
       await c.connect();
       await c.alertTest();
-      _snack('已送出，幾秒內會跳出通知。點一下通知看看能不能打開');
+      _snack(tr('已送出，幾秒內會跳出通知。點一下通知看看能不能打開', 'Sent. A notification should appear in a few seconds. Tap it to check that it opens'));
     } catch (e) {
-      _snack('送不出去：$e');
+      _snack(tr('送不出去：$e', "Couldn't send: $e"));
     } finally {
       c.close();
     }
@@ -113,7 +114,7 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
 
   Future<void> _checkUpdate() async {
     if (_checking) return;
-    if (store.member == null) return _snack('要先綁定自己的電腦，新版 App 會從電腦下載');
+    if (store.member == null) return _snack(tr('要先綁定自己的電腦，新版 App 會從電腦下載', 'Pair your own computer first. New app versions download from it'));
     setState(() {
       _checking = true;
       _checkResult = null;
@@ -125,9 +126,9 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
       _hostName = '${c.hello['name'] ?? ''}';
       final u = await AppUpdate.fromHello(c);
       widget.onUpdateFound(u);
-      _checkResult = u == null ? '已經是最新版' : null;
+      _checkResult = u == null ? tr('已經是最新版', 'Already up to date') : null;
     } catch (e) {
-      _checkResult = '連不到電腦，沒辦法檢查：$e';
+      _checkResult = tr('連不到電腦，沒辦法檢查：$e', "Can't reach your computer, so couldn't check: $e");
     } finally {
       c.close();
       if (mounted) setState(() => _checking = false);
@@ -156,20 +157,28 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
         ),
       );
 
-  static const _themes = {'system': '跟隨手機', 'light': '白天', 'dark': '黑夜'};
+  static Map<String, String> get _themes => {'system': tr('跟隨手機', 'Same as phone'), 'light': tr('白天', 'Light'), 'dark': tr('黑夜', 'Dark')};
 
   Future<void> _pickTheme() async {
-    final t = await _pick('外觀', [for (final e in _themes.entries) (e.key, e.value, null)], store.theme.value);
+    final t = await _pick(tr('外觀', 'Appearance'), [for (final e in _themes.entries) (e.key, e.value, null)], store.theme.value);
     if (t != null) await store.saveTheme(t);
     if (mounted) setState(() {});
   }
 
   Future<void> _pickQuality() async {
     final q = await _pick(
-      '預設畫質',
+      tr('預設畫質', 'Default quality'),
       [
         for (final e in qualityLabels.entries)
-          (e.key, e.value, e.key == '720' ? '建議：清楚又省流量' : quality60.contains(e.key) ? null : '模擬器每秒最多 ${e.key == '900' ? 30 : 24} 格'),
+          (
+            e.key,
+            e.value,
+            e.key == '720'
+                ? tr('建議：清楚又省流量', 'Recommended: clear and light on data')
+                : quality60.contains(e.key)
+                    ? null
+                    : tr('模擬器每秒最多 ${e.key == '900' ? 30 : 24} 格', 'Emulators up to ${e.key == '900' ? 30 : 24} fps'),
+          ),
       ],
       store.quality,
     );
@@ -179,7 +188,7 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
   }
 
   Future<void> _pickFps() async {
-    final f = await _pick('每秒格數', const [(30, '30', '比較省電、省流量'), (60, '60', '動作比較順；模擬器要選 720p 或 540p')], store.fps);
+    final f = await _pick(tr('每秒格數', 'Frame rate'), [(30, '30', tr('比較省電、省流量', 'Saves battery and data')), (60, '60', tr('動作比較順；模擬器要選 720p 或 540p', 'Smoother motion; for emulators choose 720p or 540p'))], store.fps);
     if (f == null) return;
     await store.saveQuality(store.quality, f);
     if (mounted) setState(() {});
@@ -188,7 +197,7 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
   Future<void> _open(String url) async {
     if (!await Prefs.openUrl(url) && mounted) {
       await Clipboard.setData(ClipboardData(text: url));
-      _snack('打不開瀏覽器，網址已複製');
+      _snack(tr('打不開瀏覽器，網址已複製', "Couldn't open a browser. The link was copied"));
     }
   }
 
@@ -245,13 +254,17 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
     final u = widget.update, prog = widget.updateProgress;
     if (u != null) {
       return _row(
-        prog != null ? '下載新版 ${u.versionName}… ${(prog * 100).round()}%' : '有新版 ${u.versionName}',
-        note: u.lan ? '從你的電腦下載，約 ${(u.size / 1048576).round()} MB' : '回到家裡的 Wi-Fi 就能更新',
-        trailing: u.lan ? FilledButton(onPressed: prog == null ? widget.onInstall : null, child: const Text('更新')) : const SizedBox.shrink(),
+        prog != null
+            ? tr('下載新版 ${u.versionName}… ${(prog * 100).round()}%', 'Downloading version ${u.versionName}… ${(prog * 100).round()}%')
+            : tr('有新版 ${u.versionName}', 'Version ${u.versionName} is available'),
+        note: u.lan
+            ? tr('從你的電腦下載，約 ${(u.size / 1048576).round()} MB', 'Downloads from your computer, about ${(u.size / 1048576).round()} MB')
+            : tr('回到家裡的 Wi-Fi 就能更新', 'Update on your home Wi-Fi'),
+        trailing: u.lan ? FilledButton(onPressed: prog == null ? widget.onInstall : null, child: Text(tr('更新', 'Update'))) : const SizedBox.shrink(),
       );
     }
     return _row(
-      '檢查更新',
+      tr('檢查更新', 'Check for updates'),
       note: _checkResult,
       trailing: _checking ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : null,
       onTap: _checkUpdate,
@@ -268,43 +281,47 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
     return ListView(padding: const EdgeInsets.only(top: 4, bottom: 24), children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-        child: Text('設定', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: p.text)),
+        child: Text(tr('設定', 'Settings'), style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: p.text)),
       ),
-      _group('我的電腦', [
-        _row('群組', value: bound ? store.groupName : '還沒綁定', note: bound && widget.hostCount > 0 ? '${widget.hostCount} 台電腦' : null),
-        _row('掃描 QR Code', note: '綁定電腦、加好友，或加入朋友的分享', onTap: widget.onScan),
-        _row('用配對碼綁定', onTap: widget.onPairCode),
-        if (bound) _row('解除綁定', color: Theme.of(context).colorScheme.error, onTap: widget.onUnbind),
+      _group(tr('我的電腦', 'My computers'), [
+        _row(tr('群組', 'Group'),
+            value: bound ? trServer(store.groupName) : tr('還沒綁定', 'Not paired'),
+            note: bound && widget.hostCount > 0 ? tr('${widget.hostCount} 台電腦', widget.hostCount == 1 ? '1 computer' : '${widget.hostCount} computers') : null),
+        _row(tr('掃描 QR Code', 'Scan QR code'), note: tr('綁定電腦、加好友，或加入朋友的分享', "Pair a computer, add a friend, or join a friend's share"), onTap: widget.onScan),
+        _row(tr('用配對碼綁定', 'Use a pairing code'), onTap: widget.onPairCode),
+        if (bound) _row(tr('解除綁定', 'Unpair'), color: Theme.of(context).colorScheme.error, onTap: widget.onUnbind),
       ]),
-      _group('通知', [
+      _group(tr('通知', 'Notifications'), [
         if (Platform.isIOS)
-          _row('背景通知', value: '還不支援', note: 'iOS 不允許 App 在背景一直連線。App 開著時，「通知」分頁可以看到紀錄。')
+          _row(tr('背景通知', 'Background notifications'),
+              value: tr('還不支援', 'Not supported yet'),
+              note: tr('iOS 不允許 App 在背景一直連線。App 開著時，「通知」分頁可以看到紀錄。', "iOS doesn't let apps stay connected in the background. While the app is open, see the history in the Notifications tab."))
         else ...[
           SwitchListTile(
-            title: Text('接收掛機通知', style: TextStyle(fontSize: 15, color: p.text)),
-            subtitle: Text('模擬器關掉、遊戲閃退或畫面停住時', style: TextStyle(fontSize: 12.5, height: 1.4, color: p.text2)),
+            title: Text(tr('接收掛機通知', 'Receive idle alerts'), style: TextStyle(fontSize: 15, color: p.text)),
+            subtitle: Text(tr('模擬器關掉、遊戲閃退或畫面停住時', 'When an emulator closes, a game crashes or the screen freezes'), style: TextStyle(fontSize: 12.5, height: 1.4, color: p.text2)),
             value: on,
             onChanged: s == null ? null : _toggleAlerts,
           ),
-          if (on && s != null && !s.notifAllowed) _row('通知權限沒有開', note: '現在收不到通知，點這裡打開', noteColor: p.warn, onTap: Native.askNotifPermission),
+          if (on && s != null && !s.notifAllowed) _row(tr('通知權限沒有開', "Notifications aren't allowed"), note: tr('現在收不到通知，點這裡打開', "Alerts can't arrive now. Tap to allow"), noteColor: p.warn, onTap: Native.askNotifPermission),
           if (on && s != null && !s.batteryFree)
-            _row('省電可能會中斷通知', note: '點這裡，把 Easy2Link 的電池用量設為「不限制」', noteColor: p.warn, onTap: Native.askBatteryFree),
-          _row('鈴聲、震動', note: '在手機的系統設定調整', onTap: Native.openNotifSettings),
-          if (on && bound) _row('送出測試通知', onTap: _test),
+            _row(tr('省電可能會中斷通知', 'Battery saving may stop notifications'), note: tr('點這裡，把 Easy2Link 的電池用量設為「不限制」', "Tap here and set Easy2Link's battery use to Unrestricted"), noteColor: p.warn, onTap: Native.askBatteryFree),
+          _row(tr('鈴聲、震動', 'Sound and vibration'), note: tr('在手機的系統設定調整', "Change in the phone's system settings"), onTap: Native.openNotifSettings),
+          if (on && bound) _row(tr('送出測試通知', 'Send a test notification'), onTap: _test),
         ],
       ]),
-      _group('觀看', [
-        _row('預設畫質', value: qualityLabels[store.quality] ?? store.quality, onTap: _pickQuality),
-        _row('每秒格數', value: '${store.fps}', onTap: _pickFps),
+      _group(tr('觀看', 'Watch'), [
+        _row(tr('預設畫質', 'Default quality'), value: qualityLabels[store.quality] ?? store.quality, onTap: _pickQuality),
+        _row(tr('每秒格數', 'Frame rate'), value: '${store.fps}', onTap: _pickFps),
       ]),
-      _group('顯示', [_row('外觀', value: _themes[store.theme.value], onTap: _pickTheme)]),
-      _group('關於', [
-        _row('App 版本', value: v == null || v.name.isEmpty ? '—' : '${v.name}（${v.code}）'),
-        if (_hostVersion.isNotEmpty) _row('電腦版本', value: _hostVersion, note: _hostName),
+      _group(tr('顯示', 'Display'), [_row(tr('外觀', 'Appearance'), value: _themes[store.theme.value], onTap: _pickTheme)]),
+      _group(tr('關於', 'About'), [
+        _row(tr('App 版本', 'App version'), value: v == null || v.name.isEmpty ? '—' : tr('${v.name}（${v.code}）', '${v.name} (${v.code})')),
+        if (_hostVersion.isNotEmpty) _row(tr('電腦版本', 'Computer version'), value: _hostVersion, note: _hostName),
         if (!Platform.isIOS) _updateRow(),
-        _row('使用說明', onTap: () => _open('$_repo#readme')),
-        _row('回報問題', note: '在 GitHub 開一則問題', onTap: () => _open('$_repo/issues')),
-        _row('開放原始碼授權', onTap: _licenses),
+        _row(tr('使用說明', 'How to use'), onTap: () => _open(isZh ? '$_repo/blob/main/README.zh-TW.md' : '$_repo#readme')),
+        _row(tr('回報問題', 'Report a problem'), note: tr('在 GitHub 開一則問題', 'Open an issue on GitHub'), onTap: () => _open('$_repo/issues')),
+        _row(tr('開放原始碼授權', 'Open-source licenses'), onTap: _licenses),
       ]),
     ]);
   }

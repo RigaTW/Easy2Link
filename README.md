@@ -22,7 +22,7 @@ Get a phone notification when an idle game disconnects, your character dies, or 
 
 <sub>Screenshots show version 0.9.55 and phone app 1.10.0. Computer names are examples, and the game and desktop pictures are placeholder artwork.</sub>
 
-> **Language:** the console and the phone app are currently in Traditional Chinese only. This guide gives the English meaning first, followed by the label you will see on screen, such as Watch (觀看).
+> **Language:** from version 0.9.56 and phone app 1.11.0, the console, phone app, installer and tray menu follow your system language: Traditional Chinese on a Chinese system, English everywhere else. The screenshots show the Chinese interface, so this guide gives the English label first, followed by the Chinese one, such as Watch (觀看).
 
 ## Features
 

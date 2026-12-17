@@ -1,8 +1,11 @@
 ﻿# Easy2Link 移除程式
 Add-Type -AssemblyName System.Windows.Forms
+# 跟隨 Windows 顯示語言：中文顯示中文，其他語言顯示英文
+$Zh = (Get-UICulture).TwoLetterISOLanguageName -eq 'zh'
+function T($zh, $en) { if ($Zh) { $zh } else { $en } }
 $Target = Join-Path $env:LOCALAPPDATA 'Programs\Easy2Link'
 
-$ans = [System.Windows.Forms.MessageBox]::Show('確定要移除 Easy2Link 嗎？', 'Easy2Link', 'YesNo', 'Question')
+$ans = [System.Windows.Forms.MessageBox]::Show((T '確定要移除 Easy2Link 嗎？' 'Remove Easy2Link?'), 'Easy2Link', 'YesNo', 'Question')
 if ($ans -ne 'Yes') { exit 0 }
 
 Get-Process Easy2Link -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -40,4 +43,4 @@ try {
 $cleanup = "Start-Sleep 2; Remove-Item -LiteralPath '$Target' -Recurse -Force"
 Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $cleanup
 
-[System.Windows.Forms.MessageBox]::Show("Easy2Link 已移除。`n設定檔保留在 $env:APPDATA\Easy2Link，不需要可以手動刪除。", 'Easy2Link') | Out-Null
+[System.Windows.Forms.MessageBox]::Show((T "Easy2Link 已移除。`n設定檔保留在 $env:APPDATA\Easy2Link，不需要可以手動刪除。" "Easy2Link was removed.`nSettings are kept in $env:APPDATA\Easy2Link; delete that folder if you don't need them."), 'Easy2Link') | Out-Null

@@ -2,8 +2,11 @@
 param([switch]$Quiet)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
+# 跟隨 Windows 顯示語言：中文顯示中文，其他語言顯示英文
+$Zh = (Get-UICulture).TwoLetterISOLanguageName -eq 'zh'
+function T($zh, $en) { if ($Zh) { $zh } else { $en } }
 $Target = Join-Path $env:LOCALAPPDATA 'Programs\Easy2Link'
-$Version = '0.9.55'
+$Version = '0.9.56'
 $OldTarget = Join-Path $env:LOCALAPPDATA 'Programs\EmuRemote'   # 改名前的安裝位置
 
 # 安裝紀錄：自動更新沒有畫面，出問題時看這個檔案
@@ -49,7 +52,7 @@ function Move-File($from, $to, $seconds = 15) {
     while ($true) {
         try { [IO.File]::Move($from, $to); return }
         catch {
-            if ((Get-Date) -gt $until) { throw "無法替換 $from（$($_.Exception.InnerException.Message)）" }
+            if ((Get-Date) -gt $until) { throw (T "無法替換 $from（$($_.Exception.InnerException.Message)）" "Couldn't replace $from ($($_.Exception.InnerException.Message))") }
             Start-Sleep -Milliseconds 300
         }
     }
@@ -75,8 +78,8 @@ function Invoke-Swap($new, $target, $old, $plan, $seconds = 15) {
                 if ($done[$i].had) { Move-File (Join-Path $old $done[$i].rel) $dst 5 }
             } catch { $bad++; Write-Log "還原 $($done[$i].rel) 失敗：$($_.Exception.Message)" }
         }
-        if ($bad) { throw "$err；另外有 $bad 個檔案沒有還原成功，請重新安裝" }
-        throw "$err；已還原成原來的版本"
+        if ($bad) { throw (T "$err；另外有 $bad 個檔案沒有還原成功，請重新安裝" "$err; $bad more files couldn't be restored. Reinstall Easy2Link") }
+        throw (T "$err；已還原成原來的版本" "$err; the previous version was restored")
     }
     # 新版用不到的舊檔：清不掉也不影響，下次安裝再清
     foreach ($rel in $plan.drop) {
@@ -92,7 +95,7 @@ function Invoke-Step($name, [scriptblock]$do) {
 function Show-Msg($text, $icon = 'Information') {
     Write-Log $text
     if ($Quiet) { return }
-    [System.Windows.Forms.MessageBox]::Show($text, 'Easy2Link 安裝', 'OK', $icon) | Out-Null
+    [System.Windows.Forms.MessageBox]::Show($text, (T 'Easy2Link 安裝' 'Easy2Link setup'), 'OK', $icon) | Out-Null
 }
 
 $exe = Join-Path $Target 'Easy2Link.exe'
@@ -105,7 +108,7 @@ try {
     $mutex = New-Object Threading.Mutex($false, 'Easy2Link.Install')
     $got = $false
     try { $got = $mutex.WaitOne(180000) } catch [Threading.AbandonedMutexException] { $got = $true }
-    if (-not $got) { $mutex = $null; throw '另一個 Easy2Link 安裝程式還在執行，請稍後再試' }
+    if (-not $got) { $mutex = $null; throw (T '另一個 Easy2Link 安裝程式還在執行，請稍後再試' 'Another Easy2Link installer is still running. Try again later') }
 
     # 0. 舊版還在執行時就先解壓縮、比對，真正停下來的時間只剩換檔案那幾秒
     Write-Log "開始安裝 $Version"
@@ -117,7 +120,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $PSScriptRoot 'payload.zip'), $new)
     foreach ($f in 'Easy2Link.exe', 'runtime\node.exe', 'agent\src\server.js') {
-        if (-not (Test-Path -LiteralPath (Join-Path $new $f))) { throw "安裝檔不完整（少了 $f），請重新下載" }
+        if (-not (Test-Path -LiteralPath (Join-Path $new $f))) { throw (T "安裝檔不完整（少了 $f），請重新下載" "The installer is incomplete ($f is missing). Download it again") }
     }
     $plan = Get-Plan $new $Target
     Write-Log "準備好了：要換 $($plan.put.Count) 個檔案、移除 $($plan.drop.Count) 個"
@@ -191,7 +194,7 @@ try {
             $s.TargetPath = $exe
             $s.WorkingDirectory = $Target
             $s.IconLocation = $icon
-            $s.Description = 'Easy2Link 模擬器遠端'
+            $s.Description = (T 'Easy2Link 模擬器遠端' 'Easy2Link emulator remote')
             $s.Save()
         }
         # 換新圖示後，請 Windows 重新整理圖示快取（不然捷徑、工作列還會顯示舊圖示）
@@ -224,14 +227,14 @@ try {
     try { $hasRule = [bool](Get-NetFirewallRule -DisplayName 'Easy2Link' -ErrorAction SilentlyContinue) } catch {}
     if (-not $hasRule -and -not $Quiet) {
         $ans = [System.Windows.Forms.MessageBox]::Show(
-            "要讓手機和家裡其他電腦連到這台電腦，需要在 Windows 防火牆開放 Easy2Link。`n`n按「是」之後 Windows 會詢問系統管理員權限。",
-            'Easy2Link 安裝', 'YesNo', 'Question')
+            (T "要讓手機和家裡其他電腦連到這台電腦，需要在 Windows 防火牆開放 Easy2Link。`n`n按「是」之後 Windows 會詢問系統管理員權限。" "To let your phone and other home PCs connect to this computer, Easy2Link needs to be allowed through Windows Firewall.`n`nAfter you press Yes, Windows will ask for administrator permission."),
+            (T 'Easy2Link 安裝' 'Easy2Link setup'), 'YesNo', 'Question')
         if ($ans -eq 'Yes') {
             $cmd = "Remove-NetFirewallRule -DisplayName 'EmuRemote' -ErrorAction SilentlyContinue; New-NetFirewallRule -DisplayName 'Easy2Link' -Direction Inbound -Program '$node' -Action Allow -Profile Any | Out-Null"
             try {
                 Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $cmd
             } catch {
-                Show-Msg "沒有開放防火牆。之後第一次有裝置連進來時，Windows 會再詢問一次。" 'Warning'
+                Show-Msg (T "沒有開放防火牆。之後第一次有裝置連進來時，Windows 會再詢問一次。" "The firewall wasn't opened. Windows will ask again the first time a device connects.") 'Warning'
             }
         }
     }
@@ -241,7 +244,7 @@ try {
     Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Target\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
     if ($Quiet) { Start-Process $exe -ArgumentList '--silent' } else { Start-Process $exe }
     Exit-Lock   # 完成的視窗可能開很久，先讓出來
-    Show-Msg "Easy2Link 安裝完成，已在背景執行。`n`n雙擊工作列右下角的 Easy2Link 圖示可以開啟控制台。`n第一台電腦請在控制台「建立群組」；其他電腦和手機按「加入群組」，用配對碼或 QR Code 綁定。"
+    Show-Msg (T "Easy2Link 安裝完成，已在背景執行。`n`n雙擊工作列右下角的 Easy2Link 圖示可以開啟控制台。`n第一台電腦請在控制台「建立群組」；其他電腦和手機按「加入群組」，用配對碼或 QR Code 綁定。" "Easy2Link is installed and running in the background.`n`nDouble-click the Easy2Link icon in the notification area to open the console.`nOn your first PC, press Create a group in the console. On other PCs and phones, press Join a group and pair with the pairing code or QR code.")
 } catch {
     $msg = $_.Exception.Message
     # 舊版還在就把它開回來，不要讓這台電腦停在關掉的狀態
@@ -250,6 +253,6 @@ try {
     }
     if ($new) { Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue }
     Exit-Lock
-    Show-Msg ("安裝失敗：" + $msg + "`n`n紀錄檔：$LogFile") 'Error'
+    Show-Msg ((T "安裝失敗：" "Installation failed: ") + $msg + (T "`n`n紀錄檔：$LogFile" "`n`nLog file: $LogFile")) 'Error'
     exit 1
 }

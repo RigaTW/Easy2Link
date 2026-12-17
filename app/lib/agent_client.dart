@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'l10n.dart';
 import 'p2pcrypto.dart';
 
 /// 公共 Nostr 中繼站（與電腦端相同的預設清單）。只用來交換加密過的連線資訊。
@@ -31,13 +32,14 @@ class EmuDevice {
 
   factory EmuDevice.fromJson(Map<String, dynamic> j) => EmuDevice(
         id: j['id'] as String,
-        name: j['name'] as String? ?? '',
+        // 電腦送來的預設名稱（電腦螢幕、電腦螢幕 2、視窗…）要翻譯；使用者取的名稱不會符合對照表，維持原樣
+        name: trServer(j['name'] as String? ?? ''),
         product: j['product'] as String? ?? '',
         running: j['running'] == true,
         starting: j['starting'] == true,
         online: j['online'] == true,
         mode: j['mode'] as String?,
-        note: j['note'] as String?,
+        note: trServerOrNull(j['note'] as String?),
         needRestart: j['needRestart'] == true,
       );
 
@@ -59,11 +61,11 @@ class EmuDevice {
   bool get poweredOn => running || starting;
 
   String get statusText {
-    if (online) return '可連線';
-    if (starting) return '啟動中';
-    if (needRestart) return '已開啟 ADB，重新啟動一次就能連線';
-    if (running) return '開機中…';
-    return '未啟動';
+    if (online) return tr('可連線', 'Available');
+    if (starting) return tr('啟動中', 'Starting');
+    if (needRestart) return tr('已開啟 ADB，重新啟動一次就能連線', 'ADB is on. Restart once to connect');
+    if (running) return tr('開機中…', 'Booting…');
+    return tr('未啟動', 'Off');
   }
 }
 
@@ -72,11 +74,11 @@ class EmuHost {
 
   factory EmuHost.fromJson(Map<String, dynamic> j) => EmuHost(
         id: j['id'] as String,
-        name: j['name'] as String? ?? '',
+        name: trServer(j['name'] as String? ?? ''),
         self: j['self'] == true,
-        error: j['error'] as String?,
+        error: trServerOrNull(j['error'] as String?),
         friend: j['friend'] != null,
-        friendName: (j['friend'] as Map?)?['name'] as String?,
+        friendName: trServerOrNull((j['friend'] as Map?)?['name'] as String?),
         live: j['live'] == true,
         devices: ((j['devices'] as List?) ?? []).map((e) => EmuDevice.fromJson(e as Map<String, dynamic>)).toList(),
       );
@@ -202,12 +204,12 @@ class AgentClient {
           lastErr = e;
         }
       }
-      throw lastErr ?? AgentException('連不到電腦：電腦可能沒開機，或電腦沒有網路');
+      throw lastErr ?? AgentException(tr('連不到電腦：電腦可能沒開機，或電腦沒有網路', "Can't reach your computer: it may be off or offline"));
     }
     if (endpoint.sharedSecret.isEmpty) {
-      throw AgentException('連不到電腦。綁定時請讓手機和電腦連在同一個 Wi-Fi');
+      throw AgentException(tr('連不到電腦。綁定時請讓手機和電腦連在同一個 Wi-Fi', "Can't reach the computer. To pair, put the phone and computer on the same Wi-Fi"));
     }
-    throw lastErr ?? AgentException('連不到電腦。請先在家裡的 Wi-Fi 連線一次，之後在外面就能直接連');
+    throw lastErr ?? AgentException(tr('連不到電腦。請先在家裡的 Wi-Fi 連線一次，之後在外面就能直接連', "Can't reach your computer. Connect once on your home Wi-Fi, then it works away from home too"));
   }
 
   Future<void> _connectLan() async {
@@ -273,13 +275,15 @@ class AgentClient {
         .timeout(timeout, onTimeout: () => {'type': 'timeout'});
     send({'type': 'hello'});
     final first = await f;
-    if (first['type'] == 'timeout') throw AgentException('電腦沒有回應（可能沒開機或沒有網路）');
+    if (first['type'] == 'timeout') throw AgentException(tr('電腦沒有回應（可能沒開機或沒有網路）', "The computer isn't responding (it may be off or offline)"));
     if (first['type'] == 'disconnected') {
       final code = first['code'];
       if (code == 4001 || code == 4003) {
-        throw AgentException(endpoint.guest != null ? '這個分享已經失效或被撤銷' : '綁定已失效，請重新掃描 QR Code', unauthorized: true);
+        throw AgentException(endpoint.guest != null
+            ? tr('這個分享已經失效或被撤銷', 'This share has expired or was revoked')
+            : tr('綁定已失效，請重新掃描 QR Code', 'This pairing is no longer valid. Scan the QR code again'), unauthorized: true);
       }
-      throw AgentException('連線被中斷');
+      throw AgentException(tr('連線被中斷', 'The connection was interrupted'));
     }
     hello = first;
     endpoint.absorbHello(hello);
@@ -298,8 +302,8 @@ class AgentClient {
         r['type'] == expect || r['type'] == 'disconnected' || (r['type'] == 'error' && r['request'] == m['type']));
     send(m);
     final r = await f.timeout(timeout ?? const Duration(seconds: 40));
-    if (r['type'] == 'error') throw AgentException(r['message'] as String? ?? '錯誤');
-    if (r['type'] == 'disconnected') throw AgentException('連線中斷');
+    if (r['type'] == 'error') throw AgentException(r['message'] is String ? trServer(r['message'] as String) : tr('錯誤', 'Error'));
+    if (r['type'] == 'disconnected') throw AgentException(tr('連線中斷', 'Connection lost'));
     return r;
   }
 
@@ -328,7 +332,7 @@ class AgentClient {
         (r['type'] == 'error' && r['request'] == 'thumb'));
     send({'type': 'thumb', 'host': host, 'device': device});
     final r = await f.timeout(const Duration(seconds: 20));
-    if (r['type'] != 'thumb') throw AgentException(r['message'] as String? ?? '抓不到縮圖');
+    if (r['type'] != 'thumb') throw AgentException(r['message'] is String ? trServer(r['message'] as String) : tr('抓不到縮圖', "Couldn't get the thumbnail"));
     return r['data'] as String?;
   }
 
@@ -429,7 +433,7 @@ class _NostrLink {
     var left = relayUrls.length;
     void finishOne() {
       if (--left == 0 && !ready.isCompleted) {
-        _socks.isEmpty ? ready.completeError(AgentException('連不到公共中繼站，請確認手機有網路')) : ready.complete();
+        _socks.isEmpty ? ready.completeError(AgentException(tr('連不到公共中繼站，請確認手機有網路', "Can't reach the public relays. Check the phone's internet connection"))) : ready.complete();
       }
     }
 
@@ -461,7 +465,7 @@ class _NostrLink {
       }();
     }
     await ready.future.timeout(const Duration(seconds: 8), onTimeout: () {
-      if (_socks.isEmpty) throw AgentException('連不到公共中繼站，請確認手機有網路');
+      if (_socks.isEmpty) throw AgentException(tr('連不到公共中繼站，請確認手機有網路', "Can't reach the public relays. Check the phone's internet connection"));
     });
     isOpen = true;
   }

@@ -79,8 +79,8 @@ class AlertService : Service() {
         val open = tapIntent(JSONObject().put("kind", "service"), 0)
         val n = NotificationCompat.Builder(this, CH_SERVICE)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("掛機通知已開啟")
-            .setContentText("模擬器出狀況時會通知你")
+            .setContentTitle(getString(R.string.service_title))
+            .setContentText(getString(R.string.service_text))
             .setContentIntent(open)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -221,7 +221,7 @@ class AlertService : Service() {
         val nid = (a.optString("host") + a.optString("device") + "#snap").hashCode()
         val n = NotificationCompat.Builder(this, CH_SNAP)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("${a.optString("name")}：${a.optString("text")}")
+            .setContentTitle(titleOf(a))
             .setContentText(a.optString("hostName"))
             .setLargeIcon(bmp)
             .setStyle(NotificationCompat.BigPictureStyle().bigPicture(bmp).bigLargeIcon(null as android.graphics.Bitmap?))
@@ -233,18 +233,18 @@ class AlertService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setGroup(CH_SNAP)
             .build()
-        post(nid, n, CH_SNAP, "定時截圖")
+        post(nid, n, CH_SNAP, getString(R.string.ch_snap))
     }
 
     private fun notifyAlert(a: JSONObject) {
         val kind = a.optString("kind")
         val info = kind == "recovered" || kind == "relaunched"
         val nid = (a.optString("host") + a.optString("device")).hashCode()
-        val body = listOf(a.optString("hostName"), a.optString("error")).filter { it.isNotEmpty() }.joinToString(" · ")
+        val body = listOf(a.optString("hostName"), ServerMsgs.tr(this, a.optString("error"))).filter { it.isNotEmpty() }.joinToString(" · ")
         val ch = if (info) CH_INFO else CH_ALERT
         val n = NotificationCompat.Builder(this, ch)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("${a.optString("name")}：${a.optString("text")}")
+            .setContentTitle(titleOf(a))
             .setContentText(body)
             .setContentIntent(tapIntent(a, nid))
             .setAutoCancel(true)
@@ -255,7 +255,15 @@ class AlertService : Service() {
             .setGroup(ch)
             .build()
         // 同一台模擬器只留最新一則
-        post(nid, n, ch, if (info) "已恢復" else "掛機警報")
+        post(nid, n, ch, getString(if (info) R.string.ch_info else R.string.ch_alert))
+    }
+
+    /** 通知標題「模擬器名稱：狀況」。電腦送來的是中文，系統語言不是中文時翻成英文（App 點進去看到的也會翻）。 */
+    private fun titleOf(a: JSONObject): String {
+        val name = a.optString("name")
+        val text = a.optString("text")
+        if (ServerMsgs.isZh()) return "$name：$text"
+        return "${ServerMsgs.tr(this, name)}: ${ServerMsgs.tr(this, text)}"
     }
 
     /**
@@ -270,7 +278,7 @@ class AlertService : Service() {
         val sum = NotificationCompat.Builder(this, ch)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(title)
-            .setContentText("點一下看全部")
+            .setContentText(getString(R.string.summary_text))
             .setContentIntent(tapIntent(JSONObject().put("kind", "service"), 0))
             .setGroup(ch)
             .setGroupSummary(true)
@@ -285,23 +293,23 @@ fun createChannels(ctx: Context) {
     if (Build.VERSION.SDK_INT < 26) return
     val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     nm.createNotificationChannel(
-        NotificationChannel(AlertService.CH_ALERT, "掛機警報", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "模擬器被關掉、遊戲掉回桌面、畫面停住"
+        NotificationChannel(AlertService.CH_ALERT, ctx.getString(R.string.ch_alert), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = ctx.getString(R.string.ch_alert_desc)
         },
     )
     nm.createNotificationChannel(
-        NotificationChannel(AlertService.CH_INFO, "已恢復", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "模擬器恢復正常、已自動重開遊戲"
+        NotificationChannel(AlertService.CH_INFO, ctx.getString(R.string.ch_info), NotificationManager.IMPORTANCE_LOW).apply {
+            description = ctx.getString(R.string.ch_info_desc)
         },
     )
     nm.createNotificationChannel(
-        NotificationChannel(AlertService.CH_SNAP, "定時截圖", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "每隔一段時間傳來的模擬器畫面（不響鈴）"
+        NotificationChannel(AlertService.CH_SNAP, ctx.getString(R.string.ch_snap), NotificationManager.IMPORTANCE_LOW).apply {
+            description = ctx.getString(R.string.ch_snap_desc)
         },
     )
     nm.createNotificationChannel(
-        NotificationChannel(AlertService.CH_SERVICE, "背景監控中", NotificationManager.IMPORTANCE_MIN).apply {
-            description = "掛機通知需要在背景保持連線（可以把這個分類關掉，不影響警報）"
+        NotificationChannel(AlertService.CH_SERVICE, ctx.getString(R.string.ch_service), NotificationManager.IMPORTANCE_MIN).apply {
+            description = ctx.getString(R.string.ch_service_desc)
             setShowBadge(false)
         },
     )

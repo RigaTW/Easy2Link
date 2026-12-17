@@ -77,7 +77,7 @@ class MainActivity : FlutterActivity() {
                 "set" -> {
                     // commit：確定寫進手機儲存空間才回應（apply 是背景寫入，App 馬上被關掉可能沒存到）
                     val ok = prefs.edit().putString(call.argument<String>("key"), call.argument<String>("value")).commit()
-                    if (ok) result.success(null) else result.error("write", "設定寫入失敗", null)
+                    if (ok) result.success(null) else result.error("write", getString(R.string.prefs_write_failed), null)
                 }
                 "openUrl" -> {
                     val url = call.argument<String>("url") ?: ""

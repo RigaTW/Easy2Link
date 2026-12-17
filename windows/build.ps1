@@ -31,6 +31,16 @@ if ((Test-Path $lastManifest) -and -not $Rebuild) {
 }
 Write-Host "   版本 $Version"
 
+Write-Host '== 檢查英文訊息對照表'
+# 電腦傳出的中文訊息在手機和網頁上翻成英文：三份要一樣（改 agent\public\msgs.en.json 後複製過去）
+$msgs = Join-Path $Agent 'public\msgs.en.json'
+$null = Get-Content $msgs -Raw -Encoding UTF8 | ConvertFrom-Json
+foreach ($copy in "$Root\app\assets\msgs.en.json", "$Root\docs\v\msgs.en.json") {
+    if (-not (Test-Path $copy) -or (Get-FileHash $copy).Hash -ne (Get-FileHash $msgs).Hash) {
+        throw "$copy 和 agent\public\msgs.en.json 不一樣：請複製過去（手機 App 也要重新編譯）"
+    }
+}
+
 Write-Host '== 確認更新簽章金鑰'
 & node (Join-Path $PSScriptRoot 'sign-manifest.mjs') --ensure-key
 if ($LASTEXITCODE -ne 0) { throw '更新簽章金鑰有問題' }

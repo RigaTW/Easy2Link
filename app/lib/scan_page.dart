@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'l10n.dart';
 import 'store.dart';
 
 /// 掃描電腦控制台上的 QR Code，回傳解析後的連結。
@@ -27,7 +28,7 @@ class _ScanPageState extends State<ScanPage> {
         Navigator.of(context).pop(link);
         return;
       }
-      setState(() => _hint = '這不是 Easy2Link 的 QR Code');
+      setState(() => _hint = tr('這不是 Easy2Link 的 QR Code', "This isn't an Easy2Link QR code"));
     }
   }
 
@@ -41,7 +42,7 @@ class _ScanPageState extends State<ScanPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(title: const Text('掃描 QR Code'), backgroundColor: Colors.black, foregroundColor: Colors.white),
+      appBar: AppBar(title: Text(tr('掃描 QR Code', 'Scan QR code')), backgroundColor: Colors.black, foregroundColor: Colors.white),
       body: Stack(
         children: [
           MobileScanner(
@@ -50,7 +51,9 @@ class _ScanPageState extends State<ScanPage> {
             errorBuilder: (context, error) => Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Text('無法使用相機：${error.errorCode.name}\n請到系統設定允許 Easy2Link 使用相機。',
+                child: Text(
+                    tr('無法使用相機：${error.errorCode.name}\n請到系統設定允許 Easy2Link 使用相機。',
+                        "Can't use the camera: ${error.errorCode.name}\nAllow Easy2Link to use the camera in system settings."),
                     style: const TextStyle(color: Colors.white), textAlign: TextAlign.center),
               ),
             ),
@@ -67,7 +70,7 @@ class _ScanPageState extends State<ScanPage> {
             right: 0,
             bottom: 48,
             child: Text(
-              _hint ?? '對準電腦控制台上「綁定手機」或朋友給你的分享 QR Code',
+              _hint ?? tr('對準電腦控制台上「綁定手機」或朋友給你的分享 QR Code', 'Point at the pairing QR code in the console on your computer, or a share QR code from a friend'),
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white, fontSize: 15),
             ),

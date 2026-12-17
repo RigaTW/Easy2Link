@@ -24,11 +24,13 @@ while [ $# -gt 0 ]; do
 done
 
 say() { echo "[Easy2Link] $*"; }
+# 跟隨系統語言：中文顯示中文，其他語言顯示英文
+t() { case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in zh*) printf '%s' "$1" ;; *) printf '%s' "$2" ;; esac; }
 
 case "$(uname -m)" in
   x86_64|amd64) ARCH=x64; NODE_SHA=55aa7153f9d88f28d765fcdad5ae6945b5c0f98a36881703817e4c450fa76742 ;;
   aarch64|arm64) ARCH=arm64; NODE_SHA=58c9520501f6ae2b52d5b210444e24b9d0c029a58c5011b797bc1fe7105886f6 ;;
-  *) say "不支援這種 CPU：$(uname -m)"; exit 1 ;;
+  *) say "$(t "不支援這種 CPU：" "Unsupported CPU: ")$(uname -m)"; exit 1 ;;
 esac
 
 # 1. 停掉舊版
@@ -42,11 +44,11 @@ cp -r "$SRC/agent" "$SRC/linux" "$TARGET/"
 # 3. Node.js 執行環境（官方版本，下載後比對雜湊；版本相同就沿用）
 NODE="$TARGET/runtime/node"
 if [ ! -x "$NODE" ] || [ "$("$NODE" -v 2>/dev/null)" != "$NODE_VER" ]; then
-  say "下載 Node.js $NODE_VER（$ARCH）…"
+  say "$(t "下載 Node.js $NODE_VER（$ARCH）…" "Downloading Node.js $NODE_VER ($ARCH)…")"
   TMP="$(mktemp -d)"
   URL="https://nodejs.org/dist/$NODE_VER/node-$NODE_VER-linux-$ARCH.tar.xz"
   if command -v curl >/dev/null; then curl -fsSL "$URL" -o "$TMP/node.tar.xz"; else wget -q "$URL" -O "$TMP/node.tar.xz"; fi
-  echo "$NODE_SHA  $TMP/node.tar.xz" | sha256sum -c --quiet - || { say "Node.js 檔案驗證失敗"; exit 1; }
+  echo "$NODE_SHA  $TMP/node.tar.xz" | sha256sum -c --quiet - || { say "$(t "Node.js 檔案驗證失敗" "Node.js file check failed")"; exit 1; }
   tar -xJf "$TMP/node.tar.xz" -C "$TMP"
   mkdir -p "$TARGET/runtime"
   cp "$TMP/node-$NODE_VER-linux-$ARCH/bin/node" "$NODE.new"
@@ -66,7 +68,7 @@ fi
 mkdir -p "$UNIT_DIR"
 cat > "$UNIT_DIR/easy2link.service" <<EOF
 [Unit]
-Description=Easy2Link 模擬器遠端
+Description=Easy2Link emulator remote
 After=network-online.target
 
 [Service]
@@ -88,7 +90,8 @@ cat > "$APPS_DIR/easy2link.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Easy2Link
-Comment=模擬器遠端控制台
+Comment=Emulator remote console
+Comment[zh_TW]=模擬器遠端控制台
 Exec=bash "$TARGET/linux/open.sh"
 StartupWMClass=Easy2Link
 Icon=$TARGET/linux/icon.png
@@ -99,7 +102,7 @@ update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
 
 VERSION="$(sed -n "s/^export const VERSION = '\(.*\)';/\1/p" "$TARGET/agent/src/server.js")"
 if [ "$UPDATE" = 1 ]; then
-  say "已更新到 $VERSION"
+  say "$(t "已更新到 $VERSION" "Updated to $VERSION")"
   exit 0
 fi
 
@@ -108,15 +111,15 @@ for _ in $(seq 1 20); do
   if curl -fs http://127.0.0.1:8780/health >/dev/null 2>&1 || wget -qO- http://127.0.0.1:8780/health >/dev/null 2>&1; then break; fi
   sleep 0.5
 done
-say "Easy2Link $VERSION 安裝完成，已在背景執行（登入後會自動啟動）。"
-say "控制台：http://localhost:8780/  （應用程式選單裡也有「Easy2Link」）"
-say "在控制台按「加入群組」，輸入其他電腦顯示的 6 位數配對碼。"
-say "記錄檔：journalctl --user -u easy2link -f"
+say "$(t "Easy2Link $VERSION 安裝完成，已在背景執行（登入後會自動啟動）。" "Easy2Link $VERSION is installed and running in the background (it starts when you log in).")"
+say "$(t "控制台：http://localhost:8780/  （應用程式選單裡也有「Easy2Link」）" "Console: http://localhost:8780/  (also Easy2Link in the applications menu)")"
+say "$(t "在控制台按「加入群組」，輸入其他電腦顯示的 6 位數配對碼。" "In the console, press Join a group and enter the 6-digit pairing code shown on another computer.")"
+say "$(t "記錄檔：" "Log: ")journalctl --user -u easy2link -f"
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
-  say "偵測到 ufw 防火牆。要讓其他電腦找到這台，請執行："
+  say "$(t "偵測到 ufw 防火牆。要讓其他電腦找到這台，請執行：" "ufw firewall detected. To let other computers find this one, run:")"
   say "  sudo ufw allow 8780/tcp && sudo ufw allow 8781/udp && sudo ufw allow 47810:47829/udp"
 fi
 if ! command -v google-chrome >/dev/null && ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null && [ ! -x /snap/bin/chromium ]; then
-  say "建議安裝 Chrome 或 Chromium（例如：sudo snap install chromium），控制台會開成獨立視窗，觀看畫面也最穩定。"
+  say "$(t "建議安裝 Chrome 或 Chromium（例如：sudo snap install chromium），控制台會開成獨立視窗，觀看畫面也最穩定。" "Installing Chrome or Chromium is recommended (for example: sudo snap install chromium): the console opens in its own window and watching is most stable.")"
 fi
 (setsid bash "$TARGET/linux/open.sh" >/dev/null 2>&1 &) || true

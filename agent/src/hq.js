@@ -28,9 +28,9 @@ const TOOLS = {
   // viewer/build.ps1 建出來的，放在 Easy2Link 的 GitHub Releases
   viewer: {
     name: '高畫質觀看程式',
-    url: 'https://github.com/RigaTW/Easy2Link/releases/download/v0.9.55/e2l-viewer-6.2.0-e2l.7.zip',
-    sha256: 'bb1c5bb9002e208d0c878ed1067599bf17d404f3bf12b4988cccbf70c43ec3fa',
-    dir: 'viewer-6.2.0-e2l.7',
+    url: 'https://github.com/RigaTW/Easy2Link/releases/download/v0.9.56/e2l-viewer-6.2.0-e2l.8.zip',
+    sha256: '63fb033d6789b64de84e7fc2d9f6168d8aba6d8bf8ee1db92c6713d5efb3b74c',
+    dir: 'viewer-6.2.0-e2l.8',
     exe: 'Moonlight.exe',
     mb: 55,
   },

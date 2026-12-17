@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import 'agent_client.dart';
+import 'l10n.dart';
 import 'prefs.dart';
 
 /// Android 原生功能：掛機通知的背景服務、App 版本與更新安裝。
@@ -98,7 +99,7 @@ class AppUpdate {
   /// 從電腦下載 APK，回報進度（0～1）。
   Future<String> download(void Function(double) progress) async {
     final cache = await Native._call<String>('cacheDir');
-    if (cache == null) throw AgentException('無法存放下載的檔案');
+    if (cache == null) throw AgentException(tr('無法存放下載的檔案', "Can't save the download"));
     final base = Directory('$cache/updates');
     await base.create(recursive: true);
     final out = File('${base.path}/Easy2Link-$versionName.apk');
@@ -119,7 +120,7 @@ class AppUpdate {
           if (total > 0) progress(got / total);
         }
         await sink.close();
-        if (size > 0 && await out.length() != size) throw '檔案不完整';
+        if (size > 0 && await out.length() != size) throw tr('檔案不完整', 'The file is incomplete');
         return out.path;
       } catch (e) {
         lastErr = e;
@@ -127,6 +128,6 @@ class AppUpdate {
         http.close(force: true);
       }
     }
-    throw AgentException('下載失敗：${lastErr ?? '連不到電腦'}');
+    throw AgentException(tr('下載失敗：${lastErr ?? '連不到電腦'}', "Download failed: ${lastErr ?? "can't reach the computer"}"));
   }
 }

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'agent_client.dart';
+import 'l10n.dart';
 import 'native.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -105,11 +106,11 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('清除通知紀錄？'),
-        content: const Text('會清除群組裡所有電腦的通知紀錄，監控設定不受影響。'),
+        title: Text(tr('清除通知紀錄？', 'Clear notification history?')),
+        content: Text(tr('會清除群組裡所有電腦的通知紀錄，監控設定不受影響。', 'This clears the notification history on every computer in the group. Monitoring settings stay the same.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('清除')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('取消', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('清除', 'Clear'))),
         ],
       ),
     );
@@ -117,22 +118,22 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
     try {
       await _withClient((c) => c.alertsClear());
       if (mounted) setState(() => _alerts = []);
-      _snack('已清除');
+      _snack(tr('已清除', 'Cleared'));
     } catch (e) {
-      _snack('清除失敗：$e');
+      _snack(tr('清除失敗：$e', "Couldn't clear: $e"));
     }
   }
 
   /// 收不到通知的原因，只在有問題時顯示
   Widget? _notice(Palette p) {
     if (Platform.isIOS) {
-      return _warn(p, 'iPhone 還收不到背景通知，App 開著時可以在這裡看紀錄', null, null);
+      return _warn(p, tr('iPhone 還收不到背景通知，App 開著時可以在這裡看紀錄', "iPhone can't receive background notifications yet. While the app is open, you can see the history here"), null, null);
     }
     final s = _state;
     if (s == null) return null;
-    if (!s.on) return _warn(p, '這支手機沒有開啟掛機通知', '去開啟', widget.onOpenSettings);
-    if (!s.notifAllowed) return _warn(p, '通知權限沒有開，收不到通知', '打開', Native.askNotifPermission);
-    if (!s.batteryFree) return _warn(p, '手機省電時可能會中斷通知', '設定', Native.askBatteryFree);
+    if (!s.on) return _warn(p, tr('這支手機沒有開啟掛機通知', 'Idle alerts are off on this phone'), tr('去開啟', 'Turn on'), widget.onOpenSettings);
+    if (!s.notifAllowed) return _warn(p, tr('通知權限沒有開，收不到通知', "Notifications aren't allowed, so alerts can't arrive"), tr('打開', 'Allow'), Native.askNotifPermission);
+    if (!s.batteryFree) return _warn(p, tr('手機省電時可能會中斷通知', 'Battery saving may stop notifications'), tr('設定', 'Settings'), Native.askBatteryFree);
     return null;
   }
 
@@ -171,8 +172,8 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 4, 8),
         child: Row(children: [
-          Expanded(child: Text('通知', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: p.text))),
-          if (_alerts.isNotEmpty) IconButton(onPressed: _clear, icon: const Icon(Icons.delete_sweep_outlined), tooltip: '清除紀錄', color: p.text),
+          Expanded(child: Text(tr('通知', 'Notifications'), style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: p.text))),
+          if (_alerts.isNotEmpty) IconButton(onPressed: _clear, icon: const Icon(Icons.delete_sweep_outlined), tooltip: tr('清除紀錄', 'Clear history'), color: p.text),
           const SizedBox(height: 48),
         ]),
       ),
@@ -183,11 +184,13 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
           child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(top: 8, bottom: 24), children: [
             if (notice != null) notice,
             if (!bound)
-              _blank(p, '還沒有綁定電腦', '綁定後，模擬器出狀況時會通知你。', action: FilledButton(onPressed: widget.onScan, child: const Text('掃描 QR Code')))
+              _blank(p, tr('還沒有綁定電腦', 'No computer paired yet'), tr('綁定後，模擬器出狀況時會通知你。', "Once paired, you'll be notified when an emulator has a problem."),
+                  action: FilledButton(onPressed: widget.onScan, child: Text(tr('掃描 QR Code', 'Scan QR code'))))
             else if (_error != null)
-              _blank(p, '讀不到通知紀錄', _error!, action: OutlinedButton(onPressed: _load, child: const Text('重試')))
+              _blank(p, tr('讀不到通知紀錄', "Couldn't load notifications"), _error!, action: OutlinedButton(onPressed: _load, child: Text(tr('重試', 'Retry'))))
             else if (!_loading && _alerts.isEmpty)
-              _blank(p, '目前沒有通知', '在「裝置」按模擬器右邊的 ⋮，選「掛機監控」，出狀況時就會通知你。'),
+              _blank(p, tr('目前沒有通知', 'No notifications'),
+                  tr('在「裝置」按模擬器右邊的 ⋮，選「掛機監控」，出狀況時就會通知你。', "In Devices, press ⋮ next to an emulator and choose Idle monitoring. You'll be notified when something goes wrong.")),
             for (final a in _alerts)
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 20),
@@ -195,8 +198,8 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
                   okAlertKinds.contains(a['kind']) ? Icons.check_circle_outline : Icons.error_outline,
                   color: okAlertKinds.contains(a['kind']) ? p.live : err,
                 ),
-                title: Text('${a['name'] ?? ''}：${a['text'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: p.text)),
-                subtitle: Text([a['hostName'], a['error']].where((x) => x != null && '$x'.isNotEmpty).join('，'),
+                title: Text(tr('${a['name'] ?? ''}：${a['text'] ?? ''}', '${trServer('${a['name'] ?? ''}')}: ${trServer('${a['text'] ?? ''}')}'), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: p.text)),
+                subtitle: Text([a['hostName'], a['error']].where((x) => x != null && '$x'.isNotEmpty).map((x) => trServer('$x')).join(tr('，', ', ')),
                     maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text2, fontSize: 12.5)),
                 trailing: Text(_time((a['t'] as num?)?.toInt() ?? 0), style: TextStyle(fontSize: 12.5, color: p.text3)),
                 onTap: () => showAlertSheet(context, a.map((k, v) => MapEntry(k, '${v ?? ''}'))),
@@ -211,6 +214,8 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
 /// 一則通知的內容：發生什麼事、那台模擬器現在的畫面，以及可以馬上做的事。
 /// 從手機通知點進來、在紀錄裡點一則，都是用這個。
 Future<void> showAlertSheet(BuildContext context, Map<String, String> a) async {
+  // 電腦送來的中文（名稱、狀況、錯誤）在英文介面要翻譯
+  a = {...a, for (final k in const ['name', 'text', 'error']) if (a[k] != null) k: trServer(a[k]!)};
   final nav = Navigator.of(context);
   final messenger = ScaffoldMessenger.of(context);
   final host = a['host'] ?? '', device = a['device'] ?? '', name = a['name'] ?? '';
@@ -226,12 +231,14 @@ Future<void> showAlertSheet(BuildContext context, Map<String, String> a) async {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(t)));
   final label = {'game': '啟動遊戲', 'on': '開機', 'restart': '重新啟動'}[v]!;
-  snack('$label中…');
+  final en = {'game': 'Launching the game', 'on': 'Starting', 'restart': 'Restarting'}[v]!;
+  final enFail = {'game': "Couldn't launch the game", 'on': "Couldn't start", 'restart': "Couldn't restart"}[v]!;
+  snack(tr('$label中…', '$en…'));
   try {
     await _withClient((c) => v == 'game' ? c.launchGame(host, device) : c.setPower(host, device, true, restart: v == 'restart'));
-    snack('$label：已送出');
+    snack(tr('$label：已送出', '$en: sent'));
   } catch (e) {
-    snack('$label失敗：$e');
+    snack(tr('$label失敗：$e', '$enFail: $e'));
   }
 }
 
@@ -274,7 +281,7 @@ class _AlertSheetState extends State<_AlertSheet> {
     final test = _device.isEmpty;
     final ok = okAlertKinds.contains(kind) || kind.isEmpty;
     final t = int.tryParse(a['t'] ?? '') ?? 0;
-    final where = [if ((a['hostName'] ?? '').isNotEmpty) a['hostName']!, if (t > 0) _time(t)].join('，');
+    final where = [if ((a['hostName'] ?? '').isNotEmpty) a['hostName']!, if (t > 0) _time(t)].join(tr('，', ', '));
     Widget act(IconData i, String label, String v) =>
         ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: Icon(i), title: Text(label), onTap: () => Navigator.pop(context, v));
     return SafeArea(
@@ -287,9 +294,9 @@ class _AlertSheetState extends State<_AlertSheet> {
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(test ? '測試成功' : a['name'] ?? '', style: TextStyle(fontSize: 19, height: 1.25, fontWeight: FontWeight.w700, color: p.text)),
+                  Text(test ? tr('測試成功', 'Test worked') : a['name'] ?? '', style: TextStyle(fontSize: 19, height: 1.25, fontWeight: FontWeight.w700, color: p.text)),
                   const SizedBox(height: 4),
-                  Text(test ? '這支手機收得到通知，點了也打得開。' : a['text'] ?? '', style: TextStyle(fontSize: 15, color: p.text)),
+                  Text(test ? tr('這支手機收得到通知，點了也打得開。', 'This phone receives notifications and can open them.') : a['text'] ?? '', style: TextStyle(fontSize: 15, color: p.text)),
                   if ((a['error'] ?? '').isNotEmpty) Text(a['error']!, style: TextStyle(fontSize: 13, color: p.text2)),
                   const SizedBox(height: 4),
                   Text(where, style: TextStyle(fontSize: 13, color: p.text2)),
@@ -318,16 +325,16 @@ class _AlertSheetState extends State<_AlertSheet> {
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                 onPressed: () => Navigator.pop(context, 'watch'),
                 icon: const Icon(Icons.play_arrow),
-                label: const Text('觀看'),
+                label: Text(tr('觀看', 'Watch')),
               ),
             ),
-            act(Icons.sports_esports_outlined, '啟動遊戲', 'game'),
-            act(Icons.power_settings_new, '開機', 'on'),
-            act(Icons.restart_alt, '重新啟動模擬器', 'restart'),
+            act(Icons.sports_esports_outlined, tr('啟動遊戲', 'Launch game'), 'game'),
+            act(Icons.power_settings_new, tr('開機', 'Start'), 'on'),
+            act(Icons.restart_alt, tr('重新啟動模擬器', 'Restart the emulator'), 'restart'),
           ] else
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-              child: FilledButton(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)), onPressed: () => Navigator.pop(context), child: const Text('好')),
+              child: FilledButton(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)), onPressed: () => Navigator.pop(context), child: Text(tr('好', 'OK'))),
             ),
           const SizedBox(height: 8),
         ]),
@@ -349,7 +356,7 @@ Future<void> showMonitorDialog(BuildContext context, EmuHost h, EmuDevice d) asy
       c.close();
     }
   } catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text('讀取監控設定失敗：$e')));
+    messenger.showSnackBar(SnackBar(content: Text(tr('讀取監控設定失敗：$e', "Couldn't load monitoring settings: $e"))));
     return;
   }
   if (!context.mounted) return;
@@ -364,64 +371,60 @@ Future<void> showMonitorDialog(BuildContext context, EmuHost h, EmuDevice d) asy
     context: context,
     builder: (c) => StatefulBuilder(
       builder: (c, set) => AlertDialog(
-        title: Text('掛機監控：${d.name}'),
+        title: Text(tr('掛機監控：${d.name}', 'Idle monitoring: ${d.name}')),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('開啟監控'), value: enabled, onChanged: (v) => set(() => enabled = v)),
-            Text(pkg != null ? '監控的遊戲：$pkg' : '開啟時會記下模擬器目前畫面上的遊戲，請先讓它停在遊戲畫面。', style: const TextStyle(fontSize: 12)),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(tr('開啟監控', 'Monitor this emulator')), value: enabled, onChanged: (v) => set(() => enabled = v)),
+            Text(pkg != null ? tr('監控的遊戲：$pkg', 'Monitored game: $pkg') : tr('開啟時會記下模擬器目前畫面上的遊戲，請先讓它停在遊戲畫面。', "When turned on, it remembers the game on the emulator's screen. Leave it on the game screen first."), style: const TextStyle(fontSize: 12)),
             const SizedBox(height: 12),
             DropdownButtonFormField<int>(
               initialValue: const [0, 5, 10, 20, 30, 60].contains(frozen) ? frozen : 10,
-              decoration: const InputDecoration(labelText: '畫面停住多久要通知'),
-              items: const [
-                DropdownMenuItem(value: 0, child: Text('不檢查')),
-                DropdownMenuItem(value: 5, child: Text('5 分鐘')),
-                DropdownMenuItem(value: 10, child: Text('10 分鐘')),
-                DropdownMenuItem(value: 20, child: Text('20 分鐘')),
-                DropdownMenuItem(value: 30, child: Text('30 分鐘')),
-                DropdownMenuItem(value: 60, child: Text('60 分鐘')),
+              decoration: InputDecoration(labelText: tr('畫面停住多久要通知', 'Alert when the screen is frozen for')),
+              items: [
+                DropdownMenuItem(value: 0, child: Text(tr('不檢查', "Don't check"))),
+                for (final m in const [5, 10, 20, 30, 60]) DropdownMenuItem(value: m, child: Text(tr('$m 分鐘', '$m minutes'))),
               ],
               onChanged: (v) => set(() => frozen = v ?? 10),
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<int>(
               initialValue: const [0, 15, 30, 60, 120].contains(snap) ? snap : 0,
-              decoration: const InputDecoration(labelText: '定時截圖傳到手機'),
-              items: const [
-                DropdownMenuItem(value: 0, child: Text('不傳')),
-                DropdownMenuItem(value: 15, child: Text('每 15 分鐘')),
-                DropdownMenuItem(value: 30, child: Text('每 30 分鐘')),
-                DropdownMenuItem(value: 60, child: Text('每 1 小時')),
-                DropdownMenuItem(value: 120, child: Text('每 2 小時')),
+              decoration: InputDecoration(labelText: tr('定時截圖傳到手機', 'Send scheduled screenshots to the phone')),
+              items: [
+                DropdownMenuItem(value: 0, child: Text(tr('不傳', "Don't send"))),
+                DropdownMenuItem(value: 15, child: Text(tr('每 15 分鐘', 'Every 15 minutes'))),
+                DropdownMenuItem(value: 30, child: Text(tr('每 30 分鐘', 'Every 30 minutes'))),
+                DropdownMenuItem(value: 60, child: Text(tr('每 1 小時', 'Every hour'))),
+                DropdownMenuItem(value: 120, child: Text(tr('每 2 小時', 'Every 2 hours'))),
               ],
               onChanged: (v) => set(() => snap = v ?? 0),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('遊戲斷線時通知'),
-              subtitle: const Text('畫面還在，但遊戲已經和伺服器斷線', style: TextStyle(fontSize: 12)),
+              title: Text(tr('遊戲斷線時通知', 'Alert when the game disconnects')),
+              subtitle: Text(tr('畫面還在，但遊戲已經和伺服器斷線', 'The screen is still there, but the game lost its server connection'), style: const TextStyle(fontSize: 12)),
               value: net,
               onChanged: (v) => set(() => net = v),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('畫面辨識死亡、斷線'),
-              subtitle: const Text('讀畫面上的字（例如「復活」「重新連線」），關鍵字在電腦控制台可以改', style: TextStyle(fontSize: 12)),
+              title: Text(tr('畫面辨識死亡、斷線', 'Detect death or disconnect on screen')),
+              subtitle: Text(tr('讀畫面上的字（例如「復活」「重新連線」），關鍵字在電腦控制台可以改', 'Reads text on screen (such as 復活 or 重新連線). Change the keywords in the console on your computer'), style: const TextStyle(fontSize: 12)),
               value: scr,
               onChanged: (v) => set(() => scr = v),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('自動重開遊戲'),
-              subtitle: const Text('遊戲掉回桌面就重新打開；模擬器被關掉就開機再開遊戲', style: TextStyle(fontSize: 12)),
+              title: Text(tr('自動重開遊戲', 'Relaunch the game automatically')),
+              subtitle: Text(tr('遊戲掉回桌面就重新打開；模擬器被關掉就開機再開遊戲', 'Reopens the game if it drops to the home screen; starts the emulator and the game if the emulator was closed'), style: const TextStyle(fontSize: 12)),
               value: auto,
               onChanged: (v) => set(() => auto = v),
             ),
           ]),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('儲存')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('取消', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('儲存', 'Save'))),
         ],
       ),
     ),
@@ -435,18 +438,18 @@ Future<void> showMonitorDialog(BuildContext context, EmuHost h, EmuDevice d) asy
       final st = await Native.alertsState();
       messenger.showSnackBar(SnackBar(
         content: Text(!enabled
-            ? '已關閉「${d.name}」的監控'
+            ? tr('已關閉「${d.name}」的監控', 'Stopped monitoring "${d.name}"')
             : r['pkg'] == null
-                ? '已開啟監控（目前不在遊戲畫面，只會通知模擬器關掉或畫面停住）'
+                ? tr('已開啟監控（目前不在遊戲畫面，只會通知模擬器關掉或畫面停住）', "Monitoring on (not on a game screen now, so it only alerts if the emulator closes or freezes)")
                 : st.on
-                    ? '已開啟監控：${r['pkg']}'
-                    : '已開啟監控。記得到「設定」打開「接收掛機通知」'),
+                    ? tr('已開啟監控：${r['pkg']}', 'Monitoring on: ${r['pkg']}')
+                    : tr('已開啟監控。記得到「設定」打開「接收掛機通知」', 'Monitoring on. Remember to turn on Receive idle alerts in Settings')),
       ));
     } finally {
       c.close();
     }
   } catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text('儲存失敗：$e')));
+    messenger.showSnackBar(SnackBar(content: Text(tr('儲存失敗：$e', "Couldn't save: $e"))));
   }
 }
 
@@ -475,17 +478,20 @@ Future<void> showSampleDialog(BuildContext context, EmuHost h, EmuDevice d) asyn
         set(() => busy = null);
       }
 
-      Widget btn(String label, String text) => OutlinedButton(onPressed: busy == null ? () => save(label) : null, child: Text(busy == label ? '處理中…' : text));
+      Widget btn(String label, String text) => OutlinedButton(onPressed: busy == null ? () => save(label) : null, child: Text(busy == label ? tr('處理中…', 'Working…') : text));
       final r = res;
       final match = r?['match'] as Map?;
       final lines = ((r?['lines'] as List?) ?? []).join('｜');
       return AlertDialog(
-        title: Text('存成範例：${d.name}'),
+        title: Text(tr('存成範例：${d.name}', 'Save a sample: ${d.name}')),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('看到角色死亡或斷線的畫面時按一下，會把畫面存到那台電腦，並讀出上面的字。只截圖，不會操作遊戲。', style: TextStyle(fontSize: 12)),
+            Text(
+                tr('看到角色死亡或斷線的畫面時按一下，會把畫面存到那台電腦，並讀出上面的字。只截圖，不會操作遊戲。',
+                    'Press when the screen shows a death or disconnect. The picture is saved on that computer and its text is read. It only takes a screenshot and never touches the game.'),
+                style: const TextStyle(fontSize: 12)),
             const SizedBox(height: 10),
-            Wrap(spacing: 8, runSpacing: 4, children: [btn('death', '角色死亡'), btn('dc', '斷線'), btn('normal', '正常掛機'), btn('other', '其他')]),
+            Wrap(spacing: 8, runSpacing: 4, children: [btn('death', tr('角色死亡', 'Death')), btn('dc', tr('斷線', 'Disconnect')), btn('normal', tr('正常掛機', 'Normal')), btn('other', tr('其他', 'Other'))]),
             if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: TextStyle(color: Theme.of(c).colorScheme.error))),
             if (r != null) ...[
               const SizedBox(height: 10),
@@ -493,18 +499,19 @@ Future<void> showSampleDialog(BuildContext context, EmuHost h, EmuDevice d) asyn
               const SizedBox(height: 6),
               Text(
                 r['unavailable'] != null
-                    ? '那台電腦不能做文字辨識：${r['unavailable']}'
+                    ? tr('那台電腦不能做文字辨識：${r['unavailable']}', "That computer can't read screen text: ${trServer('${r['unavailable']}')}")
                     : match != null
-                        ? '會判定為「${match['kind'] == 'death' ? '角色死亡' : '斷線'}」（認出「${match['word']}」）'
-                        : '沒有命中關鍵字（這個畫面不會觸發通知）',
+                        ? tr('會判定為「${match['kind'] == 'death' ? '角色死亡' : '斷線'}」（認出「${match['word']}」）',
+                            'Counts as ${match['kind'] == 'death' ? 'death' : 'disconnect'} (found "${match['word']}")')
+                        : tr('沒有命中關鍵字（這個畫面不會觸發通知）', 'No keyword matched (this screen would not trigger an alert)'),
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
-              Text('讀到的字：${lines.isEmpty ? '（沒有）' : lines}', style: const TextStyle(fontSize: 12)),
-              Text('已存到：${r['dir']}', style: const TextStyle(fontSize: 12)),
+              Text(tr('讀到的字：${lines.isEmpty ? '（沒有）' : lines}', 'Text read: ${lines.isEmpty ? '(none)' : lines}'), style: const TextStyle(fontSize: 12)),
+              Text(tr('已存到：${r['dir']}', 'Saved to: ${r['dir']}'), style: const TextStyle(fontSize: 12)),
             ],
           ]),
         ),
-        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('關閉'))],
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(tr('關閉', 'Close')))],
       );
     }),
   );

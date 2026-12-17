@@ -7,6 +7,8 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import 'l10n.dart';
+
 final _p = BigInt.parse('fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f', radix: 16);
 final _n = BigInt.parse('fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141', radix: 16);
 final _g = [
@@ -115,7 +117,7 @@ Uint8List schnorrSign(List<int> msg, String privHex, [List<int>? aux]) {
   final dBytes = _to32(d);
   final t = Uint8List.fromList([for (var i = 0; i < 32; i++) dBytes[i] ^ auxHash[i]]);
   final k0 = _mod(_toBig(_tagged('BIP0340/nonce', [t, _to32(p[0]), msg])), _n);
-  if (k0 == BigInt.zero) throw StateError('nonce 為 0');
+  if (k0 == BigInt.zero) throw StateError(tr('nonce 為 0', 'nonce is 0'));
   final r = _affine(_mul(k0));
   final k = r[1].isOdd ? _n - k0 : k0;
   final e = _mod(_toBig(_tagged('BIP0340/challenge', [_to32(r[0]), _to32(p[0]), msg])), _n);

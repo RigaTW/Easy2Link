@@ -5,6 +5,8 @@
 //  - kind 25871 暫時性事件，信封 {s, n, to, from, t, m}，依序號交付
 // 全部在瀏覽器裡執行，分享代碼只放在網址的 # 後面，不會送到任何伺服器。
 
+// 介面語言跟隨系統（瀏覽器）：中文以外顯示英文
+const T = (zh, en) => (/^zh/i.test(navigator.language || (navigator.languages || [])[0] || '') ? zh : en);
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
@@ -192,7 +194,7 @@ export class NostrConn {
       let failed = 0;
       for (const url of this.urls) {
         let ws;
-        try { ws = new WebSocket(url); } catch { if (++failed === this.urls.length) reject(new Error('連不到任何中繼站')); continue; }
+        try { ws = new WebSocket(url); } catch { if (++failed === this.urls.length) reject(new Error(T('連不到任何中繼站', "Can't reach any relay"))); continue; }
         const timer = setTimeout(() => ws.close(), 8000);
         ws.onopen = () => {
           clearTimeout(timer);
@@ -211,7 +213,7 @@ export class NostrConn {
           const was = ws.ok;
           ws.ok = false;
           if (was) this.onstatus(this.status());
-          else if (++failed === this.urls.length) reject(new Error('連不到任何中繼站（這個網路可能擋住了 WebSocket）'));
+          else if (++failed === this.urls.length) reject(new Error(T('連不到任何中繼站（這個網路可能擋住了 WebSocket）', "Can't reach any relay (this network may be blocking WebSocket)")));
         };
         this.sockets.push(ws);
       }

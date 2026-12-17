@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 系統語言是中文（任何地區）時用的文字 -->
+<resources>
+    <string name="service_title">掛機通知已開啟</string>
+    <string name="service_text">模擬器出狀況時會通知你</string>
+    <string name="summary_text">點一下看全部</string>
+    <string name="ch_alert">掛機警報</string>
+    <string name="ch_alert_desc">模擬器被關掉、遊戲掉回桌面、畫面停住</string>
+    <string name="ch_info">已恢復</string>
+    <string name="ch_info_desc">模擬器恢復正常、已自動重開遊戲</string>
+    <string name="ch_snap">定時截圖</string>
+    <string name="ch_snap_desc">每隔一段時間傳來的模擬器畫面（不響鈴）</string>
+    <string name="ch_service">背景監控中</string>
+    <string name="ch_service_desc">掛機通知需要在背景保持連線（可以把這個分類關掉，不影響警報）</string>
+    <string name="prefs_write_failed">設定寫入失敗</string>
+</resources>

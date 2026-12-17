@@ -3,9 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Easy2Link 控制台</title>
+<title data-en="Easy2Link console">Easy2Link 控制台</title>
 <link rel="icon" href="icon.png?v=0.9.30">
 <script>
+  // 介面語言跟隨系統（瀏覽器）：中文顯示原本的中文，其他語言顯示英文
+  const ZH = /^zh/i.test(navigator.language || (navigator.languages || [])[0] || '');
+  const T = (zh, en) => (ZH ? zh : en);
+  document.documentElement.lang = ZH ? 'zh-Hant' : 'en';
   // 先決定白天／黑夜，避免畫面先閃一下別的顏色
   (() => {
     const t = localStorage.getItem('easy2link.theme');
@@ -237,28 +241,28 @@
 </head>
 <body class="bare">
 <div id="app">
-  <aside id="nav" aria-label="側欄">
+  <aside id="nav" aria-label="側欄" data-en-aria-label="Sidebar">
     <div class="brand">
       <img class="logo" src="icon.png?v=0.9.30" alt="">
       Easy2Link
-      <button id="themeBtn" class="ghost" title="切換白天／黑夜"><svg class="i" viewBox="0 0 24 24"><path id="themeIcon"/></svg></button>
+      <button id="themeBtn" class="ghost" title="切換白天／黑夜" data-en-title="Switch light/dark"><svg class="i" viewBox="0 0 24 24"><path id="themeIcon"/></svg></button>
     </div>
-    <button id="groupBox" title="設定"><span><small>群組</small><b id="groupName">—</b><small id="hostname"></small></span>
+    <button id="groupBox" title="設定" data-en-title="Settings"><span><small data-en="Group">群組</small><b id="groupName">—</b><small id="hostname"></small></span>
       <svg class="i" viewBox="0 0 24 24" style="color:var(--text2)"><path d="m7 10 5 5 5-5"/></svg></button>
     <nav class="navlist">
-      <a href="#" class="sel" id="navEmu"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>模擬器<span class="n mono" id="emuCount"></span></a>
-      <button id="friendsBtn" hidden><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg>好友<span class="badge mono" id="friendBadge" hidden></span></button>
-      <button id="guestsBtn" hidden><svg class="i" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>分享管理</button>
-      <button id="alertsBtn" hidden><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>掛機通知<span class="badge mono" id="alertBadge" hidden></span></button>
-      <button id="settingsBtn" hidden><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>設定</button>
+      <a href="#" class="sel" id="navEmu" data-en="Emulators"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>模擬器<span class="n mono" id="emuCount"></span></a>
+      <button id="friendsBtn" hidden data-en="Friends"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg>好友<span class="badge mono" id="friendBadge" hidden></span></button>
+      <button id="guestsBtn" hidden data-en="Manage shares"><svg class="i" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>分享管理</button>
+      <button id="alertsBtn" hidden data-en="Idle alerts"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>掛機通知<span class="badge mono" id="alertBadge" hidden></span></button>
+      <button id="settingsBtn" hidden data-en="Settings"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>設定</button>
     </nav>
     <div>
-      <div class="navhead">電腦</div>
+      <div class="navhead" data-en="Computers">電腦</div>
       <div class="navlist" id="pcList"></div>
     </div>
     <div class="navfoot">
-      <div id="netBox" role="button" tabindex="0" title="外面連線檢查"><span class="t"><span class="dot" id="netDot"></span>在外面連線</span><span class="s" id="netText">檢查中…</span></div>
-      <button id="pairBtn" class="primary" hidden><svg class="i" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M8 12h8"/></svg>綁定手機／新電腦</button>
+      <div id="netBox" role="button" tabindex="0" title="外面連線檢查" data-en-title="Outside connection check"><span class="t" data-en="Outside connection"><span class="dot" id="netDot"></span>在外面連線</span><span class="s" id="netText" data-en="Checking…">檢查中…</span></div>
+      <button id="pairBtn" class="primary" hidden data-en="Pair a phone or new PC"><svg class="i" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M8 12h8"/></svg>綁定手機／新電腦</button>
     </div>
   </aside>
 
@@ -267,27 +271,27 @@
       <div class="title"><h1 id="pageTitle">Easy2Link</h1><div id="summary"></div></div>
       <div class="actions">
       <label class="search tools"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="search" placeholder="搜尋模擬器" aria-label="搜尋模擬器"><kbd>Ctrl K</kbd></label>
-      <div class="seg tools" id="filter" role="tablist" aria-label="篩選">
-        <button class="sel" data-f="all">全部</button><button data-f="online">可連線</button><button data-f="off">未啟動</button>
+        <input id="search" placeholder="搜尋模擬器" aria-label="搜尋模擬器" data-en-placeholder="Search emulators" data-en-aria-label="Search emulators"><kbd>Ctrl K</kbd></label>
+      <div class="seg tools" id="filter" role="tablist" aria-label="篩選" data-en-aria-label="Filter">
+        <button class="sel" data-f="all" data-en="All">全部</button><button data-f="online" data-en="Online">可連線</button><button data-f="off" data-en="Off">未啟動</button>
       </div>
-      <div class="seg tools" id="kind" role="tablist" aria-label="種類">
-        <button class="sel" data-k="all">全部</button><button data-k="emu">模擬器</button><button data-k="desk">電腦螢幕</button>
+      <div class="seg tools" id="kind" role="tablist" aria-label="種類" data-en-aria-label="Type">
+        <button class="sel" data-k="all" data-en="All">全部</button><button data-k="emu" data-en="Emulators">模擬器</button><button data-k="desk" data-en="Computer screens">電腦螢幕</button>
       </div>
-      <div class="seg tools icons" id="size" role="tablist" aria-label="預覽大小">
-        <button class="sel" data-s="normal" title="標準預覽"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg></button><button data-s="big" title="大預覽：一眼看清楚遊戲畫面"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><rect x="3" y="4" width="18" height="16" rx="2"/></svg></button>
+      <div class="seg tools icons" id="size" role="tablist" aria-label="預覽大小" data-en-aria-label="Preview size">
+        <button class="sel" data-s="normal" title="標準預覽" data-en-title="Standard preview"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg></button><button data-s="big" title="大預覽：一眼看清楚遊戲畫面" data-en-title="Large preview: see the game clearly at a glance"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><rect x="3" y="4" width="18" height="16" rx="2"/></svg></button>
       </div>
-      <button id="refresh" class="tools" title="重新整理" hidden><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/></svg></button>
+      <button id="refresh" class="tools" title="重新整理" data-en-title="Refresh" hidden><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/></svg></button>
       </div>
     </header>
-    <div id="list" style="display:flex;flex-direction:column;gap:24px"><p class="muted">讀取中…</p></div>
-    <div id="hints"><span>雙擊卡片或 Enter＝觀看</span><span>右鍵＝更多動作</span><span>Ctrl K＝搜尋</span></div>
+    <div id="list" style="display:flex;flex-direction:column;gap:24px"><p class="muted" data-en="Loading…">讀取中…</p></div>
+    <div id="hints"><span data-en="Double-click a card or press Enter = watch">雙擊卡片或 Enter＝觀看</span><span data-en="Right-click = more actions">右鍵＝更多動作</span><span data-en="Ctrl K = search">Ctrl K＝搜尋</span></div>
   </main>
 </div>
 <div id="menu" role="menu"></div>
 
 <div id="viewer" tabindex="-1">
-  <div id="vbar"><button id="closeViewer" title="關閉（Ctrl+W）" aria-label="關閉"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button><span class="dot on"></span><span class="nm" id="vname"></span><span id="vhost"></span><span id="vmetrics" class="mono"></span><button id="popBtn" title="移到新視窗（可以同時看好幾個）" aria-label="移到新視窗"><svg class="i" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg></button></div>
+  <div id="vbar"><button id="closeViewer" title="關閉（Ctrl+W）" aria-label="關閉" data-en-title="Close (Ctrl+W)" data-en-aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button><span class="dot on"></span><span class="nm" id="vname"></span><span id="vhost"></span><span id="vmetrics" class="mono"></span><button id="popBtn" title="移到新視窗（可以同時看好幾個）" aria-label="移到新視窗" data-en-title="Move to a new window (watch several at once)" data-en-aria-label="Move to a new window"><svg class="i" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg></button></div>
   <div id="vbody">
     <div id="stage">
       <video id="v" autoplay muted playsinline></video>
@@ -295,30 +299,30 @@
       <div id="kmHint" hidden></div>
       <div id="drop" hidden></div>
       <div id="fileBox" hidden role="status"></div>
-      <div id="vfoot">Esc＝返回 · 沒有映射的鍵會直接打字 · 可以拖檔案進來</div>
-      <div id="typebar" hidden><input id="typeIn" autocomplete="off" placeholder="打字送到模擬器（可以打中文）：Enter 送出，Esc 收起"><button class="btn" id="typeSend" title="只送文字，不按 Enter">只送文字</button></div>
+      <div id="vfoot" data-en="Esc = back · Unmapped keys type directly · You can drag files in">Esc＝返回 · 沒有映射的鍵會直接打字 · 可以拖檔案進來</div>
+      <div id="typebar" hidden><input id="typeIn" autocomplete="off" placeholder="打字送到模擬器（可以打中文）：Enter 送出，Esc 收起" data-en-placeholder="Type to send to the emulator: Enter sends, Esc closes"><button class="btn" id="typeSend" title="只送文字，不按 Enter" data-en-title="Send the text without pressing Enter" data-en="Send text">只送文字</button></div>
     </div>
     <div id="side">
-      <button data-key="back" class="ctl" title="返回（Esc）"><svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
-      <button data-key="home" class="ctl" title="主畫面"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg></button>
-      <button data-key="recents" class="ctl" title="最近使用"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg></button>
-      <button id="typeBtn" class="ctl" title="打字（可以打中文；點到輸入框時也會自動出現）"><svg class="i" viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg></button>
-      <button data-key="volup" class="ctl" title="模擬器音量＋"><svg class="i" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 12h6M19 9v6"/></svg></button>
-      <button data-key="voldown" class="ctl" title="模擬器音量－"><svg class="i" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 12h6"/></svg></button>
-      <button id="kmBtn" class="ctl" title="鍵盤映射（F1）"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
-      <select id="monSel" title="切換螢幕" hidden></select>
-      <button id="soundBtn" class="icon" title="聲音" hidden><svg class="i" viewBox="0 0 24 24"></svg></button>
-      <button id="shotBtn" class="icon" title="截圖（存到下載）"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg></button>
-      <button id="fullBtn" class="icon" title="全螢幕（F11）"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <button data-key="back" class="ctl" title="返回（Esc）" data-en-title="Back (Esc)"><svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <button data-key="home" class="ctl" title="主畫面" data-en-title="Home"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg></button>
+      <button data-key="recents" class="ctl" title="最近使用" data-en-title="Recent apps"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg></button>
+      <button id="typeBtn" class="ctl" title="打字（可以打中文；點到輸入框時也會自動出現）" data-en-title="Type (also opens when you tap a text field)"><svg class="i" viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg></button>
+      <button data-key="volup" class="ctl" title="模擬器音量＋" data-en-title="Emulator volume up"><svg class="i" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 12h6M19 9v6"/></svg></button>
+      <button data-key="voldown" class="ctl" title="模擬器音量－" data-en-title="Emulator volume down"><svg class="i" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 12h6"/></svg></button>
+      <button id="kmBtn" class="ctl" title="鍵盤映射（F1）" data-en-title="Key mapping (F1)"><svg class="i" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+      <select id="monSel" title="切換螢幕" data-en-title="Switch screen" hidden></select>
+      <button id="soundBtn" class="icon" title="聲音" data-en-title="Sound" hidden><svg class="i" viewBox="0 0 24 24"></svg></button>
+      <button id="shotBtn" class="icon" title="截圖（存到下載）" data-en-title="Screenshot (saved to Downloads)"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <button id="fullBtn" class="icon" title="全螢幕（F11）" data-en-title="Full screen (F11)"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <div class="sep"></div>
-      <select id="quality" title="畫質">
-        <option value="original">原始（24fps）</option>
-        <option value="1080">1080p（24fps）</option>
+      <select id="quality" title="畫質" data-en-title="Quality">
+        <option value="original" data-en="Original (24fps)">原始（24fps）</option>
+        <option value="1080" data-en="1080p (24fps)">1080p（24fps）</option>
         <option value="900">900p</option>
         <option value="720">720p</option>
         <option value="540">540p</option>
       </select>
-      <select id="fps" title="每秒格數">
+      <select id="fps" title="每秒格數" data-en-title="Frames per second">
         <option value="30">30</option>
         <option value="60">60</option>
       </select>
@@ -331,6 +335,45 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- 英文介面 ----------
+// HTML 裡寫死的中文：英文放在 data-en（換掉元素裡的文字，圖示不動）、data-en-title、data-en-placeholder、data-en-aria-label
+if (!ZH) {
+  for (const el of document.querySelectorAll('[data-en]')) {
+    const tn = [...el.childNodes].find((n) => n.nodeType === 3 && n.nodeValue.trim());
+    if (tn) tn.nodeValue = el.dataset.en; else el.textContent = el.dataset.en;
+  }
+  for (const a of ['title', 'placeholder', 'aria-label']) {
+    for (const el of document.querySelectorAll(`[data-en-${a}]`)) el.setAttribute(a, el.getAttribute(`data-en-${a}`));
+  }
+}
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// 電腦傳來的中文（錯誤、進度、通知、預設名稱）：用 msgs.en.json 對照成英文，{1} {2}… 是任意文字，會再翻譯一次
+let SRV = null;
+function compileMsgs(list) {
+  return list.filter((x) => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'string').map(([zh, en]) => {
+    const seen = new Set();
+    const src = zh.split(/(\{\d+\})/).map((part) => {
+      const p = /^\{(\d+)\}$/.exec(part);
+      if (!p) return part.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+      if (seen.has(p[1])) return `\\k<g${p[1]}>`;
+      seen.add(p[1]);
+      return `(?<g${p[1]}>[\\s\\S]*?)`;
+    }).join('');
+    return [new RegExp(`^${src}$`), en];
+  });
+}
+function trServer(s, depth = 0) {
+  if (ZH || !SRV || typeof s !== 'string' || !s || depth > 4) return s;
+  if (s.includes('\n')) return s.split('\n').map((x) => trServer(x, depth)).join('\n');
+  for (const [re, en] of SRV) {
+    const m = re.exec(s);
+    if (m) return en.replace(/\{(\d+)\}/g, (_, n) => trServer(m.groups?.['g' + n] ?? '', depth + 1));
+  }
+  return s;
+}
+/** 電腦回傳的錯誤：顯示用英文，原文留在 raw（程式判斷「逾時」之類用） */
+const srvError = (msg) => Object.assign(new Error(trServer(msg)), { raw: msg });
 const params = new URLSearchParams(location.search);
 const guestToken = params.get('guest');
 // 「在新視窗開啟」的視窗：只看這一個畫面，關掉畫面就是關掉視窗
@@ -348,7 +391,7 @@ const MOON = 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z';
 function themeUi() {
   const dark = document.documentElement.dataset.theme === 'dark';
   $('themeIcon').setAttribute('d', dark ? SUN : MOON);
-  $('themeBtn').title = dark ? '切換成白天模式' : '切換成黑夜模式';
+  $('themeBtn').title = dark ? T('切換成白天模式', 'Switch to light mode') : T('切換成黑夜模式', 'Switch to dark mode');
 }
 $('themeBtn').onclick = () => {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -369,15 +412,15 @@ function connect() {
   ws = new WebSocket(`ws://${location.host}/ws${q ? '?' + q : ''}`);
   ws.onopen = () => send({ type: 'hello' });
   ws.onclose = (e) => {
-    for (const p of pending.values()) p.reject(new Error('連線中斷'));
+    for (const p of pending.values()) p.reject(new Error(T('連線中斷', 'Connection lost')));
     pending.clear();
     if (e.code === 4001 || e.code === 4003) {
-      if (guestToken) { $('list').innerHTML = '<p class="err">這個分享連結已失效或被撤銷。</p>'; return; }
+      if (guestToken) { $('list').innerHTML = `<p class="err">${T('這個分享連結已失效或被撤銷。', 'This share link has expired or was revoked.')}</p>`; return; }
       localStorage.removeItem('emuremote.secret');
       setTimeout(connect, 300);
       return;
     }
-    $('list').innerHTML = '<p class="err">與 Easy2Link 的連線中斷，3 秒後重試…</p>';
+    $('list').innerHTML = `<p class="err">${T('與 Easy2Link 的連線中斷，3 秒後重試…', 'Lost the connection to Easy2Link. Trying again in 3 seconds…')}</p>`;
     setTimeout(connect, 3000);
   };
   ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
@@ -392,15 +435,15 @@ async function onMessage(m) {
   if (m.type === 'error') {
     if (m.request === 'thumb') return; // 縮圖抓不到就留空白，不影響其他操作
     const hit = [...pending].find(([, p]) => p.type === m.request);
-    if (hit) { pending.delete(hit[0]); hit[1].reject(new Error(m.message)); return; }
-    if ($('viewer').classList.contains('show')) { $('vstatus').hidden = false; $('vstatus').textContent = '錯誤：' + m.message; }
+    if (hit) { pending.delete(hit[0]); hit[1].reject(srvError(m.message)); return; }
+    if ($('viewer').classList.contains('show')) { $('vstatus').hidden = false; $('vstatus').textContent = T('錯誤：', 'Error: ') + trServer(m.message); }
     return;
   }
   if (m.type === 'thumb') return gotThumb(m);
   if (m.type === 'hosts-part') return gotHostsPart(m);
   if (m.type === 'alert') return gotAlert(m.alert);
-  if (m.type === 'hq-status') { const el = $('hqMsg'); if (el) el.textContent = m.text; return; }
-  if (m.type === 'usb-progress') { for (const id of ['usbMsg', 'sUsbMsg']) if ($(id)) $(id).textContent = m.text; return; }
+  if (m.type === 'hq-status') { const el = $('hqMsg'); if (el) el.textContent = trServer(m.text); return; }
+  if (m.type === 'usb-progress') { for (const id of ['usbMsg', 'sUsbMsg']) if ($(id)) $(id).textContent = trServer(m.text); return; }
   for (const [k, p] of pending) if (p.expect === m.type) { pending.delete(k); p.resolve(m); break; }
   if (m.type === 'hello') {
     // 程式更新後（版本變了）自動重新載入，才會用到新版的控制台
@@ -410,12 +453,12 @@ async function onMessage(m) {
   else if (m.type === 'offer') { fitWindow(m.width, m.height); await answer(m); }
   else if (m.type === 'size') fitWindow(m.width, m.height);
   else if (m.type === 'desk-blocked') deskBlocked(m);
-  else if (m.type === 'closed') { $('vstatus').hidden = false; $('vstatus').textContent = '串流已關閉'; }
+  else if (m.type === 'closed') { $('vstatus').hidden = false; $('vstatus').textContent = T('串流已關閉', 'Stream closed'); }
 }
 
 function route() {
   const admin = me.role === 'admin';
-  $('groupName').textContent = me.group ? me.group.name : '—';
+  $('groupName').textContent = me.group ? trServer(me.group.name) : '—';
   $('hostname').textContent = me.name ? `${me.name} · v${me.version}` : `v${me.version}`;
   $('settingsBtn').hidden = !admin;
   $('groupBox').disabled = !admin;
@@ -432,30 +475,30 @@ function route() {
     return watch(current || viewK);
   }
   if (admin && !me.group) return showWelcome();
-  $('pageTitle').textContent = me.role === 'guest' ? '朋友分享給你的模擬器' : '所有模擬器';
+  $('pageTitle').textContent = me.role === 'guest' ? T('朋友分享給你的模擬器', 'Shared with you by a friend') : T('所有模擬器', 'All emulators');
   load();
 }
 
 // ---------- 首次設定 ----------
 function showWelcome() {
-  $('pageTitle').textContent = '歡迎使用 Easy2Link';
+  $('pageTitle').textContent = T('歡迎使用 Easy2Link', 'Welcome to Easy2Link');
   $('summary').textContent = `${me.name || ''} · v${me.version}`;
   $('list').innerHTML = `<div class="welcome">
-    <div class="panel"><h2>建立我的群組</h2>
-      <p class="muted">第一台電腦選這個。之後其他電腦和手機用配對碼加入這個群組，只有同群組的裝置看得到你的模擬器。</p>
-      <label>群組名稱</label><input id="gName" placeholder="例如：我家">
-      <button class="primary" id="gCreate">建立</button><p class="err" id="gErr1"></p></div>
-    <div class="panel"><h2>加入現有群組</h2>
-      <p class="muted">在已經建立群組的電腦上按「綁定手機／新電腦」取得 6 位數配對碼。</p>
-      <label>配對碼</label><input id="jCode" inputmode="numeric" maxlength="6" placeholder="123456">
-      <label>那台電腦的位址（同一個區域網路可以留空）</label><input id="jAddr" placeholder="例如 192.168.1.20">
-      <button class="primary" id="jJoin">加入</button><p class="err" id="gErr2"></p></div></div>`;
+    <div class="panel"><h2>${T('建立我的群組', 'Create a group')}</h2>
+      <p class="muted">${T('第一台電腦選這個。之後其他電腦和手機用配對碼加入這個群組，只有同群組的裝置看得到你的模擬器。', 'Choose this on your first computer. Other computers and phones then join the group with a pairing code. Only devices in the group can see your emulators.')}</p>
+      <label>${T('群組名稱', 'Group name')}</label><input id="gName" placeholder="${T('例如：我家', 'For example: Home')}">
+      <button class="primary" id="gCreate">${T('建立', 'Create')}</button><p class="err" id="gErr1"></p></div>
+    <div class="panel"><h2>${T('加入現有群組', 'Join a group')}</h2>
+      <p class="muted">${T('在已經建立群組的電腦上按「綁定手機／新電腦」取得 6 位數配對碼。', 'On the computer that created the group, press Pair a phone or new PC to get a 6-digit pairing code.')}</p>
+      <label>${T('配對碼', 'Pairing code')}</label><input id="jCode" inputmode="numeric" maxlength="6" placeholder="123456">
+      <label>${T('那台電腦的位址（同一個區域網路可以留空）', "That computer's address (leave empty on the same local network)")}</label><input id="jAddr" placeholder="${T('例如 192.168.1.20', 'For example 192.168.1.20')}">
+      <button class="primary" id="jJoin">${T('加入', 'Join')}</button><p class="err" id="gErr2"></p></div></div>`;
   $('gCreate').onclick = async () => {
     try { await request({ type: 'createGroup', name: $('gName').value }, 'group-ok'); send({ type: 'hello' }); }
     catch (e) { $('gErr1').textContent = e.message; }
   };
   $('jJoin').onclick = async () => {
-    $('jJoin').disabled = true; $('gErr2').textContent = '配對中…';
+    $('jJoin').disabled = true; $('gErr2').textContent = T('配對中…', 'Pairing…');
     try { await request({ type: 'joinGroup', code: $('jCode').value, address: $('jAddr').value }, 'group-ok'); send({ type: 'hello' }); }
     catch (e) { $('gErr2').textContent = e.message; }
     finally { $('jJoin').disabled = false; }
@@ -463,12 +506,12 @@ function showWelcome() {
 }
 
 function showLogin() {
-  $('pageTitle').textContent = '綁定這個瀏覽器';
+  $('pageTitle').textContent = T('綁定這個瀏覽器', 'Pair this browser');
   $('summary').textContent = '';
   $('list').innerHTML = `<div class="welcome" style="grid-template-columns:1fr;max-width:420px"><div class="panel">
-    <p class="muted">請在那台電腦的 Easy2Link 控制台按「綁定手機／新電腦」，輸入畫面上的 6 位數配對碼。</p>
-    <label>配對碼</label><input id="lCode" inputmode="numeric" maxlength="6">
-    <button class="primary" id="lOk">綁定</button><p class="err" id="lErr"></p></div></div>`;
+    <p class="muted">${T('請在那台電腦的 Easy2Link 控制台按「綁定手機／新電腦」，輸入畫面上的 6 位數配對碼。', 'In the Easy2Link console on that computer, press Pair a phone or new PC and enter the 6-digit pairing code shown.')}</p>
+    <label>${T('配對碼', 'Pairing code')}</label><input id="lCode" inputmode="numeric" maxlength="6">
+    <button class="primary" id="lOk">${T('綁定', 'Pair')}</button><p class="err" id="lErr"></p></div></div>`;
   $('lOk').onclick = async () => {
     try {
       const r = await request({ type: 'pair', code: $('lCode').value.trim(), kind: 'browser', name: navigator.userAgent.slice(0, 40) }, 'paired');
@@ -515,50 +558,51 @@ async function load() {
 
 const ICON_POWER = '<svg class="i" viewBox="0 0 24 24" style="width:26px;height:26px;stroke-width:2"><path d="M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>';
 const ICON_MORE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
-const prettyProduct = (p) => { if (p === 'desktop') return '這台電腦的畫面，用滑鼠鍵盤操作'; const m = /^LDPlayer(\d+)/i.exec(p || ''); return m ? `雷電 ${m[1]}` : p || ''; };
+const prettyProduct = (p) => { if (p === 'desktop') return T('這台電腦的畫面，用滑鼠鍵盤操作', "This computer's screen, with mouse and keyboard"); const m = /^LDPlayer(\d+)/i.exec(p || ''); return m ? T(`雷電 ${m[1]}`, `LDPlayer ${m[1]}`) : p || ''; };
 const devKey = (h, d) => `${h.id}|${d.id}`;
 const emus = (h) => h.devices.filter((d) => d.kind !== 'desktop'); // 不含「電腦螢幕」的模擬器
 const thumbs = new Map(); // 主機|模擬器 → data URL
 
 function deviceState(d) {
-  if (d.online) return { cls: 'on', text: '可連線' };
-  if (d.needRestart) return { cls: 'warn', text: '需重新啟動', tip: '已自動開啟 ADB，重新啟動一次就能連線' };
-  if (d.starting) return { cls: 'warn', text: '啟動中' };
-  if (d.running) return { cls: 'warn', text: '開機中…' };
-  return { cls: 'off', text: '未啟動' };
+  if (d.online) return { cls: 'on', text: T('可連線', 'Online') };
+  if (d.needRestart) return { cls: 'warn', text: T('需重新啟動', 'Needs restart'), tip: T('已自動開啟 ADB，重新啟動一次就能連線', 'ADB was turned on automatically. Restart once to connect') };
+  if (d.starting) return { cls: 'warn', text: T('啟動中', 'Starting') };
+  if (d.running) return { cls: 'warn', text: T('開機中…', 'Booting…') };
+  return { cls: 'off', text: T('未啟動', 'Off') };
 }
 
 function cardHtml(h, d, opts = {}) {
   const st = deviceState(d);
   const k = esc(JSON.stringify({ host: h.id, device: d.id, name: d.name, hostName: h.name }));
   const t = thumbs.get(devKey(h, d));
+  const dName = trServer(d.name);
   let btn;
-  if (d.online) btn = `<button class="primary" data-watch='${k}'>觀看</button>`;
-  else if (opts.friend) btn = `<button disabled>未開啟</button>`;
-  else if (d.needRestart) btn = `<button class="warn" data-restart='${k}'>重新啟動</button>`;
+  if (d.online) btn = `<button class="primary" data-watch='${k}'>${T('觀看', 'Watch')}</button>`;
+  else if (opts.friend) btn = `<button disabled>${T('未開啟', 'Off')}</button>`;
+  else if (d.needRestart) btn = `<button class="warn" data-restart='${k}'>${T('重新啟動', 'Restart')}</button>`;
   else if (d.running || d.starting) btn = `<button disabled>${st.text}</button>`;
-  else if (opts.guest) btn = `<button disabled>未開啟</button>`;
-  else btn = `<button data-power='${k}' data-on="1">啟動</button>`;
+  else if (opts.guest) btn = `<button disabled>${T('未開啟', 'Off')}</button>`;
+  else btn = `<button data-power='${k}' data-on="1">${T('啟動', 'Start')}</button>`;
   const mon = !opts.friend && monitorMap.get(devKey(h, d));
-  let sub = opts.friend ? (d.mode === 'control' ? '可以操作' : '只能觀看') : d.note || prettyProduct(d.product);
-  if (mon?.enabled) sub += mon.problem ? ` · ⚠ ${ALERT_TEXT[mon.problem] || mon.problem}` : ' · 監控中';
+  let sub = opts.friend ? (d.mode === 'control' ? T('可以操作', 'Can control') : T('只能觀看', 'View only')) : trServer(d.note) || prettyProduct(d.product);
+  if (mon?.enabled) sub += mon.problem ? ` · ⚠ ${ALERT_TEXT[mon.problem] || mon.problem}` : T(' · 監控中', ' · Monitoring');
   if (opts.row) {
     return `<article class="card row" tabindex="0" data-card='${k}' data-online="0" data-running="${d.running || d.starting ? 1 : 0}" data-share-ok="${opts.share ? 1 : 0}">
     <span class="dot ${st.cls === 'off' ? '' : st.cls}" ${st.tip ? `title="${esc(st.tip)}"` : `title="${esc(st.text)}"`}></span>
-    <div class="info"><div class="tx"><div class="name" title="${esc(d.name)}">${esc(d.name)}</div><div class="sub">${esc(st.cls === 'off' ? sub : `${st.text} · ${sub}`)}</div></div>
-      ${btn}${opts.friend ? '' : `<button class="more" data-more aria-label="${esc(d.name)} 更多動作">${ICON_MORE}</button>`}</div></article>`;
+    <div class="info"><div class="tx"><div class="name" title="${esc(dName)}">${esc(dName)}</div><div class="sub">${esc(st.cls === 'off' ? sub : `${st.text} · ${sub}`)}</div></div>
+      ${btn}${opts.friend ? '' : `<button class="more" data-more aria-label="${T(`${esc(d.name)} 更多動作`, `More actions for ${esc(dName)}`)}">${ICON_MORE}</button>`}</div></article>`;
   }
   return `<article class="card${d.online ? ' can' : ''}" tabindex="0" data-card='${k}' data-online="${d.online ? 1 : 0}" data-running="${d.running || d.starting ? 1 : 0}" data-share-ok="${opts.share ? 1 : 0}">
     <div class="thumb" data-thumb="${esc(devKey(h, d))}">${d.online && t ? `<img alt="" src="${t}">` : d.online ? '' : ICON_POWER}
       <span class="chip ${st.cls === 'on' ? '' : st.cls}" ${st.tip ? `title="${esc(st.tip)}"` : ''}><span class="dot ${st.cls === 'off' ? '' : st.cls}"></span>${st.text}</span></div>
-    <div class="info"><div class="tx"><div class="name" title="${esc(d.name)}">${esc(d.name)}</div><div class="sub">${esc(sub)}</div></div>
-      ${btn}${opts.friend || opts.guest || (d.kind === 'desktop' && !opts.share) ? '' : `<button class="more" data-more aria-label="${esc(d.name)} 更多動作">${ICON_MORE}</button>`}</div></article>`;
+    <div class="info"><div class="tx"><div class="name" title="${esc(dName)}">${esc(dName)}</div><div class="sub">${esc(sub)}</div></div>
+      ${btn}${opts.friend || opts.guest || (d.kind === 'desktop' && !opts.share) ? '' : `<button class="more" data-more aria-label="${T(`${esc(d.name)} 更多動作`, `More actions for ${esc(dName)}`)}">${ICON_MORE}</button>`}</div></article>`;
 }
 
 const matches = (h, d) =>
   (kind === 'all' || (kind === 'desk') === (d.kind === 'desktop')) &&
   (filter === 'all' || (filter === 'online' ? d.online : !d.online)) &&
-  (!query || `${d.name} ${d.product} ${prettyProduct(d.product)} ${h.name}`.toLowerCase().includes(query));
+  (!query || `${d.name} ${d.product} ${prettyProduct(d.product)} ${h.name}${ZH ? '' : ' ' + trServer(d.name)}`.toLowerCase().includes(query));
 
 function render() {
   const hosts = lastHosts;
@@ -566,9 +610,9 @@ function render() {
   const mine = hosts.filter((h) => !h.friend);
   const all = mine.flatMap(emus);
   const online = all.filter((d) => d.online).length;
-  $('summary').textContent = guest ? `${me.guest.mode === 'control' ? '可以操作' : '只能觀看'}` : `${mine.length} 部電腦，${all.length} 台裝置，${online} 台可連線`;
+  $('summary').textContent = guest ? `${me.guest.mode === 'control' ? T('可以操作', 'Can control') : T('只能觀看', 'View only')}` : T(`${mine.length} 部電腦，${all.length} 台裝置，${online} 台可連線`, `${plural(mine.length, 'computer')}, ${plural(all.length, 'device')}, ${online} online`);
   $('emuCount').textContent = all.length || '';
-  $('pcList').innerHTML = mine.map((h, i) => `<a href="#host-${i}" data-jump="host-${i}"><span class="dot ${h.error ? '' : 'on'}"></span>${esc(h.name)}${h.self ? '（這台）' : ''}<span class="n mono">${emus(h).length}</span></a>`).join('');
+  $('pcList').innerHTML = mine.map((h, i) => `<a href="#host-${i}" data-jump="host-${i}"><span class="dot ${h.error ? '' : 'on'}"></span>${esc(h.name)}${h.self ? T('（這台）', ' (this one)') : ''}<span class="n mono">${emus(h).length}</span></a>`).join('');
   if (guest) {
     $('list').innerHTML = `<div class="grid">${hosts[0].devices.map((d) => cardHtml(hosts[0], d, { guest: true })).join('')}</div>`;
     return;
@@ -583,18 +627,18 @@ function render() {
     const off = devs.filter((d) => !d.online && !friend);
     const cards =
       (big.length ? `<div class="grid">${big.map((d) => cardHtml(h, d, { friend, share: admin && !friend })).join('')}</div>` : '') +
-      (off.length ? `${big.length ? `<h3 class="rows-h">未連線 ${off.length} 台</h3>` : ''}<div class="rows">${off.map((d) => cardHtml(h, d, { share: admin, row: true })).join('')}</div>` : '');
+      (off.length ? `${big.length ? `<h3 class="rows-h">${T(`未連線 ${off.length} 台`, `Offline: ${off.length}`)}</h3>` : ''}<div class="rows">${off.map((d) => cardHtml(h, d, { share: admin, row: true })).join('')}</div>` : '');
     const on = emus(h).filter((d) => d.online).length;
     const title = friend
-      ? (h.devices.length ? `${esc(h.friend.name)} 分享給你 <small>${esc(h.name)}</small>` : `${esc(h.friend.name)} <small>好友</small>`)
-      : `${esc(h.name)} <small>${h.self ? '這台電腦，' : ''}${on}／${emus(h).length} 台可連線</small>` +
-        (admin && me.local && !h.self && !h.error ? `<button class="hqbtn" data-hq="${esc(h.id)}" data-hqname="${esc(h.name)}" title="看這台電腦的整個螢幕：60fps、畫質高、延遲低。同一個區網直接連；不在同一個區網時，兩台都要登入同一個 Tailscale">${ICON_HQ}高畫質</button>` : '') +
-        (admin && me.local && !h.self && !h.error ? `<button class="hqbtn" data-usb="${esc(h.id)}" data-usbname="${esc(h.name)}" title="把這台電腦插著的 USB 裝置（隨身碟、讀卡機、加密狗…）接到這台用">${ICON_USB}USB</button>` : '');
+      ? (h.devices.length ? T(`${esc(h.friend.name)} 分享給你 <small>${esc(h.name)}</small>`, `Shared by ${esc(trServer(h.friend.name))} <small>${esc(h.name)}</small>`) : `${esc(trServer(h.friend.name))} <small>${T('好友', 'Friend')}</small>`)
+      : `${esc(h.name)} <small>${T(`${h.self ? '這台電腦，' : ''}${on}／${emus(h).length} 台可連線`, `${h.self ? 'This computer, ' : ''}${on}/${emus(h).length} online`)}</small>` +
+        (admin && me.local && !h.self && !h.error ? `<button class="hqbtn" data-hq="${esc(h.id)}" data-hqname="${esc(h.name)}" title="${T('看這台電腦的整個螢幕：60fps、畫質高、延遲低。同一個區網直接連；不在同一個區網時，兩台都要登入同一個 Tailscale', "Watch this computer's whole screen: 60fps, high quality, low latency. Connects directly on the same local network; otherwise both computers must be signed in to the same Tailscale")}">${ICON_HQ}${T('高畫質', 'High quality')}</button>` : '') +
+        (admin && me.local && !h.self && !h.error ? `<button class="hqbtn" data-usb="${esc(h.id)}" data-usbname="${esc(h.name)}" title="${T('把這台電腦插著的 USB 裝置（隨身碟、讀卡機、加密狗…）接到這台用', 'Use USB devices plugged into that computer (flash drives, card readers, dongles…) on this one')}">${ICON_USB}USB</button>` : '');
     return `<section class="host" id="host-${mine.indexOf(h)}"><h2>${title}</h2>
-      ${h.error ? `<p class="err">${esc(h.error)}</p>` : ''}
-      ${cards ? cards : h.error ? '' : `<p class="muted">${friend ? '還沒有分享模擬器給你' : '沒有找到雷電或 MuMu 模擬器'}</p>`}</section>`;
+      ${h.error ? `<p class="err">${esc(trServer(h.error))}</p>` : ''}
+      ${cards ? cards : h.error ? '' : `<p class="muted">${friend ? T('還沒有分享模擬器給你', 'Nothing shared with you yet') : T('沒有找到雷電或 MuMu 模擬器', 'No LDPlayer or MuMu emulators found')}</p>`}</section>`;
   }).join('');
-  $('list').innerHTML = (admin ? guideHtml(hosts) : '') + (sections || `<p class="muted">沒有符合的${kind === 'desk' ? '電腦螢幕' : kind === 'emu' ? '模擬器' : '裝置'}</p>`);
+  $('list').innerHTML = (admin ? guideHtml(hosts) : '') + (sections || `<p class="muted">${T(`沒有符合的${kind === 'desk' ? '電腦螢幕' : kind === 'emu' ? '模擬器' : '裝置'}`, `No matching ${kind === 'desk' ? 'computer screens' : kind === 'emu' ? 'emulators' : 'devices'}`)}</p>`);
   if (admin) bindGuide();
   for (const k of live.keys()) liveAttach(k);
 }
@@ -770,7 +814,7 @@ $('netBox').onkeydown = (e) => (e.key === 'Enter' || e.key === ' ') && netCheckD
 let netSummary = null, netChecking = false;
 function netBoxUi() {
   $('netDot').className = 'dot' + (netSummary ? (netSummary.level === 'bad' ? '' : netSummary.level === 'good' ? ' on' : ' warn') : '');
-  $('netText').textContent = netSummary ? netSummary.text : netChecking ? '檢查中…' : '尚未檢查，按這裡檢查';
+  $('netText').textContent = netSummary ? trServer(netSummary.text) : netChecking ? T('檢查中…', 'Checking…') : T('尚未檢查，按這裡檢查', 'Not checked yet. Click to check');
 }
 function guideHtml(hosts) {
   netBoxUi();
@@ -779,20 +823,20 @@ function guideHtml(hosts) {
   const online = mine.filter((d) => d.online).length;
   const fix = mine.filter((d) => d.needRestart);
   const steps = [
-    { ok: true, text: `已建立群組「${esc(me.group.name)}」` },
-    ...(netSummary?.firewall === false ? [{ ok: false, text: 'Windows 防火牆還沒開放 Easy2Link，手機可能連不進來', btn: '<button class="primary" data-guide="fw">開放防火牆</button>' }] : []),
-    { ok: me.phones > 0, text: me.phones > 0 ? '手機已綁定' : '綁定手機：在家裡 Wi-Fi 用 Easy2Link App 掃 QR Code', btn: me.phones > 0 ? '' : '<button data-guide="pair">綁定手機</button>' },
+    { ok: true, text: T(`已建立群組「${esc(me.group.name)}」`, `Group created: ${esc(trServer(me.group.name))}`) },
+    ...(netSummary?.firewall === false ? [{ ok: false, text: T('Windows 防火牆還沒開放 Easy2Link，手機可能連不進來', "Windows Firewall hasn't allowed Easy2Link yet, so phones may not get in"), btn: `<button class="primary" data-guide="fw">${T('開放防火牆', 'Open the firewall')}</button>` }] : []),
+    { ok: me.phones > 0, text: me.phones > 0 ? T('手機已綁定', 'Phone paired') : T('綁定手機：在家裡 Wi-Fi 用 Easy2Link App 掃 QR Code', 'Pair a phone: on your home Wi-Fi, scan the QR code with the Easy2Link app'), btn: me.phones > 0 ? '' : `<button data-guide="pair">${T('綁定手機', 'Pair a phone')}</button>` },
     { ok: netSummary ? netSummary.level !== 'bad' : null,
-      text: netSummary ? `在外面：${esc(netSummary.text)}` : netChecking ? '在外面能不能連：檢查中…' : '在外面能不能連：尚未檢查',
-      btn: `<button data-guide="net">${netSummary ? '詳細' : '檢查'}</button>` },
+      text: netSummary ? T(`在外面：${esc(netSummary.text)}`, `From outside: ${esc(trServer(netSummary.text))}`) : netChecking ? T('在外面能不能連：檢查中…', 'Connecting from outside: checking…') : T('在外面能不能連：尚未檢查', 'Connecting from outside: not checked yet'),
+      btn: `<button data-guide="net">${netSummary ? T('詳細', 'Details') : T('檢查', 'Check')}</button>` },
     { ok: mine.length ? fix.length === 0 && online > 0 : null,
-      text: !mine.length ? '找不到雷電或 MuMu 模擬器' : fix.length ? `${fix.map((d) => '「' + esc(d.name) + '」').join('')}的 ADB 已自動開啟，需要重新啟動一次` : online ? `${online} 個模擬器可以連線` : '把要遠端操作的模擬器開起來' },
+      text: !mine.length ? T('找不到雷電或 MuMu 模擬器', 'No LDPlayer or MuMu emulators found') : fix.length ? T(`${fix.map((d) => '「' + esc(d.name) + '」').join('')}的 ADB 已自動開啟，需要重新啟動一次`, `ADB was turned on automatically for ${fix.map((d) => '"' + esc(trServer(d.name)) + '"').join(', ')}. Restart once to connect`) : online ? T(`${online} 個模擬器可以連線`, `${plural(online, 'emulator')} ready to connect`) : T('把要遠端操作的模擬器開起來', 'Start the emulators you want to control remotely') },
   ];
   const done = steps.every((x) => x.ok === true);
   if (done && !localStorage.getItem('easy2link.guideDoneAt')) localStorage.setItem('easy2link.guideDoneAt', Date.now());
   const icon = (ok) => `<span class="step ${ok === true ? 'ok' : ok === null ? 'wait' : ''}">${ok === true ? '<svg class="i" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>' : ''}</span>`;
   return `<div class="panel" id="guide">
-    <div style="display:flex;justify-content:space-between;align-items:center"><h2>${done ? '全部設定好了' : '開始使用'}</h2><button id="guideHide" class="ghost">${done ? '關閉' : '隱藏'}</button></div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><h2>${done ? T('全部設定好了', "You're all set") : T('開始使用', 'Getting started')}</h2><button id="guideHide" class="ghost">${done ? T('關閉', 'Close') : T('隱藏', 'Hide')}</button></div>
     <ul>${steps.map((x) => `<li>${icon(x.ok)}<span style="flex:1">${x.text}</span>${x.btn || ''}</li>`).join('')}</ul></div>`;
 }
 function bindGuide() {
@@ -809,43 +853,44 @@ function bindGuide() {
 
 // ---------- 卡片操作 ----------
 async function restart(k, b) {
-  if (!confirm(`重新啟動「${k.name}」讓 ADB 設定生效？正在進行的遊戲會中斷。`)) return;
-  if (b) { b.disabled = true; b.textContent = '重新啟動中…'; }
+  if (!confirm(T(`重新啟動「${k.name}」讓 ADB 設定生效？正在進行的遊戲會中斷。`, `Restart "${trServer(k.name)}" so the ADB setting takes effect? Any game in progress will be interrupted.`))) return;
+  if (b) { b.disabled = true; b.textContent = T('重新啟動中…', 'Restarting…'); }
   try { await request({ type: 'power', host: k.host, device: k.device, on: true, restart: true }, 'power-ok'); setTimeout(load, 20000); }
   catch (err) { alert(err.message); load(); }
 }
 async function power(k, on, b) {
-  if (!on && !confirm(`確定要關閉「${k.name}」嗎？`)) return;
-  if (b) { b.disabled = true; b.textContent = on ? '啟動中…' : '關閉中…'; }
+  if (!on && !confirm(T(`確定要關閉「${k.name}」嗎？`, `Shut down "${trServer(k.name)}"?`))) return;
+  if (b) { b.disabled = true; b.textContent = on ? T('啟動中…', 'Starting…') : T('關閉中…', 'Shutting down…'); }
   try { await request({ type: 'power', host: k.host, device: k.device, on }, 'power-ok'); setTimeout(load, on ? 8000 : 1500); }
   catch (err) { alert(err.message); load(); }
 }
 
 let selfHost = null;
+const OFF_LABEL = T('關閉', 'Shut down'); // 選單裡的「關閉」：前面加分隔線、紅字
 function openMenu(card, x, y) {
   const k = JSON.parse(card.dataset.card);
   const items = [];
-  if (card.dataset.online === '1') items.push(['觀看', () => watch(k)], ['在新視窗開啟', () => openWindow(k)]);
-  if (card.dataset.shareOk === '1') items.push(['分享…', () => shareDialog(k)]);
+  if (card.dataset.online === '1') items.push([T('觀看', 'Watch'), () => watch(k)], [T('在新視窗開啟', 'Open in a new window'), () => openWindow(k)]);
+  if (card.dataset.shareOk === '1') items.push([T('分享…', 'Share…'), () => shareDialog(k)]);
   if (isScreenId(k.device)) {
     // 電腦螢幕：觀看、高畫質、分享、個別視窗、系統管理員模式
-    if (me.role === 'admin' && me.local && k.host !== selfHost) items.splice(card.dataset.online === '1' ? 2 : 0, 0, ['用高畫質看這個螢幕', () => hqWatch(k.host, k.hostName, k.device)]);
-    if (card.dataset.online === '1') items.push(['觀看個別視窗…', () => windowPicker(k, card.dataset.shareOk === '1')]);
-    if (me.role === 'admin') items.push(['系統管理員模式…', () => elevationDialog(k)]);
+    if (me.role === 'admin' && me.local && k.host !== selfHost) items.splice(card.dataset.online === '1' ? 2 : 0, 0, [T('用高畫質看這個螢幕', 'Watch this screen in high quality'), () => hqWatch(k.host, k.hostName, k.device)]);
+    if (card.dataset.online === '1') items.push([T('觀看個別視窗…', 'Watch a single window…'), () => windowPicker(k, card.dataset.shareOk === '1')]);
+    if (me.role === 'admin') items.push([T('系統管理員模式…', 'Administrator mode…'), () => elevationDialog(k)]);
     return showMenu(items, x, y);
   }
   if (isDesktopLikeId(k.device)) return showMenu(items, x, y); // 好友分享來的視窗
   const mon = monitorMap.get(`${k.host}|${k.device}`);
-  if (card.dataset.online === '1' && mon?.pkg) items.push(['啟動遊戲', () => launchGame(k)]);
-  if (me.group) items.push([mon?.enabled ? '掛機監控設定…' : '開啟掛機監控…', () => monitorDialog(k)]);
-  if (me.group && card.dataset.online === '1') items.push(['存成範例畫面…', () => sampleDialog(k)]);
-  if (card.dataset.running === '1') items.push(['重新啟動', () => restart(k)], ['關閉', () => power(k, false)]);
-  else items.push(['啟動', () => power(k, true)]);
+  if (card.dataset.online === '1' && mon?.pkg) items.push([T('啟動遊戲', 'Launch game'), () => launchGame(k)]);
+  if (me.group) items.push([mon?.enabled ? T('掛機監控設定…', 'Idle monitoring settings…') : T('開啟掛機監控…', 'Turn on idle monitoring…'), () => monitorDialog(k)]);
+  if (me.group && card.dataset.online === '1') items.push([T('存成範例畫面…', 'Save as a sample screen…'), () => sampleDialog(k)]);
+  if (card.dataset.running === '1') items.push([T('重新啟動', 'Restart'), () => restart(k)], [OFF_LABEL, () => power(k, false)]);
+  else items.push([T('啟動', 'Start'), () => power(k, true)]);
   showMenu(items, x, y);
 }
 function showMenu(items, x, y) {
   const m = $('menu');
-  m.innerHTML = items.map(([t], i) => `${t === '關閉' ? '<hr>' : ''}<button role="menuitem" data-i="${i}" class="${t === '關閉' ? 'danger' : ''}">${t}</button>`).join('');
+  m.innerHTML = items.map(([t], i) => `${t === OFF_LABEL ? '<hr>' : ''}<button role="menuitem" data-i="${i}" class="${t === OFF_LABEL ? 'danger' : ''}">${t}</button>`).join('');
   m.querySelectorAll('[data-i]').forEach((b) => (b.onclick = () => { closeMenu(); items[b.dataset.i][1](); }));
   m.classList.add('show');
   const r = m.getBoundingClientRect();
@@ -892,7 +937,9 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- 掛機監控與通知 ----------
-const ALERT_TEXT = { stopped: '模擬器被關掉了', offline: '模擬器沒有回應', gameExit: '遊戲掉回桌面', netDown: '遊戲連線中斷', screenDc: '畫面顯示斷線', screenDeath: '畫面顯示角色死亡', frozen: '畫面停住不動', recovered: '已恢復正常', relaunched: '已自動重開遊戲', relaunchFailed: '自動重開遊戲失敗' };
+const ALERT_TEXT = ZH
+  ? { stopped: '模擬器被關掉了', offline: '模擬器沒有回應', gameExit: '遊戲掉回桌面', netDown: '遊戲連線中斷', screenDc: '畫面顯示斷線', screenDeath: '畫面顯示角色死亡', frozen: '畫面停住不動', recovered: '已恢復正常', relaunched: '已自動重開遊戲', relaunchFailed: '自動重開遊戲失敗' }
+  : { stopped: 'Emulator was closed', offline: 'Emulator is not responding', gameExit: 'Game dropped back to the home screen', netDown: 'Game lost its connection', screenDc: 'Screen shows a disconnect', screenDeath: 'Screen shows the character died', frozen: 'Screen is frozen', recovered: 'Back to normal', relaunched: 'Game relaunched automatically', relaunchFailed: "Couldn't relaunch the game" };
 const monitorMap = new Map(); // 主機|模擬器 → 監控設定與狀態
 const screenInfo = new Map(); // 主機 → 畫面辨識的預設關鍵字、能不能用
 async function loadMonitor(hosts) {
@@ -909,34 +956,34 @@ async function loadMonitor(hosts) {
 }
 async function launchGame(k) {
   try { await request({ type: 'launchGame', host: k.host, device: k.device }, 'launch-ok'); }
-  catch (e) { alert('啟動遊戲失敗：' + e.message); }
+  catch (e) { alert(T('啟動遊戲失敗：', "Couldn't launch the game: ") + e.message); }
 }
 async function monitorDialog(k) {
   const key = `${k.host}|${k.device}`;
   const it = monitorMap.get(key) || {};
   const fm = it.frozenMin ?? 10;
   const sm = it.snapMin ?? 0;
-  openDialog(`<h3>掛機監控：${esc(k.name)}</h3>
-    <p class="muted">每分鐘檢查一次，出狀況時通知綁定的手機（App 要開啟「掛機通知」）和這個控制台。只讀取畫面，不會操作遊戲。</p>
-    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mOn" ${it.enabled ? 'checked' : ''} style="width:auto">開啟監控</label>
-    <p class="muted">要監控的遊戲：<b id="mPkg">${it.pkg ? esc(it.pkg) : '（開啟時會記下目前畫面上的遊戲）'}</b><br>開啟監控時請讓模擬器停在遊戲畫面；遊戲跳回桌面時會通知你。</p>
-    <label>畫面停住多久要通知</label><select id="mFrozen" style="width:100%">
-      ${[[0, '不檢查'], [5, '5 分鐘'], [10, '10 分鐘'], [20, '20 分鐘'], [30, '30 分鐘'], [60, '60 分鐘']].map(([v, t]) => `<option value="${v}" ${v === fm ? 'selected' : ''}>${t}</option>`).join('')}</select>
-    <label style="margin-top:10px">定時截圖傳到手機</label><select id="mSnap" style="width:100%">
-      ${[[0, '不傳'], [15, '每 15 分鐘'], [30, '每 30 分鐘'], [60, '每 1 小時'], [120, '每 2 小時']].map(([v, t]) => `<option value="${v}" ${v === sm ? 'selected' : ''}>${t}</option>`).join('')}</select>
-    <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="mNet" ${it.netCheck !== false ? 'checked' : ''} style="width:auto">遊戲和伺服器斷線時通知（畫面還在但已經斷線）</label>
+  openDialog(`<h3>${T('掛機監控：', 'Idle monitoring: ')}${esc(trServer(k.name))}</h3>
+    <p class="muted">${T('每分鐘檢查一次，出狀況時通知綁定的手機（App 要開啟「掛機通知」）和這個控制台。只讀取畫面，不會操作遊戲。', 'Checks once a minute and notifies paired phones (with Idle alerts on in the app) and this console when something goes wrong. It only reads the screen and never touches the game.')}</p>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mOn" ${it.enabled ? 'checked' : ''} style="width:auto">${T('開啟監控', 'Turn on monitoring')}</label>
+    <p class="muted">${T('要監控的遊戲：', 'Game to monitor: ')}<b id="mPkg">${it.pkg ? esc(it.pkg) : T('（開啟時會記下目前畫面上的遊戲）', '(the game on screen is saved when you turn this on)')}</b><br>${T('開啟監控時請讓模擬器停在遊戲畫面；遊戲跳回桌面時會通知你。', "Leave the emulator on the game screen when you turn on monitoring. You'll be notified if the game drops back to the home screen.")}</p>
+    <label>${T('畫面停住多久要通知', 'Notify when the screen is frozen for')}</label><select id="mFrozen" style="width:100%">
+      ${[[0, T('不檢查', "Don't check")], [5, T('5 分鐘', '5 minutes')], [10, T('10 分鐘', '10 minutes')], [20, T('20 分鐘', '20 minutes')], [30, T('30 分鐘', '30 minutes')], [60, T('60 分鐘', '60 minutes')]].map(([v, t]) => `<option value="${v}" ${v === fm ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <label style="margin-top:10px">${T('定時截圖傳到手機', 'Send scheduled screenshots to phones')}</label><select id="mSnap" style="width:100%">
+      ${[[0, T('不傳', "Don't send")], [15, T('每 15 分鐘', 'Every 15 minutes')], [30, T('每 30 分鐘', 'Every 30 minutes')], [60, T('每 1 小時', 'Every hour')], [120, T('每 2 小時', 'Every 2 hours')]].map(([v, t]) => `<option value="${v}" ${v === sm ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="mNet" ${it.netCheck !== false ? 'checked' : ''} style="width:auto">${T('遊戲和伺服器斷線時通知（畫面還在但已經斷線）', 'Notify when the game loses its server connection (the screen is still there but disconnected)')}</label>
  ${screenBlock(it, screenInfo.get(k.host))}
-    <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="mAuto" ${it.autoRelaunch ? 'checked' : ''} style="width:auto">自動重開遊戲（遊戲掉回桌面就重新開；模擬器被關掉就開機再開遊戲）</label>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="mAuto" ${it.autoRelaunch ? 'checked' : ''} style="width:auto">${T('自動重開遊戲（遊戲掉回桌面就重新開；模擬器被關掉就開機再開遊戲）', 'Relaunch the game automatically (when it drops back to the home screen; if the emulator was closed, start it and then the game)')}</label>
     <p class="err" id="mErr"></p>
-    <div class="row" style="justify-content:space-between"><span>${it.pkg ? '<button id="mCap">改成目前畫面上的遊戲</button>' : ''}</span>
-      <span><button id="mCancel">取消</button> <button class="primary" id="mSave">儲存</button></span></div>`);
+    <div class="row" style="justify-content:space-between"><span>${it.pkg ? `<button id="mCap">${T('改成目前畫面上的遊戲', 'Use the game on screen now')}</button>` : ''}</span>
+      <span><button id="mCancel">${T('取消', 'Cancel')}</button> <button class="primary" id="mSave">${T('儲存', 'Save')}</button></span></div>`);
   $('mCancel').onclick = () => dlg.close();
   const save = async (capture) => {
-    $('mErr').textContent = '儲存中…';
+    $('mErr').textContent = T('儲存中…', 'Saving…');
     try {
       const r = await request({ type: 'monitorSet', host: k.host, device: k.device, enabled: $('mOn').checked, frozenMin: Number($('mFrozen').value), snapMin: Number($('mSnap').value), netCheck: $('mNet').checked, ...screenFields(), autoRelaunch: $('mAuto').checked, capture }, 'monitor-ok');
       monitorMap.set(key, { ...r.item, problem: null });
-      if (r.item.enabled && !r.item.pkg) { $('mErr').textContent = '已開啟。目前不在遊戲畫面，所以只會通知模擬器關掉或畫面停住；進遊戲後再按一次儲存就會記下遊戲。'; render(); return; }
+      if (r.item.enabled && !r.item.pkg) { $('mErr').textContent = T('已開啟。目前不在遊戲畫面，所以只會通知模擬器關掉或畫面停住；進遊戲後再按一次儲存就會記下遊戲。', "On. The game isn't on screen now, so you'll only be notified if the emulator closes or the screen freezes. Open the game and press Save again to save it."); render(); return; }
       if (r.item.enabled && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
       dlg.close(); render();
     } catch (e) { $('mErr').textContent = e.message; }
@@ -945,13 +992,13 @@ async function monitorDialog(k) {
   if ($('mCap')) $('mCap').onclick = () => save(true);
 }
 function screenBlock(it, info) {
-  if (!info) return '<p class="muted" style="margin-top:10px">畫面辨識（死亡、斷線）：那台電腦的 Easy2Link 要更新到 0.9.7 以上才能用。</p>';
+  if (!info) return `<p class="muted" style="margin-top:10px">${T('畫面辨識（死亡、斷線）：那台電腦的 Easy2Link 要更新到 0.9.7 以上才能用。', 'Screen reading (death, disconnect) needs Easy2Link 0.9.7 or later on that computer.')}</p>`;
   const off = info.unavailable;
-  return `<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="mScr" ${it.screenCheck !== false && !off ? 'checked' : ''} ${off ? 'disabled' : ''} style="width:auto">畫面上出現「死亡」「斷線」之類的字時通知（文字辨識）</label>
-    ${off ? `<p class="muted">那台電腦不能做文字辨識：${esc(off)}。請在 Windows「設定 → 時間與語言 → 語言」加入「中文（繁體，台灣）」。</p>` : `<details style="margin:4px 0 0 26px"><summary class="muted" style="cursor:pointer">自訂關鍵字（用頓號或逗號分開，留空＝預設）</summary>
-      <label>死亡</label><input id="mDW" value="${esc(it.deathWords || '')}" placeholder="${esc(info.defaults.death)}" style="width:100%">
-      <label>斷線</label><input id="mCW" value="${esc(it.dcWords || '')}" placeholder="${esc(info.defaults.dc)}" style="width:100%">
-      <p class="muted">最近三次檢查（約 3 分鐘）裡有兩次看到才會通知。出事時前幾分鐘的截圖會存在那台電腦的「${esc(info.dir)}」。</p></details>`}`;
+  return `<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="mScr" ${it.screenCheck !== false && !off ? 'checked' : ''} ${off ? 'disabled' : ''} style="width:auto">${T('畫面上出現「死亡」「斷線」之類的字時通知（文字辨識）', 'Notify when words like "death" or "disconnected" appear on screen (text recognition)')}</label>
+    ${off ? `<p class="muted">${T(`那台電腦不能做文字辨識：${esc(off)}。請在 Windows「設定 → 時間與語言 → 語言」加入「中文（繁體，台灣）」。`, `That computer can't do text recognition: ${esc(trServer(off))}. In Windows, add "Chinese (Traditional, Taiwan)" under Settings → Time & language → Language.`)}</p>` : `<details style="margin:4px 0 0 26px"><summary class="muted" style="cursor:pointer">${T('自訂關鍵字（用頓號或逗號分開，留空＝預設）', 'Custom keywords (separate with commas; leave empty for the defaults)')}</summary>
+      <label>${T('死亡', 'Death')}</label><input id="mDW" value="${esc(it.deathWords || '')}" placeholder="${esc(info.defaults.death)}" style="width:100%">
+      <label>${T('斷線', 'Disconnect')}</label><input id="mCW" value="${esc(it.dcWords || '')}" placeholder="${esc(info.defaults.dc)}" style="width:100%">
+      <p class="muted">${T(`最近三次檢查（約 3 分鐘）裡有兩次看到才會通知。出事時前幾分鐘的截圖會存在那台電腦的「${esc(info.dir)}」。`, `You're notified only when 2 of the last 3 checks (about 3 minutes) see it. Screenshots from the minutes before are saved on that computer in "${esc(info.dir)}".`)}</p></details>`}`;
 }
 function screenFields() {
   const o = {};
@@ -961,22 +1008,22 @@ function screenFields() {
   return o;
 }
 async function sampleDialog(k) {
-  openDialog(`<h3>存成範例畫面：${esc(k.name)}</h3>
-    <p class="muted">剛好看到角色死亡、斷線的畫面時，按一下就會把模擬器目前的畫面存到那台電腦，並讀出畫面上的字，看看能不能被認出來。只截圖，不會操作遊戲。</p>
-    <div class="row" style="flex-wrap:wrap;gap:8px"><button data-l="death">角色死亡</button><button data-l="dc">斷線</button><button data-l="normal">正常掛機</button><button data-l="other">其他</button></div>
+  openDialog(`<h3>${T('存成範例畫面：', 'Save as a sample screen: ')}${esc(trServer(k.name))}</h3>
+    <p class="muted">${T('剛好看到角色死亡、斷線的畫面時，按一下就會把模擬器目前的畫面存到那台電腦，並讀出畫面上的字，看看能不能被認出來。只截圖，不會操作遊戲。', "When the character has just died or the game shows a disconnect, press a button to save the emulator's current screen on that computer and read the words on it, to check they're recognized. It only takes a screenshot and never touches the game.")}</p>
+    <div class="row" style="flex-wrap:wrap;gap:8px"><button data-l="death">${T('角色死亡', 'Character died')}</button><button data-l="dc">${T('斷線', 'Disconnected')}</button><button data-l="normal">${T('正常掛機', 'Normal idling')}</button><button data-l="other">${T('其他', 'Other')}</button></div>
     <div id="sRes" style="margin-top:12px"></div>
-    <div class="row" style="justify-content:flex-end;margin-top:8px"><button id="sClose">關閉</button></div>`);
+    <div class="row" style="justify-content:flex-end;margin-top:8px"><button id="sClose">${T('關閉', 'Close')}</button></div>`);
   $('sClose').onclick = () => dlg.close();
   dlg.querySelectorAll('[data-l]').forEach((b) => (b.onclick = async () => {
     dlg.querySelectorAll('[data-l]').forEach((x) => (x.disabled = true));
-    $('sRes').innerHTML = '<p class="muted">截圖、辨識中…</p>';
+    $('sRes').innerHTML = `<p class="muted">${T('截圖、辨識中…', 'Taking a screenshot and reading it…')}</p>`;
     try {
       const r = await request({ type: 'sampleSave', host: k.host, device: k.device, label: b.dataset.l }, 'sample-ok', 45000);
-      const hit = r.match ? `<p><b>${r.match.kind === 'death' ? '會判定為「角色死亡」' : '會判定為「斷線」'}</b>（認出「${esc(r.match.word)}」）</p>` : '<p><b>沒有命中任何關鍵字</b>（這個畫面不會觸發通知）</p>';
+      const hit = r.match ? `<p><b>${r.match.kind === 'death' ? T('會判定為「角色死亡」', 'Counts as "character died"') : T('會判定為「斷線」', 'Counts as "disconnected"')}</b>${T(`（認出「${esc(r.match.word)}」）`, ` (recognized "${esc(r.match.word)}")`)}</p>` : T('<p><b>沒有命中任何關鍵字</b>（這個畫面不會觸發通知）</p>', "<p><b>No keywords matched</b> (this screen won't trigger a notification)</p>");
       $('sRes').innerHTML = `${r.img ? `<img src="data:image/jpeg;base64,${r.img}" style="width:100%;border-radius:6px">` : ''}
-        ${r.unavailable ? `<p class="muted">那台電腦不能做文字辨識：${esc(r.unavailable)}</p>` : hit}
-        <p class="muted">畫面上讀到的字：${r.lines?.length ? r.lines.map(esc).join('｜') : '（沒有）'}</p>
-        <p class="muted">已存到：${esc(r.dir)}</p>`;
+        ${r.unavailable ? `<p class="muted">${T('那台電腦不能做文字辨識：', "That computer can't do text recognition: ")}${esc(trServer(r.unavailable))}</p>` : hit}
+        <p class="muted">${T('畫面上讀到的字：', 'Words read on screen: ')}${r.lines?.length ? r.lines.map(esc).join(T('｜', ' | ')) : T('（沒有）', '(none)')}</p>
+        <p class="muted">${T('已存到：', 'Saved to: ')}${esc(r.dir)}</p>`;
     } catch (e) { $('sRes').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
     dlg.querySelectorAll('[data-l]').forEach((x) => (x.disabled = false));
   }));
@@ -993,7 +1040,7 @@ function gotAlert(a) {
   const it = monitorMap.get(key);
   if (it && a.kind !== 'test') { it.problem = ['recovered', 'relaunched'].includes(a.kind) ? null : a.kind === 'relaunchFailed' ? it.problem : a.kind; render(); }
   if ('Notification' in window && Notification.permission === 'granted') {
-    const n = new Notification(`${a.name}：${a.text}`, { body: `${a.hostName}${a.error ? ' · ' + a.error : ''}`, icon: 'icon.png', tag: a.id });
+    const n = new Notification(T(`${a.name}：${a.text}`, `${trServer(a.name)}: ${trServer(a.text)}`), { body: `${a.hostName}${a.error ? ' · ' + trServer(a.error) : ''}`, icon: 'icon.png', tag: a.id });
     n.onclick = () => { window.focus(); $('alertsBtn').click(); };
   }
 }
@@ -1005,18 +1052,18 @@ setInterval(pollAlerts, 60000);
 $('alertsBtn').onclick = async () => {
   await pollAlerts();
   const list = [...alertCache].reverse();
-  const fmt = (t) => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  openDialog(`<h3>掛機通知</h3>
+  const fmt = (t) => new Date(t).toLocaleString(ZH ? 'zh-TW' : undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  openDialog(`<h3>${T('掛機通知', 'Idle alerts')}</h3>
     ${list.length ? `<div style="max-height:55vh;overflow:auto"><table style="width:100%;border-collapse:collapse">${list.map((a) => `<tr style="border-bottom:1px solid var(--line)">
       <td class="mono muted" style="padding:6px 8px 6px 0;white-space:nowrap">${fmt(a.t)}</td>
-      <td style="padding:6px 8px"><b>${esc(a.name)}</b> <small class="muted">${esc(a.hostName || '')}</small></td>
-      <td style="padding:6px 0;color:${['recovered', 'relaunched', 'test'].includes(a.kind) ? 'var(--live)' : 'var(--danger)'}">${esc(a.text)}${a.error ? `<br><small class="muted">${esc(a.error)}</small>` : ''}</td></tr>`).join('')}</table></div>`
-      : '<p class="muted">還沒有通知。在模擬器卡片的「⋯」選單開啟「掛機監控」，出狀況時會通知這裡和手機。</p>'}
-    <div class="row">${list.length ? '<button class="danger" id="aClear">清除紀錄</button>' : ''}<button class="primary" id="aClose">關閉</button></div>`);
+      <td style="padding:6px 8px"><b>${esc(trServer(a.name))}</b> <small class="muted">${esc(a.hostName || '')}</small></td>
+      <td style="padding:6px 0;color:${['recovered', 'relaunched', 'test'].includes(a.kind) ? 'var(--live)' : 'var(--danger)'}">${esc(trServer(a.text))}${a.error ? `<br><small class="muted">${esc(trServer(a.error))}</small>` : ''}</td></tr>`).join('')}</table></div>`
+      : `<p class="muted">${T('還沒有通知。在模擬器卡片的「⋯」選單開啟「掛機監控」，出狀況時會通知這裡和手機。', 'No alerts yet. Turn on idle monitoring from the ⋯ menu on an emulator card to be notified here and on your phone when something goes wrong.')}</p>`}
+    <div class="row">${list.length ? `<button class="danger" id="aClear">${T('清除紀錄', 'Clear history')}</button>` : ''}<button class="primary" id="aClose">${T('關閉', 'Close')}</button></div>`);
   alertSeen = Date.now(); localStorage.setItem('easy2link.alertSeen', alertSeen); alertBadge(alertCache);
   $('aClose').onclick = () => dlg.close();
   if ($('aClear')) $('aClear').onclick = async () => {
-    if (!confirm('清除所有電腦的通知紀錄？（監控設定不受影響）')) return;
+    if (!confirm(T('清除所有電腦的通知紀錄？（監控設定不受影響）', 'Clear the alert history on all computers? (Monitoring settings are kept.)'))) return;
     try { await request({ type: 'alertsClear', all: true }, 'alerts-cleared'); alertCache = []; alertBadge(alertCache); dlg.close(); $('alertsBtn').click(); }
     catch (e) { alert(e.message); }
   };
@@ -1028,10 +1075,10 @@ const ICON_USB = '<svg class="i" viewBox="0 0 24 24"><path d="M12 2.5v14.5M9.5 5
 
 /** USB 橋接：列出那台電腦的 USB 裝置，連接到這台／中斷。 */
 async function usbDialog(host, name) {
-  openDialog(`<h3>${esc(name)} 的 USB 裝置</h3>
-    <p class="muted" id="usbMsg">讀取中…</p><div id="usbList" class="usblist"></div>
-    <p class="hqnote">連接後，裝置在「${esc(name)}」上會暫時不能用，像是拔下來插到這台；中斷就還回去。鍵盤、滑鼠、藍牙不能分享。</p>
-    <div class="row" style="justify-content:flex-end"><button id="usbClose">關閉</button></div>`);
+  openDialog(`<h3>${T(`${esc(name)} 的 USB 裝置`, `USB devices on ${esc(name)}`)}</h3>
+    <p class="muted" id="usbMsg">${T('讀取中…', 'Loading…')}</p><div id="usbList" class="usblist"></div>
+    <p class="hqnote">${T(`連接後，裝置在「${esc(name)}」上會暫時不能用，像是拔下來插到這台；中斷就還回去。鍵盤、滑鼠、藍牙不能分享。`, `While connected, the device can't be used on "${esc(name)}", as if it were unplugged there and plugged in here. Disconnect to give it back. Keyboards, mice and Bluetooth can't be shared.`)}</p>
+    <div class="row" style="justify-content:flex-end"><button id="usbClose">${T('關閉', 'Close')}</button></div>`);
   $('usbClose').onclick = () => dlg.close();
   let st = null;
   const busy = (on) => $('usbList').querySelectorAll('button').forEach((b) => (b.disabled = on));
@@ -1042,8 +1089,8 @@ async function usbDialog(host, name) {
     } catch (e) { $('usbMsg').textContent = e.message; return; }
     if (!$('usbList')) return;
     if (!st.enabled) {
-      $('usbMsg').textContent = '這台還沒打開 USB 橋接，打開後才能連接其他電腦的 USB。';
-      $('usbList').innerHTML = '<div class="row"><button class="primary" id="usbOn">打開這台的 USB 橋接</button></div>';
+      $('usbMsg').textContent = T('這台還沒打開 USB 橋接，打開後才能連接其他電腦的 USB。', "USB bridge is off on this computer. Turn it on to connect to other computers' USB devices.");
+      $('usbList').innerHTML = `<div class="row"><button class="primary" id="usbOn">${T('打開這台的 USB 橋接', 'Turn on USB bridge here')}</button></div>`;
       $('usbOn').onclick = async () => {
         $('usbOn').disabled = true;
         try { await request({ type: 'setSettings', usb: true }, 'settings-ok'); send({ type: 'hello' }); await load(); }
@@ -1051,34 +1098,34 @@ async function usbDialog(host, name) {
       };
       return;
     }
-    if (!r.enabled) { $('usbMsg').textContent = `「${name}」沒有開啟 USB 橋接：在那台的「設定 → USB 橋接」打開。`; $('usbList').innerHTML = ''; return; }
-    if (!r.installed) { $('usbMsg').textContent = `「${name}」還不能分享 USB：那台的元件沒裝好（在那台的「設定」把 USB 橋接關掉再打開，並按「是」），或那台裝了 VirtualBox／模擬器而不分享。`; $('usbList').innerHTML = ''; return; }
+    if (!r.enabled) { $('usbMsg').textContent = T(`「${name}」沒有開啟 USB 橋接：在那台的「設定 → USB 橋接」打開。`, `"${name}" doesn't have USB bridge turned on. Turn it on there under Settings → USB bridge.`); $('usbList').innerHTML = ''; return; }
+    if (!r.installed) { $('usbMsg').textContent = T(`「${name}」還不能分享 USB：那台的元件沒裝好（在那台的「設定」把 USB 橋接關掉再打開，並按「是」），或那台裝了 VirtualBox／模擬器而不分享。`, `"${name}" can't share USB yet: its components aren't installed (in Settings there, turn USB bridge off and on again and press Yes), or it has VirtualBox or an emulator installed and doesn't share.`); $('usbList').innerHTML = ''; return; }
     const mine = st.attachments.filter((a) => a.host === host);
     const devs = r.devices.slice().sort((a, b) => a.blocked - b.blocked);
-    $('usbMsg').textContent = devs.length ? `${devs.filter((d) => !d.blocked).length} 個可以連接的裝置` : '那台沒有插著 USB 裝置';
+    $('usbMsg').textContent = devs.length ? T(`${devs.filter((d) => !d.blocked).length} 個可以連接的裝置`, `${plural(devs.filter((d) => !d.blocked).length, 'device')} available`) : T('那台沒有插著 USB 裝置', 'No USB devices plugged in there');
     $('usbList').innerHTML = devs.map((d) => {
       const att = mine.find((a) => a.busid === d.busid);
       const other = d.shared && d.inUse && d.client && d.client !== me.name;
-      const state = att ? `已接到這台` : d.blocked ? '不能分享' : d.otherUse ? '被其他程式使用中' : other ? `${esc(d.client)} 使用中` : '';
-      const btn = att ? `<button data-udet="${esc(d.busid)}">中斷</button>`
-        : !d.blocked && !d.otherUse && !other ? `<button class="primary" data-uatt="${esc(d.busid)}" data-uname="${esc(d.name)}">連接</button>` : '';
-      return `<div class="usbrow${d.blocked ? ' off' : ''}"><span class="usbname">${esc(d.name)}<small>${state}</small></span>${btn}</div>`;
+      const state = att ? T(`已接到這台`, 'Connected here') : d.blocked ? T('不能分享', "Can't be shared") : d.otherUse ? T('被其他程式使用中', 'In use by another program') : other ? T(`${esc(d.client)} 使用中`, `In use by ${esc(d.client)}`) : '';
+      const btn = att ? `<button data-udet="${esc(d.busid)}">${T('中斷', 'Disconnect')}</button>`
+        : !d.blocked && !d.otherUse && !other ? `<button class="primary" data-uatt="${esc(d.busid)}" data-uname="${esc(d.name)}">${T('連接', 'Connect')}</button>` : '';
+      return `<div class="usbrow${d.blocked ? ' off' : ''}"><span class="usbname">${esc(trServer(d.name))}<small>${state}</small></span>${btn}</div>`;
     }).join('');
     $('usbList').querySelectorAll('[data-uatt]').forEach((b) => (b.onclick = async () => {
       busy(true);
       try {
         if (!st.installed.client || !st.installed.task) {
-          if (!confirm('第一次使用要在這台安裝 USB 橋接元件（usbip-win2，開源、驅動有微軟簽章），需要按一次「是」。\n\n安裝時這台所有 USB 3.0 的裝置會斷線一兩秒再自動接回（包括鍵盤滑鼠），請先存好檔案、離開遊戲中的重要操作。\n\n要安裝嗎？')) { busy(false); return; }
+          if (!confirm(T('第一次使用要在這台安裝 USB 橋接元件（usbip-win2，開源、驅動有微軟簽章），需要按一次「是」。\n\n安裝時這台所有 USB 3.0 的裝置會斷線一兩秒再自動接回（包括鍵盤滑鼠），請先存好檔案、離開遊戲中的重要操作。\n\n要安裝嗎？', "The first time, this computer needs the USB bridge components (usbip-win2, open source, with a Microsoft-signed driver). You'll need to press Yes once.\n\nWhile installing, every USB 3.0 device on this computer disconnects for a second or two and then reconnects (keyboard and mouse included). Save your files and finish anything important in your game first.\n\nInstall now?"))) { busy(false); return; }
           await request({ type: 'usbInstall', parts: ['client'] }, 'usb-installed');
         }
         await request({ type: 'usbAttach', host, busid: b.dataset.uatt, name: b.dataset.uname }, 'usb-attached');
-        $('usbMsg').textContent = `已連接「${b.dataset.uname}」：這台會像剛插上一樣出現這個裝置。`;
+        $('usbMsg').textContent = T(`已連接「${b.dataset.uname}」：這台會像剛插上一樣出現這個裝置。`, `Connected "${trServer(b.dataset.uname)}": it shows up on this computer as if it were just plugged in.`);
       } catch (e) { $('usbMsg').textContent = e.message; }
       await load(); busy(false);
     }));
     $('usbList').querySelectorAll('[data-udet]').forEach((b) => (b.onclick = async () => {
       busy(true);
-      try { await request({ type: 'usbDetach', host, busid: b.dataset.udet }, 'usb-detached'); $('usbMsg').textContent = '已中斷，裝置還給那台了。'; }
+      try { await request({ type: 'usbDetach', host, busid: b.dataset.udet }, 'usb-detached'); $('usbMsg').textContent = T('已中斷，裝置還給那台了。', 'Disconnected. The device is back on that computer.'); }
       catch (e) { $('usbMsg').textContent = e.message; }
       await load(); busy(false);
     }));
@@ -1087,42 +1134,42 @@ async function usbDialog(host, name) {
 }
 
 async function hqWatch(host, name, device) {
-  openDialog(`<h3>高畫質：${esc(name)}</h3>
-    <p class="muted">看那台電腦的整個螢幕，60fps、畫質高、延遲低。同一個區網會直接連，不在同一個區網就透過 Tailscale。</p>
-    <p id="hqMsg">準備中…</p>
+  openDialog(`<h3>${T('高畫質：', 'High quality: ')}${esc(name)}</h3>
+    <p class="muted">${T('看那台電腦的整個螢幕，60fps、畫質高、延遲低。同一個區網會直接連，不在同一個區網就透過 Tailscale。', "Watch that computer's whole screen at 60fps, in high quality with low latency. Connects directly on the same local network, otherwise through Tailscale.")}</p>
+    <p id="hqMsg">${T('準備中…', 'Getting ready…')}</p>
     <div id="hqNote" class="hqnote" hidden></div>
-    <div class="row"><button id="hqClose">關閉</button></div>`);
+    <div class="row"><button id="hqClose">${T('關閉', 'Close')}</button></div>`);
   $('hqClose').onclick = () => dlg.close();
   // 這台沒有 Tailscale：先說明在外面要怎麼用（不影響區網）
   request({ type: 'tailscaleStatus' }, 'tailscale').then((t) => {
     if (t.running || !$('hqNote')) return;
     $('hqNote').hidden = false;
     $('hqNote').innerHTML = t.installed
-      ? '不在同一個區網時要用 Tailscale：這台已經安裝，但還沒登入或沒有連線。打開 Tailscale 登入，兩台要用同一個帳號。'
-      : '不在同一個區網時，兩台都要安裝 <a href="https://tailscale.com/download/windows" target="_blank" rel="noopener">Tailscale</a>（個人使用免費），並登入同一個帳號。在同一個區網不需要。';
+      ? T('不在同一個區網時要用 Tailscale：這台已經安裝，但還沒登入或沒有連線。打開 Tailscale 登入，兩台要用同一個帳號。', "Off the local network you need Tailscale: it's installed here but isn't signed in or connected. Open Tailscale and sign in with the same account on both computers.")
+      : T('不在同一個區網時，兩台都要安裝 <a href="https://tailscale.com/download/windows" target="_blank" rel="noopener">Tailscale</a>（個人使用免費），並登入同一個帳號。在同一個區網不需要。', 'Off the local network, both computers need <a href="https://tailscale.com/download/windows" target="_blank" rel="noopener">Tailscale</a> (free for personal use) signed in to the same account. Not needed on the same local network.');
   }).catch(() => {});
   try {
     const r = await request({ type: 'hqWatch', host, device, embed: window.e2lEmbed || 0 }, 'hq-started');
     // 畫面嵌在這個視窗裡：對話框關掉，串流結束就回到控制台
     if (r.embedded) return dlg.close();
-    if ($('hqMsg')) $('hqMsg').innerHTML = `已經開始串流（${esc(r.resolution)}、${r.fps || 60} fps、${r.mbps} Mbps）。<br><b>滑鼠移到畫面最上面會出現工具列</b>：切換滑鼠模式、顯示游標、全螢幕、畫質資訊、結束。<br>快捷鍵：Ctrl＋Alt＋Shift＋Q 結束 · M 切換滑鼠模式 · S 畫質資訊 · X 全螢幕`;
+    if ($('hqMsg')) $('hqMsg').innerHTML = T(`已經開始串流（${esc(r.resolution)}、${r.fps || 60} fps、${r.mbps} Mbps）。<br><b>滑鼠移到畫面最上面會出現工具列</b>：切換滑鼠模式、顯示游標、全螢幕、畫質資訊、結束。<br>快捷鍵：Ctrl＋Alt＋Shift＋Q 結束 · M 切換滑鼠模式 · S 畫質資訊 · X 全螢幕`, `Streaming (${esc(r.resolution)}, ${r.fps || 60} fps, ${r.mbps} Mbps).<br><b>Move the mouse to the top of the screen for the toolbar</b>: mouse mode, show cursor, full screen, stream info, quit.<br>Shortcuts: Ctrl+Alt+Shift+Q quit · M mouse mode · S stream info · X full screen`);
   } catch (e) {
-    if ($('hqMsg')) { $('hqMsg').className = 'err'; $('hqMsg').textContent = '失敗：' + e.message; }
+    if ($('hqMsg')) { $('hqMsg').className = 'err'; $('hqMsg').textContent = T('失敗：', 'Failed: ') + e.message; }
   }
 }
 
 // ---------- 電腦螢幕：個別視窗、系統管理員模式 ----------
 async function windowPicker(k, canShare) {
-  openDialog(`<h3>觀看個別視窗</h3><p class="muted">讀取${esc(k.hostName || '')}的視窗…</p>`);
+  openDialog(`<h3>${T('觀看個別視窗', 'Watch a single window')}</h3><p class="muted">${T(`讀取${esc(k.hostName || '')}的視窗…`, `Loading windows${k.hostName ? ' on ' + esc(k.hostName) : ''}…`)}</p>`);
   let r;
   try { r = await request({ type: 'windowList', host: k.host }, 'windows'); }
-  catch (e) { dlg.close(); return alert(`讀取視窗失敗：${e.message}`); }
+  catch (e) { dlg.close(); return alert(T(`讀取視窗失敗：${e.message}`, `Couldn't load the windows: ${e.message}`)); }
   const rows = r.windows.map((w, i) => `<div class="winrow"><button data-i="${i}"><b>${esc(w.title)}</b>
-    <span class="muted">${esc(w.exe)} · ${w.minimized ? '縮到最小（觀看時會還原）' : `${w.width}×${w.height}`}${w.elevated ? ' · 系統管理員權限' : ''}</span></button>${canShare && w.shareId ? `<button class="wshare" data-s="${i}" title="分享這個視窗給好友或用連結分享">分享</button>` : ''}</div>`).join('');
-  openDialog(`<h3>觀看個別視窗</h3>
-    <p class="muted">只傳這個視窗的畫面，被其他視窗擋住也看得到。按滑鼠或鍵盤時，會先把它拉到最前面。</p>
-    <div class="winlist">${rows || '<p class="muted">沒有可以觀看的視窗</p>'}</div>
-    <div class="row"><button id="wpClose">關閉</button></div>`);
+    <span class="muted">${esc(w.exe)} · ${w.minimized ? T('縮到最小（觀看時會還原）', 'Minimized (restored when watching)') : `${w.width}×${w.height}`}${w.elevated ? T(' · 系統管理員權限', ' · Administrator') : ''}</span></button>${canShare && w.shareId ? `<button class="wshare" data-s="${i}" title="${T('分享這個視窗給好友或用連結分享', 'Share this window with a friend or by link')}">${T('分享', 'Share')}</button>` : ''}</div>`).join('');
+  openDialog(`<h3>${T('觀看個別視窗', 'Watch a single window')}</h3>
+    <p class="muted">${T('只傳這個視窗的畫面，被其他視窗擋住也看得到。按滑鼠或鍵盤時，會先把它拉到最前面。', 'Sends only this window, even when other windows cover it. Clicking or typing brings it to the front first.')}</p>
+    <div class="winlist">${rows || `<p class="muted">${T('沒有可以觀看的視窗', 'No windows to watch')}</p>`}</div>
+    <div class="row"><button id="wpClose">${T('關閉', 'Close')}</button></div>`);
   $('wpClose').onclick = () => dlg.close();
   dlg.querySelectorAll('[data-i]').forEach((b) => (b.onclick = () => {
     const w = r.windows[b.dataset.i];
@@ -1137,22 +1184,22 @@ async function windowPicker(k, canShare) {
 
 async function elevationDialog(k) {
   const here = k.host === selfHost && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  openDialog('<h3>系統管理員模式</h3><p class="muted">讀取中…</p>');
+  openDialog(`<h3>${T('系統管理員模式', 'Administrator mode')}</h3><p class="muted">${T('讀取中…', 'Loading…')}</p>`);
   let st;
   try { st = await request({ type: 'desktopElevation', host: k.host }, 'desktop-elevation'); }
   catch (e) { dlg.close(); return alert(e.message); }
-  openDialog(`<h3>系統管理員模式</h3>
-    <p>雷電模擬器這類程式是用系統管理員權限執行的，Windows 不讓一般程式操作它們：遠端點到這種視窗之後，滑鼠鍵盤就沒反應了。</p>
-    <p>開啟後，Easy2Link 會建立一個最高權限的排程工作，觀看電腦螢幕或視窗時改用它擷取和操作，就能操作這些程式（Windows 的 UAC 確認畫面仍然無法操作）。</p>
-    <p class="err">⚠ 開啟後，能遠端操作這台電腦的人（群組成員、你分享「可以操作」的人）也能操作系統管理員權限的程式。</p>
-    <p class="muted">只有這台電腦上的 Easy2Link 能使用這個權限，其他程式無法借用。</p>
-    <p>${esc(k.hostName || '')}目前：<b>${st.on ? (st.stale ? '需要重新確認' : '已開啟') : '未開啟'}</b></p>
-    ${st.on && st.stale ? '<p class="err">Easy2Link 更新了（或是從舊版開啟的），為了安全要再確認一次才會繼續使用系統管理員模式；確認前會用一般模式。</p>' : ''}
-    ${here ? '<p class="muted">按下按鈕後 Windows 會跳出確認視窗，要在這台電腦前按「是」。正在觀看的畫面，重新開啟後才會套用。</p>' : `<p class="muted">Windows 的確認視窗只能在那台電腦前按，請到「${esc(k.hostName || '那台電腦')}」打開 Easy2Link 控制台（雙擊工作列右下角的圖示），在「電腦螢幕」卡片的「⋯」開啟。</p>`}
-    <div class="row"><button id="elClose">關閉</button>${here && st.on ? '<button id="elOff" class="danger">關閉系統管理員模式</button>' : ''}${here && (!st.on || st.stale) ? `<button id="elOn" class="primary">${st.on ? '重新確認' : '開啟系統管理員模式'}</button>` : ''}</div>`);
+  openDialog(`<h3>${T('系統管理員模式', 'Administrator mode')}</h3>
+    <p>${T('雷電模擬器這類程式是用系統管理員權限執行的，Windows 不讓一般程式操作它們：遠端點到這種視窗之後，滑鼠鍵盤就沒反應了。', "Programs like LDPlayer run as administrator, and Windows doesn't let normal programs control them: once you click such a window remotely, the mouse and keyboard stop responding.")}</p>
+    <p>${T('開啟後，Easy2Link 會建立一個最高權限的排程工作，觀看電腦螢幕或視窗時改用它擷取和操作，就能操作這些程式（Windows 的 UAC 確認畫面仍然無法操作）。', "When it's on, Easy2Link creates a scheduled task with the highest privileges and uses it to capture and control computer screens and windows, so these programs can be controlled (Windows UAC prompts still can't).")}</p>
+    <p class="err">${T('⚠ 開啟後，能遠端操作這台電腦的人（群組成員、你分享「可以操作」的人）也能操作系統管理員權限的程式。', '⚠ When it\'s on, anyone who can control this computer remotely (group members, and people you shared with "Can control") can also control administrator programs.')}</p>
+    <p class="muted">${T('只有這台電腦上的 Easy2Link 能使用這個權限，其他程式無法借用。', "Only Easy2Link on this computer can use this permission. Other programs can't borrow it.")}</p>
+    <p>${T(`${esc(k.hostName || '')}目前：`, `${k.hostName ? esc(k.hostName) + ' now: ' : 'Now: '}`)}<b>${st.on ? (st.stale ? T('需要重新確認', 'Needs confirming again') : T('已開啟', 'On')) : T('未開啟', 'Off')}</b></p>
+    ${st.on && st.stale ? `<p class="err">${T('Easy2Link 更新了（或是從舊版開啟的），為了安全要再確認一次才會繼續使用系統管理員模式；確認前會用一般模式。', 'Easy2Link was updated (or this was turned on in an older version). For safety, confirm again to keep using Administrator mode. Until then it uses normal mode.')}</p>` : ''}
+    ${here ? `<p class="muted">${T('按下按鈕後 Windows 會跳出確認視窗，要在這台電腦前按「是」。正在觀看的畫面，重新開啟後才會套用。', "After you press the button, Windows asks for confirmation: press Yes at this computer. Screens you're already watching use it after you open them again.")}</p>` : `<p class="muted">${T(`Windows 的確認視窗只能在那台電腦前按，請到「${esc(k.hostName || '那台電腦')}」打開 Easy2Link 控制台（雙擊工作列右下角的圖示），在「電腦螢幕」卡片的「⋯」開啟。`, `Windows only accepts the confirmation at that computer. Go to ${k.hostName ? `"${esc(k.hostName)}"` : 'that computer'}, open the Easy2Link console (double-click the tray icon at the bottom right of the taskbar) and turn it on from the ⋯ menu on the Computer screen card.`)}</p>`}
+    <div class="row"><button id="elClose">${T('關閉', 'Close')}</button>${here && st.on ? `<button id="elOff" class="danger">${T('關閉系統管理員模式', 'Turn off Administrator mode')}</button>` : ''}${here && (!st.on || st.stale) ? `<button id="elOn" class="primary">${st.on ? T('重新確認', 'Confirm again') : T('開啟系統管理員模式', 'Turn on Administrator mode')}</button>` : ''}</div>`);
   $('elClose').onclick = () => dlg.close();
   const set = (btn, on) => btn && (btn.onclick = async () => {
-    btn.disabled = true; btn.textContent = '請在 Windows 的確認視窗按「是」…';
+    btn.disabled = true; btn.textContent = T('請在 Windows 的確認視窗按「是」…', 'Press Yes in the Windows prompt…');
     try { await request({ type: 'desktopElevationSet', on }, 'desktop-elevation'); elevationDialog(k); }
     catch (e) { alert(e.message); elevationDialog(k); }
   });
@@ -1164,8 +1211,9 @@ function deskBlocked(m) {
   if (m.app) {
     blockedShown = true;
     $('vstatus').hidden = false;
-    $('vstatus').textContent = `「${m.app}」是用系統管理員權限執行的，Windows 不讓遠端操作它（滑鼠鍵盤會沒反應）。
-請在那台電腦的控制台，從「電腦螢幕」卡片的「⋯」開啟「系統管理員模式」。`;
+    $('vstatus').textContent = T(`「${m.app}」是用系統管理員權限執行的，Windows 不讓遠端操作它（滑鼠鍵盤會沒反應）。
+請在那台電腦的控制台，從「電腦螢幕」卡片的「⋯」開啟「系統管理員模式」。`, `"${trServer(m.app)}" runs as administrator, so Windows doesn't allow controlling it remotely (the mouse and keyboard won't respond).
+In that computer's console, turn on Administrator mode from the ⋯ menu on the Computer screen card.`);
   } else if (blockedShown) {
     blockedShown = false;
     $('vstatus').hidden = true;
@@ -1184,20 +1232,20 @@ async function loadMonitors(k) {
   try { r = await request({ type: 'monitorList', host: k.host }, 'monitors'); } catch { return; }
   if (current !== k || r.monitors.length < 2) return;
   const now = k.device === 'desktop' ? (r.monitors.find((m) => m.primary) || r.monitors[0]).id : k.device;
-  sel.innerHTML = r.monitors.map((m) => `<option value="${m.id}" title="${m.primary ? '主螢幕 · ' : ''}${m.width}×${m.height}"${m.id === now ? ' selected' : ''}>螢幕${m.index + 1}</option>`).join('');
+  sel.innerHTML = r.monitors.map((m) => `<option value="${m.id}" data-n="${m.index + 1}" title="${m.primary ? T('主螢幕 · ', 'Main screen · ') : ''}${m.width}×${m.height}"${m.id === now ? ' selected' : ''}>${T(`螢幕${m.index + 1}`, `#${m.index + 1}`)}</option>`).join('');
   sel.hidden = false;
 }
 $('monSel').onchange = () => {
   if (!current) return;
   const opt = $('monSel').selectedOptions[0];
-  watch({ ...current, device: $('monSel').value, name: `電腦螢幕 ${opt.textContent.replace('螢幕', '')}` });
+  watch({ ...current, device: $('monSel').value, name: T(`電腦螢幕 ${opt.textContent.replace('螢幕', '')}`, `Computer screen ${opt.dataset.n}`) });
   focusViewer();
 };
 /** 每個畫面一個視窗；同一個畫面已經開著就跳到那個視窗（Easy2Link 視窗由圖示程式處理，瀏覽器用視窗名稱）。 */
 function openWindow(k) {
   const v = JSON.stringify({ host: k.host, device: k.device, name: k.name, hostName: k.hostName || '' });
   const w = window.open(`${location.origin}/?view=${encodeURIComponent(v)}`, 'e2l-' + `${k.host}|${k.device}`.replace(/[^\w-]/g, '_'), 'popup,width=1000,height=640');
-  if (!w && !window.chrome?.webview) alert('瀏覽器擋住了新視窗，請允許這個網頁開啟彈出式視窗。');
+  if (!w && !window.chrome?.webview) alert(T('瀏覽器擋住了新視窗，請允許這個網頁開啟彈出式視窗。', 'The browser blocked the new window. Allow pop-ups for this page.'));
 }
 const TITLE = document.title;
 // 每個畫面各記各的畫質和每秒格數；還沒設定過的畫面用上次選的
@@ -1213,31 +1261,31 @@ function watch(k) {
   current = k;
   loadPic(k);
   $('popBtn').hidden = !!viewK || !!guestToken;
-  document.title = viewK ? `${k.name}${k.hostName ? ' · ' + k.hostName : ''}` : TITLE;
+  document.title = viewK ? `${trServer(k.name)}${k.hostName ? ' · ' + k.hostName : ''}` : TITLE;
   liveStopAll();
   blockedShown = false;
   setDesktopMode(isDesktopLikeId(k.device));
   closeMenu();
   $('viewer').classList.add('show');
   focusViewer();
-  $('vname').textContent = k.name;
+  $('vname').textContent = trServer(k.name);
   $('vhost').textContent = k.hostName || '';
   $('vmetrics').textContent = '';
   $('vstatus').hidden = false;
-  $('vstatus').textContent = `${k.name}：啟動畫面擷取…`;
+  $('vstatus').textContent = T(`${k.name}：啟動畫面擷取…`, `${trServer(k.name)}: starting screen capture…`);
   $('vfoot').style.opacity = 1;
   setTimeout(() => ($('vfoot').style.opacity = 0), 6000);
   send({ type: 'watch', host: k.host, device: k.device, quality: $('quality').value, fps: Number($('fps').value) });
   loadMonitors(k);
 }
 // 900p 以上模擬器編碼來不及做 60fps（會越來越延遲），只開放 30fps；電腦螢幕全部在顯示卡上處理，每種畫質都可以 60fps
-const EMU_LABELS = { original: '原始（24fps）', 1080: '1080p（24fps）' };
+const EMU_LABELS = { original: T('原始（24fps）', 'Original (24fps)'), 1080: T('1080p（24fps）', '1080p (24fps)') };
 function setDesktopMode(on) {
   desktopMode = on;
   $('viewer').classList.toggle('desktop', on);
-  $('quality').querySelector('[value="original"]').textContent = on ? '原始' : EMU_LABELS.original;
+  $('quality').querySelector('[value="original"]').textContent = on ? T('原始', 'Original') : EMU_LABELS.original;
   $('quality').querySelector('[value="1080"]').textContent = on ? '1080p' : EMU_LABELS[1080];
-  $('vfoot').textContent = on ? '滑鼠、鍵盤直接操作這台電腦 · 可以拖檔案進來 · Ctrl+W 關閉' : 'Esc＝返回 · 沒有映射的鍵會直接打字 · 可以拖檔案進來';
+  $('vfoot').textContent = on ? T('滑鼠、鍵盤直接操作這台電腦 · 可以拖檔案進來 · Ctrl+W 關閉', 'Mouse and keyboard control this computer directly · You can drag files in · Ctrl+W closes') : T('Esc＝返回 · 沒有映射的鍵會直接打字 · 可以拖檔案進來', 'Esc = back · Unmapped keys type directly · You can drag files in');
   syncFps();
 }
 function syncFps() {
@@ -1286,10 +1334,10 @@ const canH264 = () => {
 };
 function noPictureHelp() {
   const ff = /firefox/i.test(navigator.userAgent);
-  return (canH264() ? '連上了但沒有收到畫面。' : '這個瀏覽器不能播放 H.264 影像，所以畫面是黑的。') +
+  return (canH264() ? T('連上了但沒有收到畫面。', 'Connected, but no picture is coming through.') : T('這個瀏覽器不能播放 H.264 影像，所以畫面是黑的。', "This browser can't play H.264 video, so the screen is black.")) +
     (ff
-      ? '\nFirefox：網址列輸入 about:addons →「外掛程式」→ OpenH264 選「永遠啟用」，等一分鐘後重開觀看；\n或改用 Chrome／Chromium（Ubuntu：sudo snap install chromium）。'
-      : '\n請改用 Chrome、Chromium 或 Edge 再試一次。');
+      ? T('\nFirefox：網址列輸入 about:addons →「外掛程式」→ OpenH264 選「永遠啟用」，等一分鐘後重開觀看；\n或改用 Chrome／Chromium（Ubuntu：sudo snap install chromium）。', '\nFirefox: go to about:addons → Plugins → OpenH264, choose Always Activate, wait a minute and watch again;\nor use Chrome or Chromium instead (Ubuntu: sudo snap install chromium).')
+      : T('\n請改用 Chrome、Chromium 或 Edge 再試一次。', '\nTry again in Chrome, Chromium or Edge.'));
 }
 function checkPicture(conn) {
   setTimeout(() => {
@@ -1312,7 +1360,7 @@ async function answer(m) {
     if (current?.host === selfHost && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
       $('v').muted = true;
       $('soundBtn').querySelector('svg').innerHTML = SOUND_OFF;
-      $('soundBtn').title = '開啟聲音（在同一台電腦上會有回音）';
+      $('soundBtn').title = T('開啟聲音（在同一台電腦上會有回音）', 'Turn on sound (echoes on the same computer)');
     }
   } else $('v').muted = true;
   pc?.close();
@@ -1337,7 +1385,7 @@ async function answer(m) {
   };
   pc.onconnectionstatechange = () => {
     const s = pc.connectionState;
-    $('vstatus').textContent = s === 'connected' ? (viewOnly ? '只能觀看' : '') : s === 'failed' ? '無法直接連線：目前的網路不允許點對點連線' : s === 'connecting' ? '建立連線…' : s;
+    $('vstatus').textContent = s === 'connected' ? (viewOnly ? T('只能觀看', 'View only') : '') : s === 'failed' ? T('無法直接連線：目前的網路不允許點對點連線', "Can't connect directly: this network doesn't allow peer-to-peer connections") : s === 'connecting' ? T('建立連線…', 'Connecting…') : s;
     $('vstatus').hidden = s === 'connected' && !viewOnly;
     if (s === 'connected') { startStats(); checkPicture(pc); }
   };
@@ -1416,7 +1464,7 @@ function syncSound() {
   const muted = localStorage.getItem('emuremote.muted') === '1';
   $('v').muted = muted;
   $('soundBtn').querySelector('svg').innerHTML = muted ? SOUND_OFF : SOUND_ON;
-  $('soundBtn').title = muted ? '開啟聲音' : '靜音';
+  $('soundBtn').title = muted ? T('開啟聲音', 'Turn on sound') : T('靜音', 'Mute');
 }
 $('soundBtn').onclick = () => {
   localStorage.setItem('emuremote.muted', localStorage.getItem('emuremote.muted') === '1' ? '0' : '1');
@@ -1436,7 +1484,7 @@ $('shotBtn').onclick = () => {
   a.download = `${current?.name || 'Easy2Link'}-${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.png`;
   a.href = c.toDataURL('image/png');
   a.click();
-  hint('已存到下載資料夾');
+  hint(T('已存到下載資料夾', 'Saved to Downloads'));
 };
 
 const v = $('v');
@@ -1530,7 +1578,7 @@ function gotClip(s) {
   if (typeof s !== 'string' || !s) return;
   lastClip = s;
   if (!navigator.clipboard?.writeText) return;
-  navigator.clipboard.writeText(s).then(() => hint('已複製那台電腦的文字，可以直接貼上')).catch(() => {});
+  navigator.clipboard.writeText(s).then(() => hint(T('已複製那台電腦的文字，可以直接貼上', 'Copied text from that computer. You can paste it now'))).catch(() => {});
 }
 
 // ---------- 視窗之間傳檔案 ----------
@@ -1539,7 +1587,7 @@ function gotClip(s) {
 const FILE_KEY = 'easy2link.fileClip';
 const canFiles = () => !viewOnly && current && !String(current.host || '').startsWith('friend:') && ['admin', 'member'].includes(me.role);
 const sizeText = (n) => (n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + ' GB' : n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
-const oldHint = (e) => (/逾時/.test(e.message) ? '那台電腦沒有回應（Easy2Link 要 0.9.51 以上）' : e.message);
+const oldHint = (e) => (/逾時/.test(e.raw || e.message) ? T('那台電腦沒有回應（Easy2Link 要 0.9.51 以上）', "That computer didn't respond (it needs Easy2Link 0.9.51 or later)") : trServer(e.message));
 let fileTimer = null;
 function fileBox(html, buttons = [], hideAfter = 0) {
   clearTimeout(fileTimer);
@@ -1555,15 +1603,15 @@ async function copyFiles() {
   const k = current;
   await new Promise((r) => setTimeout(r, 400)); // 等那台電腦把檔案放進剪貼簿
   let clip;
-  try { clip = (await request({ type: 'fileClip', host: k.host }, 'file-clip')).clip; } catch (e) { if (!/逾時/.test(e.message)) hint(e.message); return; }
+  try { clip = (await request({ type: 'fileClip', host: k.host }, 'file-clip')).clip; } catch (e) { if (!/逾時/.test(e.raw || e.message)) hint(e.message); return; }
   if (!clip || current !== k) return; // 複製的不是檔案
-  const what = `「${clip.names[0]}」${clip.items > 1 ? `等 ${clip.items} 個項目` : ''}`;
-  const mark = `Easy2Link 檔案：${what}，來自「${k.hostName}」 #${clip.offer.slice(0, 6)}`;
+  const what = T(`「${clip.names[0]}」${clip.items > 1 ? `等 ${clip.items} 個項目` : ''}`, `"${clip.names[0]}"${clip.items > 1 ? ` and ${clip.items - 1} more` : ''}`);
+  const mark = T(`Easy2Link 檔案：${what}，來自「${k.hostName}」 #${clip.offer.slice(0, 6)}`, `Easy2Link files: ${what}, from "${k.hostName}" #${clip.offer.slice(0, 6)}`);
   localStorage.setItem(FILE_KEY, JSON.stringify({ mark, offer: clip.offer, host: k.host }));
-  try { await navigator.clipboard.writeText(mark); } catch { return hint('複製檔案失敗：請先點一下畫面再按 Ctrl+C'); }
-  const buttons = [['關閉', hideFileBox]];
-  if (me.local && k.host !== selfHost) buttons.push(['存到這台電腦', () => startFiles({ host: selfHost || me.id, to: 'downloads', offer: clip.offer, from: k.host }, null, '這台電腦')]);
-  fileBox(`已複製 ${esc(what)}（${sizeText(clip.size)}）<br>到另一個視窗按 <b>Ctrl+V</b> 就會傳過去`, buttons, 12000);
+  try { await navigator.clipboard.writeText(mark); } catch { return hint(T('複製檔案失敗：請先點一下畫面再按 Ctrl+C', "Couldn't copy the files: click the screen first, then press Ctrl+C")); }
+  const buttons = [[T('關閉', 'Close'), hideFileBox]];
+  if (me.local && k.host !== selfHost) buttons.push([T('存到這台電腦', 'Save to this computer'), () => startFiles({ host: selfHost || me.id, to: 'downloads', offer: clip.offer, from: k.host }, null, T('這台電腦', 'this computer'))]);
+  fileBox(T(`已複製 ${esc(what)}（${sizeText(clip.size)}）<br>到另一個視窗按 <b>Ctrl+V</b> 就會傳過去`, `Copied ${esc(what)} (${sizeText(clip.size)})<br>Press <b>Ctrl+V</b> in another window to send it there`), buttons, 12000);
 }
 let delivered = ''; // 已經送到這個視窗的電腦、放進它剪貼簿的那一份：再按 Ctrl+V 就是單純貼上
 /** Ctrl+V 的內容是檔案就處理掉，回傳 true。 */
@@ -1581,8 +1629,8 @@ function pasteFiles(text, list) {
   const after = desktopMode ? (ms) => {
     delivered = sig;
     // 很快就傳完：直接貼上。傳比較久的話使用者可能已經點到別的地方，請他再按一次
-    if (ms < 6000 && current === k && document.hasFocus()) { pressPaste(); fileBox('已貼上', [], 2500); }
-    else fileBox('檔案已經傳到，請點要放的資料夾，<b>再按一次 Ctrl+V</b> 貼上', [['關閉', hideFileBox]], 60000);
+    if (ms < 6000 && current === k && document.hasFocus()) { pressPaste(); fileBox(T('已貼上', 'Pasted'), [], 2500); }
+    else fileBox(T('檔案已經傳到，請點要放的資料夾，<b>再按一次 Ctrl+V</b> 貼上', 'The files have arrived. Click the folder you want and <b>press Ctrl+V again</b> to paste'), [[T('關閉', 'Close'), hideFileBox]], 60000);
   } : null;
   if (isMark) startFiles({ ...body, offer: c.offer, from: c.host }, null, k.hostName || k.name, after);
   else startFiles(body, list.map((f) => ({ rel: f.name, file: f })), k.hostName || k.name, after);
@@ -1602,17 +1650,17 @@ function upload(host, id, i, file, signal) {
 let fileRun = false;
 /** up：要從這台上傳的 [{ rel, file }]；沒有的話是收的那台自己去拿。 */
 async function startFiles(body, up, who, after) {
-  if (fileRun) return hint('還在傳上一批檔案，請等它傳完');
+  if (fileRun) return hint(T('還在傳上一批檔案，請等它傳完', 'Still sending the previous files. Wait for them to finish'));
   fileRun = true;
   const t0 = Date.now(), abort = new AbortController();
   let job;
   const poll = (type = 'fileJob') => request({ type, host: body.host, id: job.id }, 'file-job').then((r) => (job = r.job));
   const show = () => {
     const pct = job.total ? Math.floor((job.done / job.total) * 100) : 100;
-    fileBox(`傳到「${esc(who)}」… ${job.count} 個檔案，${sizeText(job.done)}／${sizeText(job.total)}<div class="bar"><i style="width:${pct}%"></i></div>`, [['取消', () => { abort.abort(); poll('fileCancel').catch(() => {}); }]]);
+    fileBox(T(`傳到「${esc(who)}」… ${job.count} 個檔案，${sizeText(job.done)}／${sizeText(job.total)}`, `Sending to "${esc(trServer(who))}"… ${plural(job.count, 'file')}, ${sizeText(job.done)} / ${sizeText(job.total)}`) + `<div class="bar"><i style="width:${pct}%"></i></div>`, [[T('取消', 'Cancel'), () => { abort.abort(); poll('fileCancel').catch(() => {}); }]]);
   };
   try {
-    fileBox(`準備傳到「${esc(who)}」…`);
+    fileBox(T(`準備傳到「${esc(who)}」…`, `Getting ready to send to "${esc(trServer(who))}"…`));
     job = (await request({ type: 'fileStart', ...body, ...(up ? { files: up.map((f) => ({ rel: f.rel, size: f.file.size })) } : {}) }, 'file-job')).job;
     let upErr = null;
     if (up) (async () => { for (let i = 0; i < up.length; i++) await upload(body.host, job.id, i, up[i].file, abort.signal); })().catch((e) => (upErr = e));
@@ -1622,12 +1670,12 @@ async function startFiles(body, up, who, after) {
       if (Date.now() - t0 > 700 && job.state === 'receiving') show();
       if (upErr && job.state === 'receiving') await poll('fileCancel');
     }
-    if (job.state === 'cancelled') { if (upErr && !abort.signal.aborted) throw upErr; return fileBox('已取消', [], 3000); }
-    if (job.state !== 'done') throw new Error(job.error || '傳送失敗');
+    if (job.state === 'cancelled') { if (upErr && !abort.signal.aborted) throw upErr; return fileBox(T('已取消', 'Canceled'), [], 3000); }
+    if (job.state !== 'done') throw job.error ? srvError(job.error) : new Error(T('傳送失敗', 'Transfer failed'));
     if (after) after(Date.now() - t0);
-    else fileBox(`已傳到「${esc(who)}」${job.to === 'emu' ? '的 Download 資料夾' : job.dir ? `：<br><code>${esc(job.dir)}</code>` : ''}`, [['關閉', hideFileBox]], 15000);
+    else fileBox(T(`已傳到「${esc(who)}」${job.to === 'emu' ? '的 Download 資料夾' : job.dir ? `：<br><code>${esc(job.dir)}</code>` : ''}`, `Sent to ${job.to === 'emu' ? `the Download folder on "${esc(trServer(who))}"` : `"${esc(trServer(who))}"${job.dir ? `:<br><code>${esc(job.dir)}</code>` : ''}`}`), [[T('關閉', 'Close'), hideFileBox]], 15000);
   } catch (e) {
-    fileBox(`<span class="err">傳送失敗：${esc(oldHint(e))}</span>`, [['關閉', hideFileBox]], 20000);
+    fileBox(`<span class="err">${T('傳送失敗：', 'Transfer failed: ')}${esc(oldHint(e))}</span>`, [[T('關閉', 'Close'), hideFileBox]], 20000);
   } finally { fileRun = false; }
 }
 // 從這台拖檔案、資料夾進畫面
@@ -1655,7 +1703,7 @@ document.addEventListener('dragenter', (e) => {
   e.preventDefault();
   if (!$('viewer').classList.contains('show')) return;
   dragDepth++;
-  $('drop').innerHTML = canFiles() ? `<div>放開就傳到「${esc((desktopMode ? current.hostName : '') || current.name)}」<br><span style="font-weight:400;font-size:13px">存到${desktopMode ? '那台電腦的「下載\\Easy2Link」' : '模擬器的 Download 資料夾'}</span></div>` : '這個畫面不能傳檔案';
+  $('drop').innerHTML = canFiles() ? T(`<div>放開就傳到「${esc((desktopMode ? current.hostName : '') || current.name)}」<br><span style="font-weight:400;font-size:13px">存到${desktopMode ? '那台電腦的「下載\\Easy2Link」' : '模擬器的 Download 資料夾'}</span></div>`, `<div>Drop to send to "${esc(trServer((desktopMode ? current.hostName : '') || current.name))}"<br><span style="font-weight:400;font-size:13px">Saved to ${desktopMode ? 'Downloads\\Easy2Link on that computer' : "the emulator's Download folder"}</span></div>`) : T('這個畫面不能傳檔案', "Files can't be sent to this screen");
   $('drop').hidden = false;
 });
 document.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = $('viewer').classList.contains('show') && canFiles() ? 'copy' : 'none'; } });
@@ -1667,8 +1715,8 @@ document.addEventListener('drop', async (e) => {
   if (!$('viewer').classList.contains('show') || !canFiles()) return;
   const k = current, to = desktopMode ? 'downloads' : 'emu';
   let up;
-  try { up = await dropped(e.dataTransfer); } catch { return hint('讀不到拖進來的檔案'); }
-  if (!up.length) return hint('資料夾裡沒有檔案');
+  try { up = await dropped(e.dataTransfer); } catch { return hint(T('讀不到拖進來的檔案', "Couldn't read the dropped files")); }
+  if (!up.length) return hint(T('資料夾裡沒有檔案', 'The folder has no files'));
   startFiles({ host: k.host, to, ...(to === 'emu' ? { device: k.device } : {}) }, up, (desktopMode ? k.hostName : '') || k.name);
 });
 const releaseDeskKeys = () => { for (const k of deskHeld) ctl({ t: 'vk', a: 1, k }); deskHeld.clear(); };
@@ -1691,9 +1739,10 @@ function onDcMessage(m) {
 }
 function kmUi(announce) {
   $('kmBtn').classList.toggle('on', !!keymap && kmOn);
-  $('kmBtn').title = keymap ? `鍵盤映射：${keymap.name}（${kmOn ? '開' : '關'}，F1 切換）` : '這個遊戲在雷電裡沒有設定按鍵映射，鍵盤會直接打字';
-  if (announce) hint(keymap ? `已套用雷電按鍵映射：${keymap.name}（${keymap.items.length} 鍵）${kmOn ? '' : '　目前關閉'}${keymap.skipped ? `，${keymap.skipped} 個巨集按鍵不支援` : ''}` : '鍵盤直接輸入到模擬器', !!keymap);
+  $('kmBtn').title = keymap ? T(`鍵盤映射：${keymap.name}（${kmOn ? '開' : '關'}，F1 切換）`, `Key mapping: ${keymap.name} (${kmOn ? 'on' : 'off'}, F1 toggles)`) : NO_KEYMAP;
+  if (announce) hint(keymap ? T(`已套用雷電按鍵映射：${keymap.name}（${keymap.items.length} 鍵）${kmOn ? '' : '　目前關閉'}${keymap.skipped ? `，${keymap.skipped} 個巨集按鍵不支援` : ''}`, `LDPlayer key mapping on: ${keymap.name} (${plural(keymap.items.length, 'key')})${kmOn ? '' : ', currently off'}${keymap.skipped ? `, ${keymap.skipped} macro keys not supported` : ''}`) : T('鍵盤直接輸入到模擬器', 'The keyboard types straight into the emulator'), !!keymap);
 }
+const NO_KEYMAP = T('這個遊戲在雷電裡沒有設定按鍵映射，鍵盤會直接打字', 'This game has no key mapping in LDPlayer, so the keyboard types directly');
 let hintTimer;
 function hint(text, f1) {
   const h = $('kmHint');
@@ -1702,7 +1751,7 @@ function hint(text, f1) {
   clearTimeout(hintTimer); hintTimer = setTimeout(() => (h.style.opacity = 0), 3500);
 }
 function toggleKeymap() {
-  if (!keymap) return hint('這個遊戲在雷電裡沒有設定按鍵映射，鍵盤會直接打字');
+  if (!keymap) return hint(NO_KEYMAP);
   releaseAllKeys(); kmOn = !kmOn; localStorage.setItem('easy2link.keymap', kmOn ? '1' : '0'); kmUi(true);
 }
 $('kmBtn').onclick = toggleKeymap;
@@ -1882,16 +1931,16 @@ dlg.addEventListener('close', () => clearInterval(pairTimer));
 $('pairBtn').onclick = async () => {
   const p = await request({ type: 'pairStart' }, 'pairing');
   const uri = `easy2link://pair?h=${p.addresses.join(',')}&p=${p.port}&c=${p.code}&n=${p.npub}`;
-  openDialog(`<h3>綁定手機或新電腦</h3>
-    <p class="muted">手機：打開 Easy2Link App，掃描下面的 QR Code。<br>新電腦：在那台電腦的控制台選「加入現有群組」，輸入配對碼。</p>
+  openDialog(`<h3>${T('綁定手機或新電腦', 'Pair a phone or new PC')}</h3>
+    <p class="muted">${T('手機：打開 Easy2Link App，掃描下面的 QR Code。<br>新電腦：在那台電腦的控制台選「加入現有群組」，輸入配對碼。', "Phone: open the Easy2Link app and scan the QR code below.<br>New PC: in that computer's console, choose Join a group and enter the pairing code.")}</p>
     <div class="qr">${qrSvg(uri)}</div>
     <div class="code">${p.code}</div>
-    <p class="muted" style="text-align:center">配對碼只能用一次，<span id="left"></span> 後失效<br>這台電腦的位址：${p.addresses.map((a) => `<code>${esc(a)}</code>`).join(' ')}</p>
-    <div class="row"><button id="dClose">關閉</button></div>`);
+    <p class="muted" style="text-align:center">${T('配對碼只能用一次，<span id="left"></span> 後失效<br>這台電腦的位址：', 'The pairing code works once and expires in <span id="left"></span><br>This computer\'s address: ')}${p.addresses.map((a) => `<code>${esc(a)}</code>`).join(' ')}</p>
+    <div class="row"><button id="dClose">${T('關閉', 'Close')}</button></div>`);
   $('dClose').onclick = () => { dlg.close(); load(); };
   const tick = () => {
     const s = Math.max(0, Math.round((p.expires - Date.now()) / 1000));
-    if ($('left')) $('left').textContent = `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
+    if ($('left')) $('left').textContent = T(`${Math.floor(s / 60)} 分 ${s % 60} 秒`, `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
     if (!s) clearInterval(pairTimer);
   };
   clearInterval(pairTimer); tick(); pairTimer = setInterval(tick, 1000);
@@ -1900,36 +1949,37 @@ $('pairBtn').onclick = async () => {
 async function shareDialog(k) {
   const fl = await request({ type: 'friendList' }, 'friends').catch(() => ({ friends: [] }));
   const ok = fl.friends.filter((f) => f.status === 'friend');
-  openDialog(`<h3>分享「${esc(k.name)}」</h3>
+  openDialog(`<h3>${T(`分享「${esc(k.name)}」`, `Share "${esc(trServer(k.name))}"`)}</h3>
     ${isScreenId(k.device)
-      ? '<p class="err">⚠ 這是分享這台電腦的整個螢幕：對方會看到螢幕上的所有東西（訊息、密碼管理員、檔案…）。選「可以操作」的話，對方能用滑鼠鍵盤操作你的電腦。只分享給信任的人，用完記得在「分享管理」撤銷。</p>' + (k.device === 'desktop' ? '' : '<p class="muted">分享記的是第幾個螢幕：之後加接、拔掉螢幕，順序可能會變，請到「分享管理」撤銷再重新分享。</p>')
+      ? T('<p class="err">⚠ 這是分享這台電腦的整個螢幕：對方會看到螢幕上的所有東西（訊息、密碼管理員、檔案…）。選「可以操作」的話，對方能用滑鼠鍵盤操作你的電腦。只分享給信任的人，用完記得在「分享管理」撤銷。</p>', '<p class="err">⚠ This shares this computer\'s whole screen: they\'ll see everything on it (messages, password managers, files…). With "Can control" they can use your computer with their mouse and keyboard. Share only with people you trust, and revoke it in Manage shares when you\'re done.</p>') + (k.device === 'desktop' ? '' : T('<p class="muted">分享記的是第幾個螢幕：之後加接、拔掉螢幕，順序可能會變，請到「分享管理」撤銷再重新分享。</p>', '<p class="muted">The share remembers the screen by its number. If you add or remove screens later, the order may change: revoke it in Manage shares and share again.</p>'))
       : k.device.startsWith('app:')
-        ? `<p class="muted">對方只會看到這個視窗（${esc(k.exe || '')}）和它的聲音，看不到電腦上的其他東西；「可以操作」時，Windows 鍵、Alt+Tab 這些會跳出視窗的按鍵會被擋掉。<br>Easy2Link 記的是程式和視窗標題：程式重開後，同樣標題的視窗還是會分享出去。</p>
-           <p class="err">⚠ 「可以操作」時，對方能在這個程式裡做任何事（例如瀏覽器的話就能開其他網頁）。只分享給信任的人。</p>`
-        : '<p class="muted">對方只會看到這一個模擬器，看不到你的其他模擬器和電腦。</p>'}
-    <label>分享給</label><select id="sTo" style="width:100%">
-      ${ok.map((f) => `<option value="${esc(f.pub)}">好友：${esc(f.name)}</option>`).join('')}
-      <option value="">產生分享連結（拿到連結的人都能用）</option></select>
-    <p class="muted" id="sToHint">${ok.length ? '分享給好友最安全：只有對方的 Easy2Link 能用，不怕連結外流。' : '還沒有好友。可以在左邊「好友」交換好友碼，或先用分享連結。'}</p>
-    <div id="sLabelBox"><label>朋友的名稱</label><input id="sLabel" placeholder="例如：小明"></div>
-    <label>權限</label><select id="sMode" style="width:100%"><option value="view">只能觀看</option><option value="control">可以操作</option></select>
-    <label>有效期限</label><select id="sHours" style="width:100%"><option value="1">1 小時</option><option value="24" selected>1 天</option><option value="168">7 天</option><option value="0">不限期（直到撤銷）</option></select>
-    <div class="row"><button id="sCancel">取消</button><button class="primary" id="sMake">建立分享連結</button></div>`);
+        ? T(`<p class="muted">對方只會看到這個視窗（${esc(k.exe || '')}）和它的聲音，看不到電腦上的其他東西；「可以操作」時，Windows 鍵、Alt+Tab 這些會跳出視窗的按鍵會被擋掉。<br>Easy2Link 記的是程式和視窗標題：程式重開後，同樣標題的視窗還是會分享出去。</p>
+           <p class="err">⚠ 「可以操作」時，對方能在這個程式裡做任何事（例如瀏覽器的話就能開其他網頁）。只分享給信任的人。</p>`, `<p class="muted">They'll only see and hear this window (${esc(k.exe || '')}), nothing else on the computer. With "Can control", keys that leave the window, like the Windows key and Alt+Tab, are blocked.<br>Easy2Link remembers the program and window title: after the program restarts, a window with the same title is shared again.</p>
+           <p class="err">⚠ With "Can control" they can do anything in this program (in a browser, for example, they can open other pages). Share only with people you trust.</p>`)
+        : T('<p class="muted">對方只會看到這一個模擬器，看不到你的其他模擬器和電腦。</p>', "<p class=\"muted\">They'll only see this emulator, not your other emulators or computers.</p>")}
+    <label>${T('分享給', 'Share with')}</label><select id="sTo" style="width:100%">
+      ${ok.map((f) => `<option value="${esc(f.pub)}">${T('好友：', 'Friend: ')}${esc(trServer(f.name))}</option>`).join('')}
+      <option value="">${T('產生分享連結（拿到連結的人都能用）', 'Create a share link (anyone with the link can use it)')}</option></select>
+    <p class="muted" id="sToHint">${ok.length ? T('分享給好友最安全：只有對方的 Easy2Link 能用，不怕連結外流。', "Sharing with a friend is safest: only their Easy2Link can use it, so a leaked link doesn't matter.") : T('還沒有好友。可以在左邊「好友」交換好友碼，或先用分享連結。', 'No friends yet. Swap friend codes under Friends on the left, or use a share link for now.')}</p>
+    <div id="sLabelBox"><label>${T('朋友的名稱', "Friend's name")}</label><input id="sLabel" placeholder="${T('例如：小明', 'For example: Alex')}"></div>
+    <label>${T('權限', 'Permission')}</label><select id="sMode" style="width:100%"><option value="view">${T('只能觀看', 'View only')}</option><option value="control">${T('可以操作', 'Can control')}</option></select>
+    <label>${T('有效期限', 'Expires after')}</label><select id="sHours" style="width:100%"><option value="1">${T('1 小時', '1 hour')}</option><option value="24" selected>${T('1 天', '1 day')}</option><option value="168">${T('7 天', '7 days')}</option><option value="0">${T('不限期（直到撤銷）', 'Never (until revoked)')}</option></select>
+    <div class="row"><button id="sCancel">${T('取消', 'Cancel')}</button><button class="primary" id="sMake">${T('建立分享連結', 'Create share link')}</button></div>`);
   $('sCancel').onclick = () => dlg.close();
-  const sync = () => { $('sLabelBox').hidden = !!$('sTo').value; $('sMake').textContent = $('sTo').value ? '分享' : '建立分享連結'; };
+  const sync = () => { $('sLabelBox').hidden = !!$('sTo').value; $('sMake').textContent = $('sTo').value ? T('分享', 'Share') : T('建立分享連結', 'Create share link'); };
   $('sTo').onchange = sync; sync();
   $('sMake').onclick = async () => {
     $('sMake').disabled = true;
     try { await makeShare(); }
-    catch (e) { alert(`分享失敗：${e.message}`); $('sMake').disabled = false; }
+    catch (e) { alert(T(`分享失敗：${e.message}`, `Couldn't share: ${e.message}`)); $('sMake').disabled = false; }
   };
   async function makeShare() {
     if ($('sTo').value) {
       const r = await request({ type: 'friendShareCreate', host: k.host, friend: $('sTo').value, device: k.device, deviceName: k.name, mode: $('sMode').value, hours: Number($('sHours').value) }, 'friend-share');
-      openDialog(`<h3>已分享給 ${esc(r.share.friendName)}</h3>
-        <p class="muted">對方在 Easy2Link（電腦控制台或手機 App）重新整理就會看到「${esc(k.name)}」。<br>
-          ${r.share.mode === 'control' ? '可以操作' : '只能觀看'} · ${r.share.expires ? '到 ' + new Date(r.share.expires).toLocaleString() + ' 為止' : '不限期'}。可以在「分享管理」隨時撤銷。</p>
-        <div class="row"><button class="primary" id="fsDone">完成</button></div>`);
+      openDialog(`<h3>${T('已分享給 ', 'Shared with ')}${esc(trServer(r.share.friendName))}</h3>
+        <p class="muted">${T(`對方在 Easy2Link（電腦控制台或手機 App）重新整理就會看到「${esc(k.name)}」。`, `They'll see "${esc(trServer(k.name))}" after refreshing Easy2Link (the computer console or phone app).`)}<br>
+          ${r.share.mode === 'control' ? T('可以操作', 'Can control') : T('只能觀看', 'View only')} · ${r.share.expires ? T('到 ' + new Date(r.share.expires).toLocaleString() + ' 為止', 'until ' + new Date(r.share.expires).toLocaleString()) : T('不限期', 'no expiry')}${T('。可以在「分享管理」隨時撤銷。', '. You can revoke it anytime in Manage shares.')}</p>
+        <div class="row"><button class="primary" id="fsDone">${T('完成', 'Done')}</button></div>`);
       $('fsDone').onclick = () => dlg.close();
       return;
     }
@@ -1944,45 +1994,45 @@ function showGuestLink(g, addresses, port, npub) {
   const web = `http://${ts}:${port}/?guest=${g.token}`;
   // 網頁觀看（GitHub Pages）：在外面、網咖也能用，分享代碼只放在 # 後面，不會傳到網站
   const pub = `https://rigatw.github.io/Easy2Link/v/#k=${encodeURIComponent(g.token)}&p=${npub}`;
-  openDialog(`<h3>分享給 ${esc(g.label)}</h3>
-    <p class="muted">${g.mode === 'control' ? '可以操作' : '只能觀看'} · ${g.expires ? '到 ' + new Date(g.expires).toLocaleString() + ' 為止' : '不限期'}</p>
+  openDialog(`<h3>${T('分享給 ', 'Share with ')}${esc(trServer(g.label))}</h3>
+    <p class="muted">${g.mode === 'control' ? T('可以操作', 'Can control') : T('只能觀看', 'View only')} · ${g.expires ? T('到 ' + new Date(g.expires).toLocaleString() + ' 為止', 'until ' + new Date(g.expires).toLocaleString()) : T('不限期', 'no expiry')}</p>
     <div class="qr">${qrSvg(uri, 3)}</div>
-    <p class="muted">朋友用 Easy2Link App 掃描上面的 QR Code，在哪裡都能連（直接點對點連到這台電腦，不經過伺服器）。</p>
-    <p class="muted"><b>沒有 App（網咖、別人的電腦）</b>：用瀏覽器打開這個網址，在哪裡都能連：<br><code style="word-break:break-all">${esc(pub)}</code><br>用完請關掉分頁。</p>
-    <p class="muted">同一個 Wi-Fi 也可以用：<code>${esc(web)}</code></p>
-    <div class="row"><button id="gCopyPub" class="primary">複製網頁網址</button><button id="gCopy">複製區網網址</button><button id="gDone">完成</button></div>`);
-  $('gCopyPub').onclick = () => navigator.clipboard.writeText(pub).then(() => ($('gCopyPub').textContent = '已複製'));
-  $('gCopy').onclick = () => navigator.clipboard.writeText(web).then(() => ($('gCopy').textContent = '已複製'));
+    <p class="muted">${T('朋友用 Easy2Link App 掃描上面的 QR Code，在哪裡都能連（直接點對點連到這台電腦，不經過伺服器）。', 'Your friend scans the QR code above with the Easy2Link app and can connect from anywhere (peer-to-peer straight to this computer, with no server in between).')}</p>
+    <p class="muted">${T('<b>沒有 App（網咖、別人的電腦）</b>：用瀏覽器打開這個網址，在哪裡都能連：', "<b>No app (internet café, someone else's computer)</b>: open this address in a browser to connect from anywhere:")}<br><code style="word-break:break-all">${esc(pub)}</code><br>${T('用完請關掉分頁。', 'Close the tab when done.')}</p>
+    <p class="muted">${T('同一個 Wi-Fi 也可以用：', 'On the same Wi-Fi you can also use: ')}<code>${esc(web)}</code></p>
+    <div class="row"><button id="gCopyPub" class="primary">${T('複製網頁網址', 'Copy web link')}</button><button id="gCopy">${T('複製區網網址', 'Copy local link')}</button><button id="gDone">${T('完成', 'Done')}</button></div>`);
+  $('gCopyPub').onclick = () => navigator.clipboard.writeText(pub).then(() => ($('gCopyPub').textContent = T('已複製', 'Copied')));
+  $('gCopy').onclick = () => navigator.clipboard.writeText(web).then(() => ($('gCopy').textContent = T('已複製', 'Copied')));
   $('gDone').onclick = () => dlg.close();
 }
 
 // 分享管理：整個群組每台電腦保存的分享（好友、分享連結）
 $('guestsBtn').onclick = async () => {
-  if (!dlg.open) openDialog('<h3>分享管理</h3><p class="muted">讀取群組裡每台電腦的分享…</p>');
+  if (!dlg.open) openDialog(`<h3>${T('分享管理', 'Manage shares')}</h3><p class="muted">${T('讀取群組裡每台電腦的分享…', 'Loading shares from every computer in the group…')}</p>`);
   let r;
-  try { r = await request({ type: 'sharesAll' }, 'shares-all'); } catch (e) { dlg.close(); return alert(`讀取分享失敗：${e.message}`); }
+  try { r = await request({ type: 'sharesAll' }, 'shares-all'); } catch (e) { dlg.close(); return alert(T(`讀取分享失敗：${e.message}`, `Couldn't load the shares: ${e.message}`)); }
   const multi = r.hosts.length > 1;
   const pcCell = (h) => (multi ? `<td class="muted">${esc(h.hostName)}</td>` : '');
-  const tail = (s) => `<td><span class="pill">${s.mode === 'control' ? '可操作' : '只觀看'}</span></td>
-    <td>${s.expires ? new Date(s.expires).toLocaleString() : '不限期'}</td>`;
+  const tail = (s) => `<td><span class="pill">${s.mode === 'control' ? T('可操作', 'Control') : T('只觀看', 'View')}</span></td>
+    <td>${s.expires ? new Date(s.expires).toLocaleString() : T('不限期', 'No expiry')}</td>`;
   const rows = r.hosts.flatMap((h) => [
-    ...(h.friendShares || []).map((s) => `<tr>${pcCell(h)}<td>好友：${esc(s.friendName)}</td><td>${esc(s.deviceName)}</td>${tail(s)}
-      <td style="text-align:right"><button class="danger" data-fdel="${esc(s.id)}" data-host="${esc(h.host)}">撤銷</button></td></tr>`),
-    ...(h.guests || []).map((g) => `<tr>${pcCell(h)}<td>${esc(g.label)}</td><td>${esc(g.deviceName)}</td>${tail(g)}
-      <td style="text-align:right"><button data-show="${esc(g.id)}" data-host="${esc(h.host)}">QR</button> <button class="danger" data-del="${esc(g.id)}" data-host="${esc(h.host)}">撤銷</button></td></tr>`),
+    ...(h.friendShares || []).map((s) => `<tr>${pcCell(h)}<td>${T('好友：', 'Friend: ')}${esc(trServer(s.friendName))}</td><td>${esc(trServer(s.deviceName))}</td>${tail(s)}
+      <td style="text-align:right"><button class="danger" data-fdel="${esc(s.id)}" data-host="${esc(h.host)}">${T('撤銷', 'Revoke')}</button></td></tr>`),
+    ...(h.guests || []).map((g) => `<tr>${pcCell(h)}<td>${esc(trServer(g.label))}</td><td>${esc(trServer(g.deviceName))}</td>${tail(g)}
+      <td style="text-align:right"><button data-show="${esc(g.id)}" data-host="${esc(h.host)}">QR</button> <button class="danger" data-del="${esc(g.id)}" data-host="${esc(h.host)}">${T('撤銷', 'Revoke')}</button></td></tr>`),
   ]).join('');
-  openDialog(`<h3>分享管理</h3>
-    ${rows ? `<table><tr>${multi ? '<th>電腦</th>' : ''}<th>分享給</th><th>分享的畫面</th><th>權限</th><th>期限</th><th></th></tr>${rows}</table>` : '<p class="muted">目前沒有分享。在模擬器或電腦螢幕卡片的「⋯」選「分享」可以建立。</p>'}
-    <div class="row"><button id="glClose">關閉</button></div>`);
+  openDialog(`<h3>${T('分享管理', 'Manage shares')}</h3>
+    ${rows ? `<table><tr>${multi ? `<th>${T('電腦', 'Computer')}</th>` : ''}<th>${T('分享給', 'Shared with')}</th><th>${T('分享的畫面', 'Screen')}</th><th>${T('權限', 'Permission')}</th><th>${T('期限', 'Expires')}</th><th></th></tr>${rows}</table>` : `<p class="muted">${T('目前沒有分享。在模擬器或電腦螢幕卡片的「⋯」選「分享」可以建立。', 'Nothing shared yet. Choose Share from the ⋯ menu on an emulator or computer screen card.')}</p>`}
+    <div class="row"><button id="glClose">${T('關閉', 'Close')}</button></div>`);
   $('glClose').onclick = () => dlg.close();
-  const fail = (e) => alert(`撤銷失敗：${e.message}`);
+  const fail = (e) => alert(T(`撤銷失敗：${e.message}`, `Couldn't revoke: ${e.message}`));
   dlg.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
-    if (!confirm('撤銷後朋友會立刻斷線，連結也會失效。確定嗎？')) return;
+    if (!confirm(T('撤銷後朋友會立刻斷線，連結也會失效。確定嗎？', 'Your friend will be disconnected right away and the link will stop working. Revoke?'))) return;
     try { await request({ type: 'guestDelete', host: b.dataset.host, id: b.dataset.del }, 'guest-deleted'); } catch (e) { return fail(e); }
     $('guestsBtn').onclick();
   }));
   dlg.querySelectorAll('[data-fdel]').forEach((b) => (b.onclick = async () => {
-    if (!confirm('撤銷後對方會立刻斷線。確定嗎？')) return;
+    if (!confirm(T('撤銷後對方會立刻斷線。確定嗎？', 'They will be disconnected right away. Revoke?'))) return;
     try { await request({ type: 'friendShareDelete', host: b.dataset.host, id: b.dataset.fdel }, 'friend-share-deleted'); } catch (e) { return fail(e); }
     $('guestsBtn').onclick();
   }));
@@ -1994,28 +2044,28 @@ $('guestsBtn').onclick = async () => {
 
 $('settingsBtn').onclick = async () => {
   const s = await request({ type: 'getSettings' }, 'settings');
-  const members = s.members.length ? s.members.map((d) => `${esc(d.name)}（${esc(d.address)}）`).join('、') : '目前沒有找到';
+  const members = s.members.length ? s.members.map((d) => T(`${esc(d.name)}（${esc(d.address)}）`, `${esc(d.name)} (${esc(d.address)})`)).join(T('、', ', ')) : T('目前沒有找到', 'None found');
   const theme = localStorage.getItem('easy2link.theme') || 'system';
-  openDialog(`<h3>設定</h3>
-    <label>這台電腦的名稱</label><input id="sName" value="${esc(s.name)}">
-    <label>外觀</label><select id="sTheme" style="width:100%">
-      <option value="system" ${theme === 'system' ? 'selected' : ''}>跟隨 Windows</option>
-      <option value="light" ${theme === 'light' ? 'selected' : ''}>白天</option>
-      <option value="dark" ${theme === 'dark' ? 'selected' : ''}>黑夜</option></select>
-    <label>其他電腦的位址（同一個區域網路會自動找到；不同網段才需要填，一行一個）</label>
+  openDialog(`<h3>${T('設定', 'Settings')}</h3>
+    <label>${T('這台電腦的名稱', "This computer's name")}</label><input id="sName" value="${esc(s.name)}">
+    <label>${T('外觀', 'Appearance')}</label><select id="sTheme" style="width:100%">
+      <option value="system" ${theme === 'system' ? 'selected' : ''}>${T('跟隨 Windows', 'Follow Windows')}</option>
+      <option value="light" ${theme === 'light' ? 'selected' : ''}>${T('白天', 'Light')}</option>
+      <option value="dark" ${theme === 'dark' ? 'selected' : ''}>${T('黑夜', 'Dark')}</option></select>
+    <label>${T('其他電腦的位址（同一個區域網路會自動找到；不同網段才需要填，一行一個）', "Other computers' addresses (found automatically on the same local network; only needed for other subnets, one per line)")}</label>
     <textarea id="sPeers" rows="2">${esc((s.peers || []).join('\n'))}</textarea>
-    <p class="muted">群組：${s.group ? esc(s.group.name) : '（沒有）'}<br>同群組的其他電腦：${members}<br>
-      這台電腦的位址：${s.addresses.map((a) => `<code>${esc(a)}</code>`).join(' ')}</p>
+    <p class="muted">${T('群組：', 'Group: ')}${s.group ? esc(trServer(s.group.name)) : T('（沒有）', '(none)')}<br>${T('同群組的其他電腦：', 'Other computers in the group: ')}${members}<br>
+      ${T('這台電腦的位址：', "This computer's address: ")}${s.addresses.map((a) => `<code>${esc(a)}</code>`).join(' ')}</p>
     <div class="panel" style="padding:10px 12px;margin:8px 0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-      <span>版本 <b>${esc(s.version)}</b> <small class="muted" id="uMsg"></small></span>
-      <button id="uCheck">檢查更新</button></div>
-      <div class="panel" style="padding:10px 12px;margin:8px 0"><label style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" id="sUsb" ${s.usb ? 'checked' : ''} style="width:auto"><b>USB 橋接</b></label>
-      <small class="muted" id="sUsbMsg" style="display:block;margin-top:4px">讓同群組的電腦接這台插著的 USB 裝置（隨身碟、讀卡機、加密狗、印表機），這台也能接其他電腦的。打開時會安裝開源的 usbipd-win，要按一次「是」。<br>裝了 Oracle VirtualBox 的電腦不能分享自己的 USB（會跟 VirtualBox 的 USB 驅動衝突），但仍然可以連接其他電腦的 USB。</small></div>
-      <label style="display:flex;gap:8px;align-items:center;margin:8px 0 0"><input type="checkbox" id="uAuto" ${s.autoUpdate !== false ? 'checked' : ''} style="width:auto">自動更新（有新版時自動下載安裝，Easy2Link 會重新啟動）</label>
+      <span>${T('版本', 'Version')} <b>${esc(s.version)}</b> <small class="muted" id="uMsg"></small></span>
+      <button id="uCheck">${T('檢查更新', 'Check for updates')}</button></div>
+      <div class="panel" style="padding:10px 12px;margin:8px 0"><label style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" id="sUsb" ${s.usb ? 'checked' : ''} style="width:auto"><b>${T('USB 橋接', 'USB bridge')}</b></label>
+      <small class="muted" id="sUsbMsg" style="display:block;margin-top:4px">${T('讓同群組的電腦接這台插著的 USB 裝置（隨身碟、讀卡機、加密狗、印表機），這台也能接其他電腦的。打開時會安裝開源的 usbipd-win，要按一次「是」。<br>裝了 Oracle VirtualBox 的電腦不能分享自己的 USB（會跟 VirtualBox 的 USB 驅動衝突），但仍然可以連接其他電腦的 USB。', "Lets computers in the group use USB devices plugged into this one (flash drives, card readers, dongles, printers), and this one use theirs. Turning it on installs the open-source usbipd-win; press Yes once.<br>A computer with Oracle VirtualBox can't share its own USB devices (they conflict with VirtualBox's USB driver), but can still connect to other computers' USB devices.")}</small></div>
+      <label style="display:flex;gap:8px;align-items:center;margin:8px 0 0"><input type="checkbox" id="uAuto" ${s.autoUpdate !== false ? 'checked' : ''} style="width:auto">${T('自動更新（有新版時自動下載安裝，Easy2Link 會重新啟動）', 'Automatic updates (new versions download and install automatically, and Easy2Link restarts)')}</label>
       <div id="gVers" class="muted" style="margin-top:8px;font-size:12px"></div></div>
     <div class="row" style="justify-content:space-between">
-      <span><button id="sNet">外面連線檢查</button> <button class="danger" id="sRotate">重設群組密鑰</button> <button class="danger" id="sLeave">離開群組</button></span>
-      <span><button id="sCancel">取消</button> <button class="primary" id="sSave">儲存</button></span></div>`);
+      <span><button id="sNet">${T('外面連線檢查', 'Outside connection check')}</button> <button class="danger" id="sRotate">${T('重設群組密鑰', 'Reset group key')}</button> <button class="danger" id="sLeave">${T('離開群組', 'Leave group')}</button></span>
+      <span><button id="sCancel">${T('取消', 'Cancel')}</button> <button class="primary" id="sSave">${T('儲存', 'Save')}</button></span></div>`);
   $('sCancel').onclick = () => dlg.close();
   $('sTheme').onchange = () => {
     const t = $('sTheme').value;
@@ -2029,8 +2079,8 @@ $('settingsBtn').onclick = async () => {
   };
   $('sNet').onclick = netCheckDialog;
   const uHint = () => ($('uMsg').textContent = $('uAuto').checked
-    ? '有新版會自動更新（同群組的電腦、GitHub）'
-    : '自動更新已關閉：有新版時會在這裡提示，按「檢查更新」才安裝');
+    ? T('有新版會自動更新（同群組的電腦、GitHub）', 'New versions install automatically (from computers in the group or GitHub)')
+    : T('自動更新已關閉：有新版時會在這裡提示，按「檢查更新」才安裝', 'Automatic updates are off: new versions are shown here and install when you press Check for updates'));
   uHint();
   $('sUsb').onchange = async () => {
     const on = $('sUsb').checked, el = $('sUsbMsg');
@@ -2041,11 +2091,11 @@ $('settingsBtn').onclick = async () => {
         const st = await request({ type: 'usbStatus' }, 'usb-status');
         let notice = '';
         if (!st.installed.server || !st.installed.task) {
-          el.textContent = '正在安裝，請在這台按「是」…';
+          el.textContent = T('正在安裝，請在這台按「是」…', 'Installing. Press Yes on this computer…');
           notice = (await request({ type: 'usbInstall', parts: ['server'] }, 'usb-installed')).notice || '';
         }
-        el.textContent = notice ? `已開啟（只能連接其他電腦的 USB）：${notice}` : '已開啟：同群組的電腦可以在這台的卡片上按「USB」接這台的裝置。';
-      } else el.textContent = '已關閉：分享出去的裝置都收回來了，接著的遠端裝置也已經中斷。';
+        el.textContent = notice ? T(`已開啟（只能連接其他電腦的 USB）：${notice}`, `On (can only connect to other computers' USB devices): ${trServer(notice)}`) : T('已開啟：同群組的電腦可以在這台的卡片上按「USB」接這台的裝置。', "On: computers in the group can press USB on this computer's card to use its devices.");
+      } else el.textContent = T('已關閉：分享出去的裝置都收回來了，接著的遠端裝置也已經中斷。', 'Off: shared devices are back, and connected remote devices were disconnected.');
     } catch (e) {
       el.textContent = e.message;
       if (on) { $('sUsb').checked = false; request({ type: 'setSettings', usb: false }, 'settings-ok').catch(() => {}); }
@@ -2057,51 +2107,51 @@ $('settingsBtn').onclick = async () => {
     uHint();
     try { await request({ type: 'setSettings', autoUpdate: $('uAuto').checked }, 'settings-ok'); } catch (e) { $('uMsg').textContent = e.message; }
   };
-  const uShow = (u) => { if (u.message) $('uMsg').textContent = u.message; };
+  const uShow = (u) => { if (u.message) $('uMsg').textContent = trServer(u.message); };
   request({ type: 'updateStatus' }, 'update-status').then(uShow).catch(() => {});
   // 群組裡其他電腦的版本：比這台舊的可以直接叫它檢查更新（那台要 0.9.16 以上才能遠端觸發）
   const cmpV = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
   async function loadVers() {
     if (!s.group) return;
-    $('gVers').textContent = '讀取群組其他電腦的版本…';
+    $('gVers').textContent = T('讀取群組其他電腦的版本…', "Loading the other computers' versions…");
     let r;
     try { r = await request({ type: 'groupVersions' }, 'group-versions'); } catch (e) { $('gVers').textContent = e.message; return; }
     if (!r.hosts.length) { $('gVers').textContent = ''; return; }
-    $('gVers').innerHTML = '<div style="margin-bottom:4px">群組其他電腦：</div>' + r.hosts.map((h) => {
+    $('gVers').innerHTML = `<div style="margin-bottom:4px">${T('群組其他電腦：', 'Other computers in the group:')}</div>` + r.hosts.map((h) => {
       const old = h.version && cmpV(h.version, r.self.version) < 0;
-      const state = !h.online ? '離線' : old ? `<span class="err">${esc(h.version)}（比這台舊）</span>` : esc(h.version || '?');
+      const state = !h.online ? T('離線', 'Offline') : old ? `<span class="err">${esc(h.version)}${T('（比這台舊）', ' (older than this one)')}</span>` : esc(h.version || '?');
       return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:2px 0">
-        <span>${esc(h.name)}：${state}</span>${h.online ? `<button data-uhost="${esc(h.id)}" data-uname="${esc(h.name)}" style="height:26px">檢查更新</button>` : ''}</div>`;
+        <span>${esc(h.name)}${T('：', ': ')}${state}</span>${h.online ? `<button data-uhost="${esc(h.id)}" data-uname="${esc(h.name)}" style="height:26px">${T('檢查更新', 'Check for updates')}</button>` : ''}</div>`;
     }).join('');
     $('gVers').querySelectorAll('[data-uhost]').forEach((b) => (b.onclick = async () => {
-      b.disabled = true; b.textContent = '要求中…';
+      b.disabled = true; b.textContent = T('要求中…', 'Requesting…');
       try {
         await request({ type: 'updateCheckHost', host: b.dataset.uhost }, 'update-started');
-        b.textContent = '已要求';
-        $('uMsg').textContent = `${b.dataset.uname} 正在檢查更新：有新版會自動安裝，那台的 Easy2Link 會重新啟動（約 1 分鐘）`;
+        b.textContent = T('已要求', 'Requested');
+        $('uMsg').textContent = T(`${b.dataset.uname} 正在檢查更新：有新版會自動安裝，那台的 Easy2Link 會重新啟動（約 1 分鐘）`, `${b.dataset.uname} is checking for updates: a new version installs automatically and Easy2Link restarts there (about 1 minute)`);
         setTimeout(() => dlg.open && $('gVers') && loadVers(), 60000);
       } catch (e) {
-        b.disabled = false; b.textContent = '檢查更新';
-        $('uMsg').textContent = /timeout|逾時|沒有回應/i.test(e.message)
-          ? `${b.dataset.uname} 的版本還不支援遠端檢查更新（要 0.9.16 以上）：請在那台按一次「設定 → 檢查更新」（最晚 6 小時內也會自己更新）`
-          : `${b.dataset.uname}：${e.message}`;
+        b.disabled = false; b.textContent = T('檢查更新', 'Check for updates');
+        $('uMsg').textContent = /timeout|逾時|沒有回應/i.test(e.raw || e.message)
+          ? T(`${b.dataset.uname} 的版本還不支援遠端檢查更新（要 0.9.16 以上）：請在那台按一次「設定 → 檢查更新」（最晚 6 小時內也會自己更新）`, `${b.dataset.uname} is too old for remote update checks (needs 0.9.16 or later): press Settings → Check for updates on that computer (it also updates itself within 6 hours)`)
+          : T(`${b.dataset.uname}：${e.message}`, `${b.dataset.uname}: ${e.message}`);
       }
     }));
   }
   loadVers();
   $('uCheck').onclick = async () => {
-    $('uCheck').disabled = true; $('uMsg').textContent = '詢問同群組的其他電腦…';
+    $('uCheck').disabled = true; $('uMsg').textContent = T('詢問同群組的其他電腦…', 'Asking the other computers in the group…');
     try { uShow(await request({ type: 'updateCheck' }, 'update-status')); } catch (e) { $('uMsg').textContent = e.message; }
     finally { $('uCheck').disabled = false; }
   };
   $('sRotate').onclick = async () => {
-    if (!confirm('重設後，所有已綁定的手機和瀏覽器都要重新配對。目前在線的電腦會自動更新，不在線的電腦要重新加入群組。確定嗎？')) return;
+    if (!confirm(T('重設後，所有已綁定的手機和瀏覽器都要重新配對。目前在線的電腦會自動更新，不在線的電腦要重新加入群組。確定嗎？', 'After resetting, every paired phone and browser must pair again. Computers online now update automatically; offline computers must join the group again. Reset?'))) return;
     const r = await request({ type: 'rotateSecret' }, 'rotate-ok');
-    alert(`已重設。自動更新了 ${r.updated} 台電腦${r.failed ? `，${r.failed} 台失敗，需要重新加入` : ''}。`);
+    alert(T(`已重設。自動更新了 ${r.updated} 台電腦${r.failed ? `，${r.failed} 台失敗，需要重新加入` : ''}。`, `Reset. Updated ${plural(r.updated, 'computer')} automatically${r.failed ? `; ${r.failed} failed and must join again` : ''}.`));
     dlg.close(); load();
   };
   $('sLeave').onclick = async () => {
-    if (!confirm('離開群組後，這台電腦的模擬器不會再出現在群組裡。確定嗎？')) return;
+    if (!confirm(T('離開群組後，這台電腦的模擬器不會再出現在群組裡。確定嗎？', "After leaving, this computer's emulators won't appear in the group anymore. Leave?"))) return;
     await request({ type: 'leaveGroup' }, 'group-ok');
     dlg.close(); send({ type: 'hello' });
   };
@@ -2112,75 +2162,86 @@ async function refreshFriendBadge() {
     const n = r.friends.filter((f) => f.status === 'pending-in').length;
     $('friendBadge').hidden = !n;
     $('friendBadge').textContent = n;
-    $('friendsBtn').title = n ? `${n} 個好友邀請` : '好友';
+    $('friendsBtn').title = n ? T(`${n} 個好友邀請`, plural(n, 'friend invite')) : T('好友', 'Friends');
   } catch {}
 }
 
 async function friendsDialog() {
   const [c, r] = await Promise.all([request({ type: 'friendCode' }, 'friend-code'), request({ type: 'friendList' }, 'friends')]);
-  const STATUS = { friend: '好友', 'pending-in': '邀請你成為好友', 'pending-out': '等待對方接受' };
-  const rows = r.friends.map((f) => `<tr><td>${esc(f.name)}</td><td>${STATUS[f.status] || ''}</td><td style="text-align:right">
-    ${f.status === 'pending-in' ? `<button class="primary" data-acc="${esc(f.pub)}">接受</button> <button data-rej="${esc(f.pub)}">拒絕</button>`
-      : `<button class="danger" data-rm="${esc(f.pub)}">${f.status === 'friend' ? '刪除好友' : '取消'}</button>`}</td></tr>`).join('');
-  openDialog(`<h3>好友</h3>
-    <p class="muted">交換好友碼之後，就可以互相分享模擬器。分享只有對方的 Easy2Link 能用，連結外流也沒用。</p>
-    ${rows ? `<table>${rows}</table>` : '<p class="muted">還沒有好友。</p>'}
-    <label>加好友：貼上朋友給你的好友碼</label>
-    <div style="display:flex;gap:6px"><input id="fCode" placeholder="easy2link://friend?..."><button class="primary" id="fAdd" style="height:auto">加入</button></div>
+  const STATUS = ZH ? { friend: '好友', 'pending-in': '邀請你成為好友', 'pending-out': '等待對方接受' } : { friend: 'Friend', 'pending-in': 'Wants to be your friend', 'pending-out': 'Waiting for them to accept' };
+  const rows = r.friends.map((f) => `<tr><td>${esc(trServer(f.name))}</td><td>${STATUS[f.status] || ''}</td><td style="text-align:right">
+    ${f.status === 'pending-in' ? `<button class="primary" data-acc="${esc(f.pub)}">${T('接受', 'Accept')}</button> <button data-rej="${esc(f.pub)}">${T('拒絕', 'Decline')}</button>`
+      : `<button class="danger" data-rm="${esc(f.pub)}">${f.status === 'friend' ? T('刪除好友', 'Remove friend') : T('取消', 'Cancel')}</button>`}</td></tr>`).join('');
+  openDialog(`<h3>${T('好友', 'Friends')}</h3>
+    <p class="muted">${T('交換好友碼之後，就可以互相分享模擬器。分享只有對方的 Easy2Link 能用，連結外流也沒用。', "After swapping friend codes you can share emulators with each other. Shares only work in the other person's Easy2Link, so a leaked link is useless.")}</p>
+    ${rows ? `<table>${rows}</table>` : `<p class="muted">${T('還沒有好友。', 'No friends yet.')}</p>`}
+    <label>${T('加好友：貼上朋友給你的好友碼', 'Add a friend: paste the friend code they gave you')}</label>
+    <div style="display:flex;gap:6px"><input id="fCode" placeholder="easy2link://friend?..."><button class="primary" id="fAdd" style="height:auto">${T('加入', 'Add')}</button></div>
     <p class="err" id="fErr"></p>
-    <details><summary class="muted">我的好友碼（給朋友）</summary>
+    <details><summary class="muted">${T('我的好友碼（給朋友）', 'My friend code (give it to friends)')}</summary>
       <div class="qr">${qrSvg(c.code, 3)}</div>
-      <p class="muted">朋友用 Easy2Link App 掃描，或把下面這段複製給他（例如用 LINE 傳）：</p>
-      <div style="display:flex;gap:6px"><input id="fMy" readonly value="${esc(c.code)}"><button id="fCopy" style="height:auto">複製</button></div></details>
-    <div class="row"><button id="fClose">關閉</button></div>`);
+      <p class="muted">${T('朋友用 Easy2Link App 掃描，或把下面這段複製給他（例如用 LINE 傳）：', 'Friends can scan it with the Easy2Link app, or copy the text below and send it to them (in a chat app, for example):')}</p>
+      <div style="display:flex;gap:6px"><input id="fMy" readonly value="${esc(c.code)}"><button id="fCopy" style="height:auto">${T('複製', 'Copy')}</button></div></details>
+    <div class="row"><button id="fClose">${T('關閉', 'Close')}</button></div>`);
   $('fClose').onclick = () => { dlg.close(); load(); };
-  $('fCopy').onclick = () => navigator.clipboard.writeText(c.code).then(() => ($('fCopy').textContent = '已複製'));
+  $('fCopy').onclick = () => navigator.clipboard.writeText(c.code).then(() => ($('fCopy').textContent = T('已複製', 'Copied')));
   $('fAdd').onclick = async () => {
-    $('fAdd').disabled = true; $('fErr').textContent = '送出邀請中…';
+    $('fAdd').disabled = true; $('fErr').textContent = T('送出邀請中…', 'Sending the invite…');
     try {
       const x = await request({ type: 'friendAdd', code: $('fCode').value }, 'friend-ok');
       $('fErr').textContent = '';
-      alert(x.friend.status === 'friend' ? `已和「${x.friend.name}」成為好友。` : `已送出邀請給「${x.friend.name}」，對方接受後就能互相分享。`);
+      alert(x.friend.status === 'friend' ? T(`已和「${x.friend.name}」成為好友。`, `You and "${trServer(x.friend.name)}" are now friends.`) : T(`已送出邀請給「${x.friend.name}」，對方接受後就能互相分享。`, `Invite sent to "${trServer(x.friend.name)}". Once they accept, you can share with each other.`));
       friendsDialog();
     } catch (e) { $('fErr').textContent = e.message; $('fAdd').disabled = false; }
   };
   const act = async (sel, fn) => dlg.querySelectorAll(sel).forEach((b) => (b.onclick = async () => { b.disabled = true; try { await fn(b); } catch (e) { alert(e.message); } friendsDialog(); refreshFriendBadge(); }));
   act('[data-acc]', (b) => request({ type: 'friendRespond', pub: b.dataset.acc, accept: true }, 'friend-ok'));
   act('[data-rej]', (b) => request({ type: 'friendRespond', pub: b.dataset.rej, accept: false }, 'friend-ok'));
-  act('[data-rm]', (b) => confirm('刪除後，你分享給對方的模擬器都會被撤銷，對方分享給你的也看不到了。確定嗎？') && request({ type: 'friendDelete', pub: b.dataset.rm }, 'friend-ok'));
+  act('[data-rm]', (b) => confirm(T('刪除後，你分享給對方的模擬器都會被撤銷，對方分享給你的也看不到了。確定嗎？', "Removing them revokes everything you've shared with them, and you won't see what they shared with you anymore. Remove?")) && request({ type: 'friendDelete', pub: b.dataset.rm }, 'friend-ok'));
 }
 $('friendsBtn').onclick = friendsDialog;
 
 async function netCheckDialog() {
-  openDialog(`<h3>外面連線檢查</h3><p class="muted">檢查中，約 10 秒…</p>`);
+  openDialog(`<h3>${T('外面連線檢查', 'Outside connection check')}</h3><p class="muted">${T('檢查中，約 10 秒…', 'Checking, about 10 seconds…')}</p>`);
   let r;
   try { r = await request({ type: 'netCheck' }, 'netcheck'); }
-  catch (e) { openDialog(`<h3>外面連線檢查</h3><p>${esc(e.message)}</p><div class="row"><button id="nClose">關閉</button></div>`); $('nClose').onclick = () => dlg.close(); return; }
+  catch (e) { openDialog(`<h3>${T('外面連線檢查', 'Outside connection check')}</h3><p>${esc(e.message)}</p><div class="row"><button id="nClose">${T('關閉', 'Close')}</button></div>`); $('nClose').onclick = () => dlg.close(); return; }
   netSummary = { ...r.summary, firewall: r.firewall };
   netBoxUi();
   const mark = (ok) => `<span class="dot ${ok === true ? 'on' : ok === false ? '' : 'warn'}" style="margin-right:8px"></span>`;
   const color = { good: 'var(--live)', ok: 'var(--warn)', bad: 'var(--danger)' }[r.summary.level];
-  openDialog(`<h3>外面連線檢查</h3>
-    <p style="font-size:1.1em;font-weight:600;color:${color}">${esc(r.summary.text)}</p>
-    <ul style="padding-left:0;list-style:none;line-height:1.9">${r.items.map((i) => `<li>${mark(i.ok)}${esc(i.text)}</li>`).join('')}</ul>
-    <p class="muted">手機在外面時，App 會經由公共中繼站交換加密過的連線資訊，之後畫面直接從這台電腦傳到手機，不經過任何伺服器，也不需要 Tailscale。<br>
-      中繼站：${r.relays.map((x) => `<span style="white-space:nowrap">${mark(x.ok)}${esc(x.url.replace('wss://', ''))}</span>`).join('　')}</p>
-    <div class="row">${r.firewall === false ? '<button class="primary" id="nFw">開放防火牆</button>' : ''}<button id="nAgain">重新檢查</button><button class="primary" id="nClose">關閉</button></div>`);
+  openDialog(`<h3>${T('外面連線檢查', 'Outside connection check')}</h3>
+    <p style="font-size:1.1em;font-weight:600;color:${color}">${esc(trServer(r.summary.text))}</p>
+    <ul style="padding-left:0;list-style:none;line-height:1.9">${r.items.map((i) => `<li>${mark(i.ok)}${esc(trServer(i.text))}</li>`).join('')}</ul>
+    <p class="muted">${T('手機在外面時，App 會經由公共中繼站交換加密過的連線資訊，之後畫面直接從這台電腦傳到手機，不經過任何伺服器，也不需要 Tailscale。<br>\n      中繼站：', 'When your phone is outside, the app exchanges encrypted connection info through public relays. The picture then goes straight from this computer to the phone, with no server in between and no Tailscale needed.<br>\n      Relays: ')}${r.relays.map((x) => `<span style="white-space:nowrap">${mark(x.ok)}${esc(x.url.replace('wss://', ''))}</span>`).join('　')}</p>
+    <div class="row">${r.firewall === false ? `<button class="primary" id="nFw">${T('開放防火牆', 'Open the firewall')}</button>` : ''}<button id="nAgain">${T('重新檢查', 'Check again')}</button><button class="primary" id="nClose">${T('關閉', 'Close')}</button></div>`);
   $('nClose').onclick = () => dlg.close();
   $('nAgain').onclick = netCheckDialog;
   if ($('nFw')) $('nFw').onclick = () => openFirewall($('nFw'), true);
 }
 
 async function openFirewall(btn, again) {
-  btn.disabled = true; btn.textContent = '請在 Windows 跳出的視窗按「是」…';
+  btn.disabled = true; btn.textContent = T('請在 Windows 跳出的視窗按「是」…', 'Press Yes in the Windows prompt…');
   try {
     const r = await request({ type: 'fixFirewall' }, 'firewall');
     if (netSummary) netSummary.firewall = r.ok === false ? false : true;
-    if (r.ok === false) alert('防火牆還是沒有開放，請再試一次。');
+    if (r.ok === false) alert(T('防火牆還是沒有開放，請再試一次。', "The firewall still isn't open. Try again."));
   } catch (e) { alert(e.message); }
   if (again) netCheckDialog(); else load();
 }
 $('refresh').onclick = load;
+
+// 英文介面：載入電腦訊息的對照表，載入後把畫面上的內容重畫一次
+if (!ZH) {
+  fetch('msgs.en.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
+    if (!j || !Array.isArray(j.msgs)) return;
+    SRV = compileMsgs(j.msgs);
+    netBoxUi();
+    if (me.group) $('groupName').textContent = trServer(me.group.name);
+    if (lastHosts.length && !$('viewer').classList.contains('show')) render();
+    if (current) $('vname').textContent = trServer(current.name);
+  }).catch(() => {});
+}
 
 connect();
 </script>

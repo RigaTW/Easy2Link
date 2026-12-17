@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0b0d10">
-<title>Easy2Link 網頁觀看</title>
+<title data-en="Easy2Link web viewer">Easy2Link 網頁觀看</title>
 <style>
   :root { color-scheme: dark; --bg: #0b0d10; --panel: #15181d; --line: #262b33; --text: #e8eaed; --dim: #9aa3ad; --accent: #3b82f6; --bad: #f87171; }
   * { box-sizing: border-box; }
@@ -63,17 +63,17 @@
 <body>
 
 <section id="start" class="hidden">
-  <h1><i>⇄</i>Easy2Link 網頁觀看</h1>
-  <p>貼上 Easy2Link 產生的分享網址，就能在這個瀏覽器看家裡的模擬器，不用安裝任何程式。</p>
+  <h1 data-en="Easy2Link web viewer"><i>⇄</i>Easy2Link 網頁觀看</h1>
+  <p data-en="Paste a share link from Easy2Link to watch the emulators at home in this browser. Nothing to install.">貼上 Easy2Link 產生的分享網址，就能在這個瀏覽器看家裡的模擬器，不用安裝任何程式。</p>
   <form id="form">
     <input id="link" placeholder="https://…/v/#k=…&amp;p=…" autocomplete="off" spellcheck="false">
-    <button class="btn primary" type="submit">連線</button>
+    <button class="btn primary" type="submit" data-en="Connect">連線</button>
   </form>
   <ul>
-    <li>畫面由家裡的電腦直接傳到這個瀏覽器（WebRTC），不經過轉送伺服器。</li>
-    <li>分享代碼只存在網址 # 後面，不會傳到任何網站；關掉分頁就不會留下。</li>
-    <li>在公用電腦（網咖）用完請關閉分頁；分享到期或被撤銷後就不能再連。</li>
-    <li><a href="https://github.com/RigaTW/Easy2Link" target="_blank" rel="noopener">Easy2Link 是開源專案</a></li>
+    <li data-en="The picture goes straight from the computer at home to this browser (WebRTC), with no relay server in between.">畫面由家裡的電腦直接傳到這個瀏覽器（WebRTC），不經過轉送伺服器。</li>
+    <li data-en="The share code stays after the # in the address and is never sent to any website. Closing the tab leaves nothing behind.">分享代碼只存在網址 # 後面，不會傳到任何網站；關掉分頁就不會留下。</li>
+    <li data-en="On a public computer (internet café), close the tab when you're done. Once the share expires or is revoked, it stops working.">在公用電腦（網咖）用完請關閉分頁；分享到期或被撤銷後就不能再連。</li>
+    <li><a href="https://github.com/RigaTW/Easy2Link" target="_blank" rel="noopener" data-en="Easy2Link is open source">Easy2Link 是開源專案</a></li>
   </ul>
 </section>
 
@@ -85,35 +85,35 @@
   <span class="name" id="vname"></span><span class="metrics" id="metrics"></span>
   <span class="sp"></span>
   <span id="ctlBtns">
-    <button data-key="back" title="返回（Esc）"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
-    <button data-key="home" title="主畫面"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg></button>
-    <button data-key="recents" title="最近使用"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg></button>
-    <button data-key="volup" title="模擬器音量＋"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 12h6M19 9v6"/></svg></button>
-    <button data-key="voldown" title="模擬器音量－"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 12h6"/></svg></button>
+    <button data-key="back" title="返回（Esc）" data-en-title="Back (Esc)"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button data-key="home" title="主畫面" data-en-title="Home"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg></button>
+    <button data-key="recents" title="最近使用" data-en-title="Recent apps"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg></button>
+    <button data-key="volup" title="模擬器音量＋" data-en-title="Emulator volume up"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 12h6M19 9v6"/></svg></button>
+    <button data-key="voldown" title="模擬器音量－" data-en-title="Emulator volume down"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 12h6"/></svg></button>
   </span>
-  <button id="typeBtn" title="打字（可以打中文；點到輸入框時也會自動出現）" class="hidden"><svg viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg></button>
-  <select id="quality" title="畫質">
+  <button id="typeBtn" title="打字（可以打中文；點到輸入框時也會自動出現）" data-en-title="Type (also opens when a text field is tapped)" class="hidden"><svg viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></svg></button>
+  <select id="quality" title="畫質" data-en-title="Quality">
     <option value="1080">1080p</option>
     <option value="900">900p</option>
     <option value="720" selected>720p</option>
     <option value="540">540p</option>
   </select>
-  <button id="keysBtn" title="按鍵與文字輸入" class="hidden"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg></button>
-  <button id="soundBtn" title="聲音" class="hidden"><svg viewBox="0 0 24 24"></svg></button>
-  <button id="shotBtn" title="截圖"><svg viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg></button>
-  <button id="fullBtn" title="全螢幕"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
-  <button id="quitBtn" title="中斷連線"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  <button id="keysBtn" title="按鍵與文字輸入" data-en-title="Keys and text input" class="hidden"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg></button>
+  <button id="soundBtn" title="聲音" data-en-title="Sound" class="hidden"><svg viewBox="0 0 24 24"></svg></button>
+  <button id="shotBtn" title="截圖" data-en-title="Screenshot"><svg viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="4"/></svg></button>
+  <button id="fullBtn" title="全螢幕" data-en-title="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <button id="quitBtn" title="中斷連線" data-en-title="Disconnect"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
 </div>
 
 <div id="status" class="hidden"><div class="box">
   <div class="spin"></div>
   <div id="stext"></div>
   <div id="ssub"></div>
-  <button class="btn hidden" id="retryBtn">重新連線</button>
+  <button class="btn hidden" id="retryBtn" data-en="Reconnect">重新連線</button>
 </div></div>
 
 <div id="keys" class="hidden"></div>
-<div id="typebar" class="hidden"><input id="typeIn" autocomplete="off" enterkeyhint="send" placeholder="打字送過去（可以打中文）"><button id="typeSend" title="只送文字，不按 Enter">送出</button><button id="typeDel" title="刪除">⌫</button><button id="typeClose" title="收起">✕</button></div>
+<div id="typebar" class="hidden"><input id="typeIn" autocomplete="off" enterkeyhint="send" placeholder="打字送過去（可以打中文）" data-en-placeholder="Type to send"><button id="typeSend" title="只送文字，不按 Enter" data-en-title="Send the text without pressing Enter" data-en="Send">送出</button><button id="typeDel" title="刪除" data-en-title="Delete">⌫</button><button id="typeClose" title="收起" data-en-title="Close">✕</button></div>
 
 <div id="toast" class="hidden"></div>
 
@@ -122,6 +122,47 @@ import { NostrConn, DEFAULT_RELAYS } from './p2p.js';
 
 const $ = (id) => document.getElementById(id);
 const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+
+// ---------- 介面語言：跟隨系統（瀏覽器），中文以外都顯示英文 ----------
+const ZH = /^zh/i.test(navigator.language || (navigator.languages || [])[0] || '');
+const T = (zh, en) => (ZH ? zh : en);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+document.documentElement.lang = ZH ? 'zh-Hant' : 'en';
+if (!ZH) {
+  // HTML 裡寫死的中文：英文放在 data-en（換掉元素裡的文字，圖示不動）、data-en-title、data-en-placeholder
+  for (const el of document.querySelectorAll('[data-en]')) {
+    const tn = [...el.childNodes].find((n) => n.nodeType === 3 && n.nodeValue.trim());
+    if (tn) tn.nodeValue = el.dataset.en; else el.textContent = el.dataset.en;
+  }
+  for (const a of ['title', 'placeholder', 'aria-label']) {
+    for (const el of document.querySelectorAll(`[data-en-${a}]`)) el.setAttribute(a, el.getAttribute(`data-en-${a}`));
+  }
+}
+// 電腦傳來的中文（錯誤、預設名稱）：用 msgs.en.json 對照成英文，{1} {2}… 是任意文字，會再翻譯一次
+let SRV = null;
+function compileMsgs(list) {
+  return list.filter((x) => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'string').map(([zh, en]) => {
+    const seen = new Set();
+    const src = zh.split(/(\{\d+\})/).map((part) => {
+      const p = /^\{(\d+)\}$/.exec(part);
+      if (!p) return part.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+      if (seen.has(p[1])) return `\\k<g${p[1]}>`;
+      seen.add(p[1]);
+      return `(?<g${p[1]}>[\\s\\S]*?)`;
+    }).join('');
+    return [new RegExp(`^${src}$`), en];
+  });
+}
+function trServer(s, depth = 0) {
+  if (ZH || !SRV || typeof s !== 'string' || !s || depth > 4) return s;
+  if (s.includes('\n')) return s.split('\n').map((x) => trServer(x, depth)).join('\n');
+  for (const [re, en] of SRV) {
+    const m = re.exec(s);
+    if (m) return en.replace(/\{(\d+)\}/g, (_, n) => trServer(m.groups?.['g' + n] ?? '', depth + 1));
+  }
+  return s;
+}
+const msgsReady = ZH ? Promise.resolve() : fetch('msgs.en.json').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && Array.isArray(j.msgs)) SRV = compileMsgs(j.msgs); }).catch(() => {});
 let conn = null, pc = null, dc = null, share = null, device = null, host = null, viewOnly = true, desktopMode = false, pingTimer = null, statsTimer = null;
 
 // ---------- 分享網址 ----------
@@ -166,31 +207,32 @@ function onMessage(m) {
   if (m.type === 'pong') return;
   if (m.type === 'error') {
     const w = waiters.find((x) => x.type === m.request || m.request === 'watch');
-    if (w) { clearTimeout(w.timer); waiters.splice(waiters.indexOf(w), 1); w.reject(new Error(m.message)); return; }
-    return status('錯誤：' + m.message, '', true);
+    if (w) { clearTimeout(w.timer); waiters.splice(waiters.indexOf(w), 1); w.reject(new Error(trServer(m.message))); return; }
+    return status(T('錯誤：', 'Error: ') + trServer(m.message), '', true);
   }
   const w = waiters.find((x) => x.type === m.type);
   if (w) { clearTimeout(w.timer); waiters.splice(waiters.indexOf(w), 1); w.resolve(m); }
-  if (m.type === 'desk-blocked' && m.app) toast(`「${m.app}」是系統管理員權限的程式，Windows 不讓遠端操作它`);
-  if (m.type === 'offer') answer(m).catch((e) => status('建立連線失敗：' + e.message, '', true));
-  else if (m.type === 'closed') status('串流已關閉', '模擬器可能被關掉了。', true);
+  if (m.type === 'desk-blocked' && m.app) toast(T(`「${m.app}」是系統管理員權限的程式，Windows 不讓遠端操作它`, `"${trServer(m.app)}" is an administrator program, so Windows doesn't allow controlling it remotely`));
+  if (m.type === 'offer') answer(m).catch((e) => status(T('建立連線失敗：', "Couldn't connect: ") + e.message, '', true));
+  else if (m.type === 'closed') status(T('串流已關閉', 'Stream closed'), T('模擬器可能被關掉了。', 'The emulator may have been closed.'), true);
 }
 
 async function connect() {
   cleanup();
   $('start').classList.add('hidden');
-  status('連線到中繼站…', '經由公共 Nostr 中繼站送出加密的連線請求');
+  status(T('連線到中繼站…', 'Connecting to relays…'), T('經由公共 Nostr 中繼站送出加密的連線請求', 'Sending an encrypted connection request through public Nostr relays'));
+  await Promise.race([msgsReady, new Promise((r) => setTimeout(r, 1500))]);
   conn = new NostrConn({ target: share.target, secret: share.token, relays: share.relays });
   conn.onmessage = onMessage;
   conn.onclose = (code) => {
-    if (code === 4001 || code === 4003) status('這個分享已經失效或被撤銷', '請重新產生分享網址。', true);
+    if (code === 4001 || code === 4003) status(T('這個分享已經失效或被撤銷', 'This share has expired or was revoked'), T('請重新產生分享網址。', 'Ask for a new share link.'), true);
   };
   try {
     await conn.ready();
   } catch (e) {
-    return status('連不到中繼站', '這個網路可能擋住了 WebSocket（wss://）連線。\n可以換個網路（例如手機熱點）再試一次。', true);
+    return status(T('連不到中繼站', "Can't reach the relays"), T('這個網路可能擋住了 WebSocket（wss://）連線。\n可以換個網路（例如手機熱點）再試一次。', 'This network may be blocking WebSocket (wss://) connections.\nTry again on another network (a phone hotspot, for example).'), true);
   }
-  status('等待家裡的電腦回應…', `已連上 ${conn.status().ok} 個中繼站`);
+  status(T('等待家裡的電腦回應…', 'Waiting for the computer at home…'), T(`已連上 ${conn.status().ok} 個中繼站`, `Connected to ${plural(conn.status().ok, 'relay')}`));
   pingTimer = setInterval(() => conn.send({ type: 'ping' }), 25000);
   let hello;
   for (let i = 0; i < 2 && !hello && !conn.closed; i++) {
@@ -199,28 +241,28 @@ async function connect() {
     hello = await p;
   }
   if (conn.closed) return;
-  if (!hello) return status('家裡的電腦沒有回應', '電腦可能關機、睡眠、沒有網路，或分享已經失效。', true);
-  if (hello.role !== 'guest') return status('這不是分享網址', '', true);
+  if (!hello) return status(T('家裡的電腦沒有回應', "The computer at home isn't responding"), T('電腦可能關機、睡眠、沒有網路，或分享已經失效。', 'It may be off, asleep or offline, or the share has expired.'), true);
+  if (hello.role !== 'guest') return status(T('這不是分享網址', "This isn't a share link"), '', true);
   host = hello.id;
-  $('vname').textContent = hello.guest?.deviceName || '模擬器';
-  document.title = `${hello.guest?.deviceName || '模擬器'} · Easy2Link`;
-  status('讀取模擬器…');
+  $('vname').textContent = trServer(hello.guest?.deviceName) || T('模擬器', 'Emulator');
+  document.title = `${trServer(hello.guest?.deviceName) || T('模擬器', 'Emulator')} · Easy2Link`;
+  status(T('讀取模擬器…', 'Loading the emulator…'));
   const hostsP = expect('hosts').catch(() => null);
   conn.send({ type: 'list' });
   device = (await hostsP)?.hosts?.[0]?.devices?.[0] || null;
   if (!device && hello.guest) device = { id: hello.guest.device, online: true };
-  if (!device) return status('找不到分享的模擬器', '', true);
-  if (device.running === false) return status('模擬器沒有開', '請先在家裡的電腦或手機 App 把模擬器開起來。', true);
-  if (device.online === false) return status('模擬器還連不上', device.needRestart ? '那台模擬器要重新啟動一次才能連線。' : '模擬器可能還在開機，等一下再按「重新連線」。', true);
+  if (!device) return status(T('找不到分享的模擬器', "Can't find the shared emulator"), '', true);
+  if (device.running === false) return status(T('模擬器沒有開', "The emulator isn't running"), T('請先在家裡的電腦或手機 App 把模擬器開起來。', 'Start it on the computer at home or in the phone app first.'), true);
+  if (device.online === false) return status(T('模擬器還連不上', "Can't connect to the emulator yet"), device.needRestart ? T('那台模擬器要重新啟動一次才能連線。', 'That emulator needs one restart before it can connect.') : T('模擬器可能還在開機，等一下再按「重新連線」。', 'It may still be starting. Wait a moment, then press Reconnect.'), true);
   setupQuality();
   watch();
 }
 
 function watch() {
-  status('啟動畫面擷取…', '第一次連線可能要 5～10 秒');
+  status(T('啟動畫面擷取…', 'Starting screen capture…'), T('第一次連線可能要 5～10 秒', 'The first connection can take 5–10 seconds'));
   const p = expect('offer', 40000);
   conn.send({ type: 'watch', host, device: device.id, quality: $('quality').value, fps: 30 });
-  p.catch((e) => status(e.message === 'timeout' ? '畫面一直沒有出來' : '無法觀看：' + e.message, '', true));
+  p.catch((e) => status(e.message === 'timeout' ? T('畫面一直沒有出來', 'The picture never arrived') : T('無法觀看：', "Can't watch: ") + e.message, '', true));
 }
 
 async function answer(m) {
@@ -259,11 +301,11 @@ async function answer(m) {
       $('bar').classList.remove('hidden');
       showBar();
       startStats();
-      if (viewOnly) toast('只能觀看');
+      if (viewOnly) toast(T('只能觀看', 'View only'));
       $('v').focus({ preventScroll: true });
-    } else if (s === 'connecting') status('建立點對點連線…');
-    else if (s === 'failed') status('無法直接連線', '這個網路不允許點對點連線（常見於公司、學校或部分網咖的網路）。\n可以改用手機熱點再試一次。', true);
-    else if (s === 'disconnected') status('連線不穩，重新連線中…');
+    } else if (s === 'connecting') status(T('建立點對點連線…', 'Making a peer-to-peer connection…'));
+    else if (s === 'failed') status(T('無法直接連線', "Can't connect directly"), T('這個網路不允許點對點連線（常見於公司、學校或部分網咖的網路）。\n可以改用手機熱點再試一次。', "This network doesn't allow peer-to-peer connections (common on office, school and some internet café networks).\nTry again on a phone hotspot."), true);
+    else if (s === 'disconnected') status(T('連線不穩，重新連線中…', 'Connection unstable, reconnecting…'));
   };
   await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
   await pc.setLocalDescription(await pc.createAnswer());
@@ -439,10 +481,10 @@ function tUp(e) {
 }
 
 // 按鍵面板（手機上沒有實體鍵盤時用）
-const KEYS = [['文字…', 'text'], ['Enter', [], 13], ['⌫', [], 8], ['Esc', [], 27], ['Tab', [], 9], ['Space', [], 32], ['Del', [], 46],
+const KEYS = [[T('文字…', 'Text…'), 'text'], ['Enter', [], 13], ['⌫', [], 8], ['Esc', [], 27], ['Tab', [], 9], ['Space', [], 32], ['Del', [], 46],
   ['←', [], 37], ['↑', [], 38], ['↓', [], 40], ['→', [], 39], ['Home', [], 36], ['End', [], 35], ['PgUp', [], 33], ['PgDn', [], 34],
   ['Ctrl+C', [17], 67], ['Ctrl+V', [17], 86], ['Ctrl+X', [17], 88], ['Ctrl+Z', [17], 90], ['Ctrl+A', [17], 65], ['Ctrl+S', [17], 83],
-  ['Alt+Tab', [18], 9], ['Alt+F4', [18], 115], ['Win', [], 91], ...Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, [], 112 + i]), ['還原大小', 'zoom']];
+  ['Alt+Tab', [18], 9], ['Alt+F4', [18], 115], ['Win', [], 91], ...Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, [], 112 + i]), [T('還原大小', 'Reset zoom'), 'zoom']];
 for (const [label, mods, vk] of KEYS) {
   const b = document.createElement('button');
   b.textContent = label;
@@ -594,7 +636,7 @@ function setupQuality() {
   if (isDesk() && !o) {
     o = document.createElement('option');
     o.value = 'original';
-    o.textContent = '原始畫質';
+    o.textContent = T('原始畫質', 'Original');
     sel.prepend(o);
   } else if (!isDesk() && o) o.remove();
   sel.value = localStorage.getItem(qKey()) || (isDesk() ? '1080' : '720');
@@ -606,14 +648,14 @@ let wantSound = localStorage.getItem('e2l.web.muted') !== '1';
 function syncSound(tryPlay) {
   $('v').muted = !wantSound;
   if (tryPlay && wantSound) {
-    $('v').play().catch(() => { $('v').muted = true; drawSound(); $('v').play().catch(() => {}); toast('按喇叭圖示開啟聲音'); });
+    $('v').play().catch(() => { $('v').muted = true; drawSound(); $('v').play().catch(() => {}); toast(T('按喇叭圖示開啟聲音', 'Press the speaker icon to turn on sound')); });
   }
   drawSound();
 }
 function drawSound() {
   const on = !$('v').muted;
   $('soundBtn').querySelector('svg').innerHTML = on ? SOUND_ON : SOUND_OFF;
-  $('soundBtn').title = on ? '靜音' : '開啟聲音';
+  $('soundBtn').title = on ? T('靜音', 'Mute') : T('開啟聲音', 'Turn on sound');
 }
 $('soundBtn').onclick = () => {
   wantSound = $('v').muted;
@@ -634,11 +676,11 @@ $('shotBtn').onclick = () => {
   a.download = `Easy2Link-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}.png`;
   a.href = c.toDataURL('image/png');
   a.click();
-  toast('已存到下載資料夾');
+  toast(T('已存到下載資料夾', 'Saved to Downloads'));
 };
 $('quitBtn').onclick = () => {
   cleanup();
-  status('已中斷連線', '要再看的話按「重新連線」。', true);
+  status(T('已中斷連線', 'Disconnected'), T('要再看的話按「重新連線」。', 'Press Reconnect to watch again.'), true);
   $('stext').style.color = 'var(--text)';
 };
 $('retryBtn').onclick = () => { $('stext').style.color = ''; connect(); };
@@ -646,7 +688,7 @@ window.addEventListener('pagehide', () => { try { conn?.send({ type: 'stop' }); 
 
 // ---------- 開始 ----------
 if (!window.RTCPeerConnection || !crypto.subtle) {
-  status('這個瀏覽器不支援', '請改用最新版的 Chrome、Edge 或 Safari。', true);
+  status(T('這個瀏覽器不支援', "This browser isn't supported"), T('請改用最新版的 Chrome、Edge 或 Safari。', 'Use the latest Chrome, Edge or Safari.'), true);
   $('retryBtn').classList.add('hidden');
 } else if ((share = parseShare(location.hash))) {
   connect();
@@ -655,7 +697,7 @@ if (!window.RTCPeerConnection || !crypto.subtle) {
   $('form').onsubmit = (e) => {
     e.preventDefault();
     share = parseShare($('link').value);
-    if (!share) return toast('看不懂這個網址，請貼上完整的分享網址');
+    if (!share) return toast(T('看不懂這個網址，請貼上完整的分享網址', "That link isn't recognized. Paste the full share link."));
     history.replaceState(null, '', '#' + $('link').value.trim().split('#').pop());
     connect();
   };

@@ -8,11 +8,12 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'agent_client.dart';
 import 'desktop_picker.dart';
+import 'l10n.dart';
 import 'prefs.dart';
 import 'store.dart';
 import 'theme.dart';
 
-const qualityLabels = {'original': '原始', '1080': '1080p', '900': '900p', '720': '720p', '540': '540p'};
+Map<String, String> get qualityLabels => {'original': tr('原始', 'Original'), '1080': '1080p', '900': '900p', '720': '720p', '540': '540p'};
 /// 1080p 以上電腦端固定每秒 24 格（模擬器軟體編碼的上限）
 const qualityFpsCap = {'original': 24, '1080': 24};
 /// 模擬器裡是軟體編碼，900p 以上做 60fps 會越來越延遲，只提供 30fps
@@ -50,7 +51,7 @@ class _ViewerPageState extends State<ViewerPage> {
   RTCPeerConnection? _pc;
   RTCDataChannel? _dc;
   StreamSubscription? _sub;
-  String _status = '連線中…';
+  String _status = tr('連線中…', 'Connecting…');
   int _videoW = 1280;
   int _videoH = 720;
   bool _hasVideo = false;
@@ -120,13 +121,13 @@ class _ViewerPageState extends State<ViewerPage> {
     if (!mounted || _retryTimer != null) return;
     _dropTimer?.cancel();
     if (_retries >= 20) {
-      setState(() => _status = '$why，一直連不上，請離開再進來');
+      setState(() => _status = tr('$why，一直連不上，請離開再進來', "$why. Still can't connect. Leave and open it again"));
       return;
     }
     final wait = math.min(15, 1 << math.min(_retries, 4)); // 1、2、4、8、15 秒
     _retries++;
     setState(() {
-      _status = '$why，$wait 秒後重新連線（第 $_retries 次）…';
+      _status = tr('$why，$wait 秒後重新連線（第 $_retries 次）…', '$why. Reconnecting in $wait s (attempt $_retries)…');
       _hasVideo = false;
     });
     _retryTimer = Timer(Duration(seconds: wait), _reconnect);
@@ -143,23 +144,24 @@ class _ViewerPageState extends State<ViewerPage> {
     _dc = null;
     await old?.close();
     _client = AgentClient(widget.endpoint);
-    if (mounted) setState(() => _status = '重新連線中…');
+    if (mounted) setState(() => _status = tr('重新連線中…', 'Reconnecting…'));
     try {
       await _connect();
     } on AgentException catch (e) {
       if (e.unauthorized) {
         if (mounted) setState(() => _status = e.message);
       } else {
-        _scheduleReconnect('連不到電腦');
+        _scheduleReconnect(tr('連不到電腦', "Can't reach the computer"));
       }
     } catch (_) {
-      _scheduleReconnect('連不到電腦');
+      _scheduleReconnect(tr('連不到電腦', "Can't reach the computer"));
     }
   }
 
   void _watch() {
     setState(() {
-      _status = '啟動畫面擷取（${qualityLabels[store.quality]} ${_desktop ? store.fps : qualityFpsCap[store.quality] ?? store.fps}fps）…';
+      _status = tr('啟動畫面擷取（${qualityLabels[store.quality]} ${_desktop ? store.fps : qualityFpsCap[store.quality] ?? store.fps}fps）…',
+          'Starting capture (${qualityLabels[store.quality]} ${_desktop ? store.fps : qualityFpsCap[store.quality] ?? store.fps}fps)…');
       _hasVideo = false;
     });
     _client.send({
@@ -206,20 +208,20 @@ class _ViewerPageState extends State<ViewerPage> {
             _deviceName = widget.desktopName;
             _resetZoom();
           });
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('原本的視窗已經關閉，改看整個螢幕')));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('原本的視窗已經關閉，改看整個螢幕', 'That window was closed. Showing the whole screen'))));
           _watch();
           break;
         }
-        setState(() => _status = '錯誤：${m['message']}');
+        setState(() => _status = tr('錯誤：${m['message']}', 'Error: ${trServer('${m['message']}')}'));
         break;
       case 'closed':
-        setState(() => _status = '串流已關閉');
+        setState(() => _status = tr('串流已關閉', 'Stream closed'));
         break;
       case 'disconnected':
         if (m['code'] == 4003 || m['code'] == 4001) {
-          setState(() => _status = '分享已被撤銷');
+          setState(() => _status = tr('分享已被撤銷', 'The share was revoked'));
         } else {
-          _scheduleReconnect('與電腦的連線中斷');
+          _scheduleReconnect(tr('與電腦的連線中斷', 'Lost the connection to the computer'));
         }
         break;
     }
@@ -268,10 +270,11 @@ class _ViewerPageState extends State<ViewerPage> {
       if (!mounted || _pc != pc) return;
       setState(() => _status = switch (s) {
             RTCPeerConnectionState.RTCPeerConnectionStateConnected => '',
-            RTCPeerConnectionState.RTCPeerConnectionStateConnecting => '建立直接連線…',
+            RTCPeerConnectionState.RTCPeerConnectionStateConnecting => tr('建立直接連線…', 'Setting up a direct connection…'),
             RTCPeerConnectionState.RTCPeerConnectionStateFailed =>
-              '無法直接連線：目前的網路不允許點對點連線。可以換成有 IPv6 的行動網路，或在電腦端「外面連線檢查」看建議',
-            RTCPeerConnectionState.RTCPeerConnectionStateDisconnected => '連線中斷',
+              tr('無法直接連線：目前的網路不允許點對點連線。可以換成有 IPv6 的行動網路，或在電腦端「外面連線檢查」看建議',
+                  "Can't connect directly: this network doesn't allow peer-to-peer connections. Try a mobile network with IPv6, or see Outside connection check in the console on your computer"),
+            RTCPeerConnectionState.RTCPeerConnectionStateDisconnected => tr('連線中斷', 'Connection lost'),
             _ => _status,
           });
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
@@ -282,13 +285,13 @@ class _ViewerPageState extends State<ViewerPage> {
         _statsTimer?.cancel();
         _statsTimer = Timer.periodic(const Duration(seconds: 2), (_) => _readLatency());
       } else if (_everConnected && s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-        _scheduleReconnect('直接連線中斷');
+        _scheduleReconnect(tr('直接連線中斷', 'Direct connection lost'));
       } else if (_everConnected && s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
         // 短暫中斷常會自己恢復，等一下還沒恢復再重連
         _dropTimer?.cancel();
         _dropTimer = Timer(const Duration(seconds: 6), () {
           if (_pc == pc && pc.connectionState != RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
-            _scheduleReconnect('直接連線中斷');
+            _scheduleReconnect(tr('直接連線中斷', 'Direct connection lost'));
           }
         });
       }
@@ -320,15 +323,15 @@ class _ViewerPageState extends State<ViewerPage> {
       final privateV4 = RegExp(r'^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)').hasMatch(ip);
       final tailscale = RegExp(r'^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.').hasMatch(ip);
       final path = ip.contains(':')
-          ? 'IPv6 直連'
+          ? tr('IPv6 直連', 'IPv6 direct')
           : privateV4
-              ? '區網直連'
+              ? tr('區網直連', 'LAN direct')
               : tailscale
                   ? 'Tailscale'
                   : type == 'host'
-                      ? 'IPv4 直連'
-                      : 'IPv4 打洞直連';
-      if (mounted) setState(() => _path = _client.via == 'nostr' ? '$path（在外面）' : path);
+                      ? tr('IPv4 直連', 'IPv4 direct')
+                      : tr('IPv4 打洞直連', 'IPv4 hole-punched direct');
+      if (mounted) setState(() => _path = _client.via == 'nostr' ? tr('$path（在外面）', '$path (away)') : path);
       Future.delayed(const Duration(seconds: 6), () {
         if (mounted) setState(() => _path = '');
       });
@@ -619,9 +622,9 @@ class _ViewerPageState extends State<ViewerPage> {
     (String, String)? pick;
     try {
       pick = await pickDesktopTarget(context, _client,
-          hostId: widget.hostId, hostName: widget.hostName.isEmpty ? '電腦' : widget.hostName, current: _deviceId);
+          hostId: widget.hostId, hostName: widget.hostName.isEmpty ? tr('電腦', 'Computer') : widget.hostName, current: _deviceId);
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('讀取視窗失敗：$e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('讀取視窗失敗：$e', "Couldn't load windows: $e"))));
       return;
     }
     if (pick == null || !mounted || pick.$1 == _deviceId) return;
@@ -692,14 +695,14 @@ class _ViewerPageState extends State<ViewerPage> {
     Clipboard.setData(ClipboardData(text: s));
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('已複製那台電腦的文字'), duration: Duration(seconds: 2)));
+      ..showSnackBar(SnackBar(content: Text(tr('已複製那台電腦的文字', 'Copied text from that computer')), duration: const Duration(seconds: 2)));
   }
 
   /// 把手機剪貼簿的文字貼到電腦（設定電腦的剪貼簿後按 Ctrl+V）。
   Future<void> _paste() async {
     final t = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
     if (t.isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('手機的剪貼簿沒有文字')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('手機的剪貼簿沒有文字', "The phone's clipboard has no text"))));
       return;
     }
     if (t.length > 60000) return;
@@ -784,7 +787,7 @@ class _ViewerPageState extends State<ViewerPage> {
                 decoration: InputDecoration(
                   isDense: true,
                   border: InputBorder.none,
-                  hintText: _desktop ? '打在電腦的游標位置' : '打在模擬器的輸入框',
+                  hintText: _desktop ? tr('打在電腦的游標位置', "Types at the computer's cursor") : tr('打在模擬器的輸入框', "Types into the emulator's text field"),
                   hintStyle: TextStyle(color: p.text3),
                 ),
                 // 鍵盤的「送出」：送文字再按 Enter（聊天、搜尋都是這樣用）
@@ -795,13 +798,13 @@ class _ViewerPageState extends State<ViewerPage> {
                 },
               ),
             ),
-            IconButton(tooltip: '只送文字（不按 Enter）', icon: Icon(Icons.send_outlined, color: p.accent, size: 20), onPressed: () {
+            IconButton(tooltip: tr('只送文字（不按 Enter）', 'Send text only (no Enter)'), icon: Icon(Icons.send_outlined, color: p.accent, size: 20), onPressed: () {
               _sendTyped();
               _typeFocus.requestFocus();
             }),
-            IconButton(tooltip: '刪除', icon: Icon(Icons.backspace_outlined, color: p.text, size: 20), onPressed: () => _typeKey(false)),
+            IconButton(tooltip: tr('刪除', 'Delete'), icon: Icon(Icons.backspace_outlined, color: p.text, size: 20), onPressed: () => _typeKey(false)),
             IconButton(tooltip: 'Enter', icon: Icon(Icons.keyboard_return, color: p.text, size: 20), onPressed: () => _typeKey(true)),
-            IconButton(tooltip: '收起鍵盤', icon: Icon(Icons.keyboard_hide_outlined, color: p.text2, size: 20), onPressed: _closeTyping),
+            IconButton(tooltip: tr('收起鍵盤', 'Hide keyboard'), icon: Icon(Icons.keyboard_hide_outlined, color: p.text2, size: 20), onPressed: _closeTyping),
           ]),
         ),
       );
@@ -812,7 +815,11 @@ class _ViewerPageState extends State<ViewerPage> {
       builder: (c) => SafeArea(
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ListTile(title: const Text('畫質'), subtitle: Text(_desktop ? '電腦螢幕每種畫質都可以 60fps' : '1080p 以上每秒 24 格；要動作流暢選 900p 以下')),
+            ListTile(
+                title: Text(tr('畫質', 'Quality')),
+                subtitle: Text(_desktop
+                    ? tr('電腦螢幕每種畫質都可以 60fps', 'Computer screens can do 60fps at any quality')
+                    : tr('1080p 以上每秒 24 格；要動作流暢選 900p 以下', '1080p and up run at 24fps; for smooth motion choose 900p or lower'))),
             for (final fps in [30, 60])
               for (final q in qualityLabels.keys)
                 if (fps == 30 || _desktop || quality60.contains(q))
@@ -887,50 +894,54 @@ class _ViewerPageState extends State<ViewerPage> {
       final sep = vertical ? Container(width: 48, height: 1, color: p.line) : Container(width: 1, height: 48, color: p.line);
       if (_desktop) {
         return [
-          _key(p, Icons.keyboard_outlined, '輸入文字', _typeText),
+          _key(p, Icons.keyboard_outlined, tr('輸入文字', 'Type text'), _typeText),
           sep,
-          _key(p, Icons.content_paste, '貼上手機剪貼簿的文字', _paste),
+          _key(p, Icons.content_paste, tr('貼上手機剪貼簿的文字', "Paste the phone's clipboard text"), _paste),
           sep,
           _key(p, Icons.keyboard_return, 'Enter', () => _vk(13)),
           sep,
-          _key(p, Icons.backspace_outlined, '刪除', () => _vk(8)),
+          _key(p, Icons.backspace_outlined, tr('刪除', 'Delete'), () => _vk(8)),
           sep,
           _key(p, _trackpad ? Icons.mouse_outlined : Icons.touch_app_outlined,
-              _trackpad ? '觸控板模式：滑動移動游標、點一下按下去（按一下改成直接點）' : '直接點：點哪裡按哪裡（按一下改成觸控板模式）', () {
+              _trackpad
+                  ? tr('觸控板模式：滑動移動游標、點一下按下去（按一下改成直接點）', 'Trackpad mode: slide to move the cursor, tap to click (press for direct touch)')
+                  : tr('直接點：點哪裡按哪裡（按一下改成觸控板模式）', 'Direct touch: tap where you want to click (press for trackpad mode)'), () {
             setState(() => _trackpad = !_trackpad);
             Prefs.set('trackpad', _trackpad ? '1' : '0');
             ScaffoldMessenger.of(context)
               ..hideCurrentSnackBar()
               ..showSnackBar(SnackBar(
-                  content: Text(_trackpad ? '觸控板模式：滑動移動游標，點一下按下去，點一下馬上按住拖曳＝拖曳' : '直接點：點哪裡就按哪裡'),
+                  content: Text(_trackpad
+                      ? tr('觸控板模式：滑動移動游標，點一下按下去，點一下馬上按住拖曳＝拖曳', 'Trackpad mode: slide to move the cursor, tap to click, tap then hold to drag')
+                      : tr('直接點：點哪裡就按哪裡', 'Direct touch: tap where you want to click')),
                   duration: const Duration(seconds: 3)));
           }),
           sep,
-          _key(p, Icons.keyboard_command_key, '更多按鍵（Esc、方向鍵、Ctrl+C、F1～F12…）', _moreKeys),
+          _key(p, Icons.keyboard_command_key, tr('更多按鍵（Esc、方向鍵、Ctrl+C、F1～F12…）', 'More keys (Esc, arrows, Ctrl+C, F1–F12…)'), _moreKeys),
           sep,
           if (_scale > 1) ...[
-            _key(p, Icons.zoom_out_map, '還原大小', () => setState(_resetZoom)),
+            _key(p, Icons.zoom_out_map, tr('還原大小', 'Reset zoom'), () => setState(_resetZoom)),
             sep,
           ],
           if (widget.switchable) ...[
-            _key(p, Icons.swap_horiz, '切換螢幕或視窗', _switchTarget),
+            _key(p, Icons.swap_horiz, tr('切換螢幕或視窗', 'Switch screen or window'), _switchTarget),
             sep,
           ],
           if (_audio != null) ...[
-            _key(p, _muted ? Icons.volume_off_outlined : Icons.volume_up_outlined, _muted ? '開啟聲音' : '靜音', () {
+            _key(p, _muted ? Icons.volume_off_outlined : Icons.volume_up_outlined, _muted ? tr('開啟聲音', 'Unmute') : tr('靜音', 'Mute'), () {
               setState(() => _muted = !_muted);
               _audio?.enabled = !_muted;
             }),
             sep,
           ],
           Tooltip(
-            message: '下一次點擊＝滑鼠右鍵',
+            message: tr('下一次點擊＝滑鼠右鍵', 'Next tap is a right-click'),
             child: InkWell(
               onTap: () => setState(() => _rightNext = !_rightNext),
               child: SizedBox(
                 width: 48,
                 height: 48,
-                child: Center(child: Text('右鍵', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _rightNext ? p.accent : p.text))),
+                child: Center(child: Text(tr('右鍵', 'Right'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _rightNext ? p.accent : p.text))),
               ),
             ),
           ),
@@ -938,23 +949,23 @@ class _ViewerPageState extends State<ViewerPage> {
       }
       return [
         if (_audio != null) ...[
-          _key(p, _muted ? Icons.volume_off_outlined : Icons.volume_up_outlined, _muted ? '開啟聲音' : '靜音', () {
+          _key(p, _muted ? Icons.volume_off_outlined : Icons.volume_up_outlined, _muted ? tr('開啟聲音', 'Unmute') : tr('靜音', 'Mute'), () {
             setState(() => _muted = !_muted);
             _audio?.enabled = !_muted;
           }),
           sep,
         ],
-        _key(p, Icons.keyboard_outlined, '打字（點到輸入框時也會自動跳出）', _typeText),
+        _key(p, Icons.keyboard_outlined, tr('打字（點到輸入框時也會自動跳出）', 'Type (also opens when you tap a text field)'), _typeText),
         sep,
-        _key(p, Icons.arrow_back, '返回', () => _ctl({'t': 'key', 'k': 'back'})),
+        _key(p, Icons.arrow_back, tr('返回', 'Back'), () => _ctl({'t': 'key', 'k': 'back'})),
         sep,
-        _key(p, Icons.circle_outlined, '主畫面', () => _ctl({'t': 'key', 'k': 'home'})),
+        _key(p, Icons.circle_outlined, tr('主畫面', 'Home'), () => _ctl({'t': 'key', 'k': 'home'})),
         sep,
-        _key(p, Icons.crop_square, '最近使用', () => _ctl({'t': 'key', 'k': 'recents'})),
+        _key(p, Icons.crop_square, tr('最近使用', 'Recent apps'), () => _ctl({'t': 'key', 'k': 'recents'})),
         sep,
-        _textKey(p, '音量−', '模擬器音量調小', () => _ctl({'t': 'key', 'k': 'voldown'})),
+        _textKey(p, tr('音量−', 'Vol−'), tr('模擬器音量調小', 'Emulator volume down'), () => _ctl({'t': 'key', 'k': 'voldown'})),
         sep,
-        _textKey(p, '音量＋', '模擬器音量調大', () => _ctl({'t': 'key', 'k': 'volup'})),
+        _textKey(p, tr('音量＋', 'Vol+'), tr('模擬器音量調大', 'Emulator volume up'), () => _ctl({'t': 'key', 'k': 'volup'})),
       ];
     }
     final video = Center(
@@ -1008,7 +1019,7 @@ class _ViewerPageState extends State<ViewerPage> {
         ),
       ),
     );
-    final note = [if (_viewOnly) '只能觀看', if (_path.isNotEmpty) _path, if (_status.isNotEmpty) _status].join('　');
+    final note = [if (_viewOnly) tr('只能觀看', 'View only'), if (_path.isNotEmpty) _path, if (_status.isNotEmpty) _status].join(tr('　', '  '));
     const mono = TextStyle(fontFeatures: [FontFeature.tabularFigures()], fontSize: 12);
     final top = _panel(
       p,
@@ -1016,7 +1027,7 @@ class _ViewerPageState extends State<ViewerPage> {
         height: 36,
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Tooltip(
-            message: '離開',
+            message: tr('離開', 'Leave'),
             child: InkWell(
               onTap: () => Navigator.of(context).pop(),
               child: Container(
@@ -1030,7 +1041,7 @@ class _ViewerPageState extends State<ViewerPage> {
           const SizedBox(width: 10),
           Container(width: 6, height: 6, decoration: BoxDecoration(color: _hasVideo ? p.live : p.text3, shape: BoxShape.circle)),
           const SizedBox(width: 8),
-          Text(_deviceName, style: TextStyle(color: p.text, fontWeight: FontWeight.w600, fontSize: 13)),
+          Text(trServer(_deviceName), style: TextStyle(color: p.text, fontWeight: FontWeight.w600, fontSize: 13)),
           if (widget.hostName.isNotEmpty) ...[
             const SizedBox(width: 8),
             Text(widget.hostName, style: TextStyle(color: p.text2, fontSize: 13)),
@@ -1052,7 +1063,7 @@ class _ViewerPageState extends State<ViewerPage> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Center(
-              child: Text(store.quality == 'original' ? '原始畫質' : '${store.quality}p', style: mono.copyWith(color: p.accent, fontWeight: FontWeight.w600)),
+              child: Text(store.quality == 'original' ? tr('原始畫質', 'Original') : '${store.quality}p', style: mono.copyWith(color: p.accent, fontWeight: FontWeight.w600)),
             ),
           ),
         ),
@@ -1197,7 +1208,7 @@ class _ViewerPageState extends State<ViewerPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 6, 9),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_deviceName,
+              Text(trServer(_deviceName),
                   maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text, fontWeight: FontWeight.w600, fontSize: 13)),
               const SizedBox(height: 2),
               Row(children: [

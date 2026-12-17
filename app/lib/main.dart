@@ -10,6 +10,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'agent_client.dart';
 import 'alerts_page.dart';
 import 'desktop_picker.dart';
+import 'l10n.dart';
 import 'live_thumb.dart';
 import 'native.dart';
 import 'prefs.dart';
@@ -19,12 +20,16 @@ import 'store.dart';
 import 'theme.dart';
 import 'viewer_page.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   registerFontLicenses();
+  await loadServerMessages();
   runApp(const Easy2LinkApp());
 }
+
+const _en = Locale('en');
+const _zhTW = Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant', countryCode: 'TW');
 
 class Easy2LinkApp extends StatelessWidget {
   const Easy2LinkApp({super.key});
@@ -36,9 +41,9 @@ class Easy2LinkApp extends StatelessWidget {
       builder: (_, t, __) => MaterialApp(
         title: 'Easy2Link',
         debugShowCheckedModeBanner: false,
-        // 系統內建的文字（授權頁、返回、複製貼上…）也用中文
-        locale: const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant', countryCode: 'TW'),
-        supportedLocales: const [Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant', countryCode: 'TW')],
+        // 跟隨手機系統：中文（任何地區）用正體中文，其他語言用英文。系統內建的文字（授權頁、返回、複製貼上…）也一樣
+        supportedLocales: const [_en, _zhTW],
+        localeListResolutionCallback: (ls, _) => (ls != null && ls.isNotEmpty && ls.first.languageCode == 'zh') ? _zhTW : _en,
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: Palette.light.theme(Brightness.light),
         darkTheme: Palette.dark.theme(Brightness.dark),
@@ -178,7 +183,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final u = _update;
     if (u == null || _updateProgress != null) return;
     if (!u.lan) {
-      _snack('在外面不能下載，回到家裡的 Wi-Fi 再按一次');
+      _snack(tr('在外面不能下載，回到家裡的 Wi-Fi 再按一次', "Can't download away from home. Press again on your home Wi-Fi"));
       return;
     }
     setState(() => _updateProgress = 0);
@@ -187,9 +192,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (mounted) setState(() => _updateProgress = v);
       });
       final r = await Native.installApk(path);
-      if (r == 'permission') _snack('請允許 Easy2Link「安裝不明應用程式」，回來後再按一次更新');
+      if (r == 'permission') _snack(tr('請允許 Easy2Link「安裝不明應用程式」，回來後再按一次更新', 'Allow Easy2Link to install unknown apps, then come back and press Update again'));
     } catch (e) {
-      _snack('更新失敗：$e');
+      _snack(tr('更新失敗：$e', 'Update failed: $e'));
     } finally {
       if (mounted) setState(() => _updateProgress = null);
     }
@@ -334,18 +339,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     try {
       switch (link) {
         case PairLink(:final hosts, :final port, :final code, :final npubs):
-          final r = await AgentClient.pair(hosts, port, code, Platform.isIOS ? 'iPhone' : 'Android 手機', nostr: npubs);
+          final r = await AgentClient.pair(hosts, port, code, Platform.isIOS ? 'iPhone' : tr('Android 手機', 'Android phone'), nostr: npubs);
           await store.saveMember(r.endpoint, r.groupName);
           await Native.alertsRestart(); // 換了群組，掛機通知要重新訂閱
-          _snack('已綁定群組「${r.groupName}」');
+          _snack(tr('已綁定群組「${r.groupName}」', 'Paired with group "${trServer(r.groupName)}"'));
         case FriendLink(:final raw, :final name):
-          if (store.member == null) throw '要先綁定自己的電腦，才能加好友';
+          if (store.member == null) throw tr('要先綁定自己的電腦，才能加好友', 'Pair your own computer first to add friends');
           final client = AgentClient(store.member!);
           try {
             await client.connect();
             final r = await client.request({'type': 'friendAdd', 'code': raw}, 'friend-ok', timeout: const Duration(seconds: 45));
             final st = (r['friend'] as Map?)?['status'];
-            _snack(st == 'friend' ? '已和「$name」成為好友' : '已送出好友邀請給「$name」，對方接受後就能互相分享');
+            _snack(st == 'friend'
+                ? tr('已和「$name」成為好友', 'You and "$name" are now friends')
+                : tr('已送出好友邀請給「$name」，對方接受後就能互相分享', 'Friend invite sent to "$name". Once they accept, you can share with each other'));
           } finally {
             client.close();
           }
@@ -359,18 +366,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             store.guests.add(SavedGuest(
               endpoint: ep,
               deviceId: g['device'] as String,
-              deviceName: g['deviceName'] as String? ?? '模擬器',
+              deviceName: g['deviceName'] as String? ?? tr('模擬器', 'Emulator'),
               mode: g['mode'] as String? ?? 'view',
               hostName: client.hello['name'] as String? ?? '',
             ));
             await store.saveGuests();
-            _snack('已加入朋友分享的「${g['deviceName']}」');
+            _snack(tr('已加入朋友分享的「${g['deviceName']}」', 'Added "${trServer('${g['deviceName']}')}" shared by a friend'));
           } finally {
             client.close();
           }
       }
     } catch (e) {
-      _snack('失敗：$e');
+      _snack(tr('失敗：$e', 'Failed: $e'));
     } finally {
       if (mounted) Navigator.of(context).pop();
     }
@@ -382,7 +389,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const AlertDialog(content: Row(children: [CircularProgressIndicator(), SizedBox(width: 20), Text('連線中…')])),
+      builder: (_) => AlertDialog(content: Row(children: [const CircularProgressIndicator(), const SizedBox(width: 20), Text(tr('連線中…', 'Connecting…'))])),
     );
   }
 
@@ -392,26 +399,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('輸入配對碼'),
+        title: Text(tr('輸入配對碼', 'Enter pairing code')),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('在電腦的 Easy2Link 控制台按「綁定手機／新電腦」，會顯示位址和 6 位數配對碼。'),
+            Text(tr('在電腦的 Easy2Link 控制台按「綁定手機／新電腦」，會顯示位址和 6 位數配對碼。', 'In the Easy2Link console on your computer, press Pair a phone or new PC to see its address and 6-digit pairing code.')),
             const SizedBox(height: 12),
-            TextField(controller: addr, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: '電腦位址', hintText: '192.168.1.20')),
+            TextField(controller: addr, keyboardType: TextInputType.url, decoration: InputDecoration(labelText: tr('電腦位址', 'Computer address'), hintText: '192.168.1.20')),
             const SizedBox(height: 12),
-            TextField(controller: code, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: '配對碼')),
+            TextField(controller: code, keyboardType: TextInputType.number, maxLength: 6, decoration: InputDecoration(labelText: tr('配對碼', 'Pairing code'))),
           ]),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('綁定')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('取消', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('綁定', 'Pair'))),
         ],
       ),
     );
     if (ok != true) return;
     final a = addr.text.trim().split(':');
     if (a.first.isEmpty || code.text.trim().length != 6) {
-      _snack('請輸入位址和 6 位數配對碼');
+      _snack(tr('請輸入位址和 6 位數配對碼', 'Enter the address and the 6-digit pairing code'));
       return;
     }
     await _handleLink(PairLink([a.first], a.length > 1 ? int.tryParse(a[1]) ?? 8780 : 8780, code.text.trim()));
@@ -424,7 +431,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           title: Text(title),
           content: Text(body),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('取消')),
+            TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('取消', 'Cancel'))),
             FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(ok)),
           ],
         ),
@@ -432,7 +439,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       true;
 
   Future<void> _unbind() async {
-    if (!await _confirm('解除綁定？', '這支手機會看不到群組「${store.groupName}」的模擬器，之後要重新掃描 QR Code 才能使用。', '解除綁定')) return;
+    if (!await _confirm(
+      tr('解除綁定？', 'Unpair?'),
+      tr('這支手機會看不到群組「${store.groupName}」的模擬器，之後要重新掃描 QR Code 才能使用。',
+          'This phone will no longer see the emulators in group "${trServer(store.groupName)}". To use them again, scan the QR code again.'),
+      tr('解除綁定', 'Unpair'),
+    )) {
+      return;
+    }
     await store.saveMember(null, '');
     await Native.alertsStop();
     setState(() {
@@ -445,7 +459,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _removeGuest(SavedGuest g) async {
-    if (!await _confirm('移除「${g.deviceName}」？', '從清單移除朋友分享的這個模擬器。', '移除')) return;
+    if (!await _confirm(tr('移除「${g.deviceName}」？', 'Remove "${trServer(g.deviceName)}"?'), tr('從清單移除朋友分享的這個模擬器。', 'Remove this emulator your friend shared from the list.'), tr('移除', 'Remove'))) {
+      return;
+    }
     store.guests.remove(g);
     await store.saveGuests();
     setState(() {});
@@ -454,9 +470,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   // ---------- 開關與觀看 ----------
   Future<void> _power(EmuHost h, EmuDevice d, bool on, {bool restart = false}) async {
     if (restart) {
-      if (!await _confirm('重新啟動「${d.name}」？', '重新啟動一次之後就能遠端觀看（Easy2Link 已自動打開這個模擬器的 ADB）。正在進行的遊戲會中斷。', '重新啟動')) return;
+      if (!await _confirm(
+        tr('重新啟動「${d.name}」？', 'Restart "${d.name}"?'),
+        tr('重新啟動一次之後就能遠端觀看（Easy2Link 已自動打開這個模擬器的 ADB）。正在進行的遊戲會中斷。',
+            'After one restart you can watch it remotely (Easy2Link turned on ADB for this emulator). Any game in progress will be interrupted.'),
+        tr('重新啟動', 'Restart'),
+      )) {
+        return;
+      }
     } else if (!on) {
-      if (!await _confirm('關閉「${d.name}」？', '模擬器會被關掉，正在進行的遊戲也會中斷。', '關閉')) return;
+      if (!await _confirm(tr('關閉「${d.name}」？', 'Shut down "${d.name}"?'), tr('模擬器會被關掉，正在進行的遊戲也會中斷。', 'The emulator will shut down and any game in progress will be interrupted.'), tr('關閉', 'Shut down'))) {
+        return;
+      }
     }
     final key = '${h.id}/${d.id}';
     setState(() => _busy.add(key));
@@ -466,7 +491,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       await client.setPower(h.id, d.id, on, restart: restart);
       if (on) await Future.delayed(Duration(seconds: restart ? 20 : 8));
     } catch (e) {
-      _snack('${restart ? '重新啟動' : on ? '啟動' : '關閉'}失敗：$e');
+      _snack(tr('${restart ? '重新啟動' : on ? '啟動' : '關閉'}失敗：$e', "Couldn't ${restart ? 'restart' : on ? 'start' : 'shut down'}: $e"));
     } finally {
       client.close();
       if (mounted) setState(() => _busy.remove(key));
@@ -500,7 +525,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!mounted) return;
       pick = await pickDesktopTarget(context, client, hostId: h.id, hostName: h.name, desktopName: d.name);
     } catch (e) {
-      _snack('讀取視窗失敗：$e');
+      _snack(tr('讀取視窗失敗：$e', "Couldn't load windows: $e"));
       return;
     } finally {
       client.close();
@@ -537,16 +562,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             title: Text(d.name, style: const TextStyle(fontWeight: FontWeight.w700)),
             subtitle: Text('${h.name} · ${prettyProduct(d.product)}'),
           ),
-          if (d.online) ListTile(leading: const Icon(Icons.play_arrow_outlined), title: const Text('觀看'), onTap: () => Navigator.pop(c, 'watch')),
-          if (d.online) ListTile(leading: const Icon(Icons.sports_esports_outlined), title: const Text('啟動遊戲'), onTap: () => Navigator.pop(c, 'game')),
-          ListTile(leading: const Icon(Icons.notifications_active_outlined), title: const Text('掛機監控…'), onTap: () => Navigator.pop(c, 'monitor')),
-          if (d.online) ListTile(leading: const Icon(Icons.add_photo_alternate_outlined), title: const Text('存成範例畫面…'), onTap: () => Navigator.pop(c, 'sample')),
-          if (!d.poweredOn) ListTile(leading: const Icon(Icons.power_settings_new), title: const Text('開機'), onTap: () => Navigator.pop(c, 'on')),
-          if (d.poweredOn) ListTile(leading: const Icon(Icons.restart_alt), title: const Text('重新啟動'), onTap: () => Navigator.pop(c, 'restart')),
+          if (d.online) ListTile(leading: const Icon(Icons.play_arrow_outlined), title: Text(tr('觀看', 'Watch')), onTap: () => Navigator.pop(c, 'watch')),
+          if (d.online) ListTile(leading: const Icon(Icons.sports_esports_outlined), title: Text(tr('啟動遊戲', 'Launch game')), onTap: () => Navigator.pop(c, 'game')),
+          ListTile(leading: const Icon(Icons.notifications_active_outlined), title: Text(tr('掛機監控…', 'Idle monitoring…')), onTap: () => Navigator.pop(c, 'monitor')),
+          if (d.online) ListTile(leading: const Icon(Icons.add_photo_alternate_outlined), title: Text(tr('存成範例畫面…', 'Save as a sample…')), onTap: () => Navigator.pop(c, 'sample')),
+          if (!d.poweredOn) ListTile(leading: const Icon(Icons.power_settings_new), title: Text(tr('開機', 'Start')), onTap: () => Navigator.pop(c, 'on')),
+          if (d.poweredOn) ListTile(leading: const Icon(Icons.restart_alt), title: Text(tr('重新啟動', 'Restart')), onTap: () => Navigator.pop(c, 'restart')),
           if (d.poweredOn)
             ListTile(
               leading: Icon(Icons.power_settings_new, color: Theme.of(c).colorScheme.error),
-              title: Text('關閉', style: TextStyle(color: Theme.of(c).colorScheme.error)),
+              title: Text(tr('關閉', 'Shut down'), style: TextStyle(color: Theme.of(c).colorScheme.error)),
               onTap: () => Navigator.pop(c, 'off'),
             ),
           SizedBox(height: 8, child: ColoredBox(color: p.bg)),
@@ -576,9 +601,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     try {
       await client.connect();
       await client.launchGame(h.id, d.id);
-      _snack('已在「${d.name}」啟動遊戲');
+      _snack(tr('已在「${d.name}」啟動遊戲', 'Launched the game on "${d.name}"'));
     } catch (e) {
-      _snack('啟動遊戲失敗：$e');
+      _snack(tr('啟動遊戲失敗：$e', "Couldn't launch the game: $e"));
     } finally {
       client.close();
     }
@@ -602,7 +627,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Widget _liveTile(EmuHost h, EmuDevice d, Palette p) {
     final sub = h.friend
-        ? '${h.friendName ?? h.name} 分享 · ${d.mode == 'control' ? '可以操作' : '只能觀看'}'
+        ? tr('${h.friendName ?? h.name} 分享 · ${d.mode == 'control' ? '可以操作' : '只能觀看'}',
+            'Shared by ${h.friendName ?? h.name} · ${d.mode == 'control' ? 'can control' : 'view only'}')
         : d.product == 'desktop' && d.note == null
             ? h.name
             : '${h.name} · ${d.note ?? prettyProduct(d.product)}';
@@ -611,7 +637,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // 長按也可以，但看得到的按鈕比較容易發現
     final more = onLong == null
         ? Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Icon(Icons.chevron_right, color: p.text3))
-        : IconButton(onPressed: onLong, icon: Icon(Icons.more_vert, color: p.text2), tooltip: '更多');
+        : IconButton(onPressed: onLong, icon: Icon(Icons.more_vert, color: p.text2), tooltip: tr('更多', 'More'));
     if (_big) {
       // 大預覽：滿版 16:9 畫面，名稱放在下面
       return InkWell(
@@ -668,14 +694,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     String sub;
     Color subColor = p.text3;
     if (h.friend) {
-      sub = '${h.friendName ?? h.name} 分享 · 沒開啟';
+      sub = tr('${h.friendName ?? h.name} 分享 · 沒開啟', 'Shared by ${h.friendName ?? h.name} · off');
     } else if (d.needRestart) {
-      sub = '要重新啟動一次才能連線';
+      sub = tr('要重新啟動一次才能連線', 'Restart it once to connect');
       subColor = p.warn;
     } else if (d.starting) {
-      sub = '${h.name} · 啟動中…';
+      sub = tr('${h.name} · 啟動中…', '${h.name} · Starting…');
     } else if (d.running) {
-      sub = '${h.name} · 開機中…';
+      sub = tr('${h.name} · 開機中…', '${h.name} · Booting…');
     } else {
       sub = '${h.name} · ${prettyProduct(d.product)}';
     }
@@ -688,10 +714,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       action = OutlinedButton(
         style: OutlinedButton.styleFrom(foregroundColor: p.warn),
         onPressed: () => _power(h, d, true, restart: true),
-        child: const Text('重開'),
+        child: Text(tr('重開', 'Restart')),
       );
     } else {
-      action = OutlinedButton(onPressed: () => _power(h, d, true), child: const Text('開機'));
+      action = OutlinedButton(onPressed: () => _power(h, d, true), child: Text(tr('開機', 'Start')));
     }
     return InkWell(
       onLongPress: h.friend ? null : () => _deviceMenu(h, d),
@@ -707,7 +733,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ]),
           ),
           if (action != null) action,
-          if (!h.friend) IconButton(onPressed: () => _deviceMenu(h, d), icon: Icon(Icons.more_vert, color: p.text2), tooltip: '更多'),
+          if (!h.friend) IconButton(onPressed: () => _deviceMenu(h, d), icon: Icon(Icons.more_vert, color: p.text2), tooltip: tr('更多', 'More')),
         ]),
       ),
     );
@@ -748,12 +774,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 8, 6),
       child: Row(children: [
-        chip('all', '全部'),
-        chip('emu', '模擬器'),
-        chip('desk', '電腦螢幕'),
+        chip('all', tr('全部', 'All')),
+        chip('emu', tr('模擬器', 'Emulators')),
+        chip('desk', tr('電腦螢幕', 'Computer screens')),
         const Spacer(),
         IconButton(
-          tooltip: _big ? '改成小預覽' : '改成大預覽',
+          tooltip: _big ? tr('改成小預覽', 'Small previews') : tr('改成大預覽', 'Large previews'),
           visualDensity: VisualDensity.compact,
           icon: Icon(_big ? Icons.view_list_outlined : Icons.view_agenda_outlined, color: p.text2),
           onPressed: () {
@@ -768,7 +794,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget _hostChips(Palette p) {
     final all = _hosts.fold<int>(0, (n, h) => n + h.devices.length);
     final items = <(String?, String, int)>[
-      (null, '所有電腦', all),
+      (null, tr('所有電腦', 'All computers'), all),
       for (final h in _hosts) (h.id, h.friend ? (h.friendName ?? h.name) : h.name, h.devices.length),
     ];
     return SizedBox(
@@ -810,15 +836,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Widget _header(Palette p) {
-    final title = store.groupName.isEmpty ? 'Easy2Link' : store.groupName;
+    final title = store.groupName.isEmpty ? 'Easy2Link' : trServer(store.groupName);
     final n = _hosts.where((h) => !h.friend).length;
     final (String, Color)? status = store.member == null
         ? null
         : _error != null
-            ? ('連不到電腦', Theme.of(context).colorScheme.error)
+            ? (tr('連不到電腦', "Can't reach your computers"), Theme.of(context).colorScheme.error)
             : _hosts.isEmpty
-                ? ('連線中…', p.text2)
-                : ('$n 台電腦，${_via == 'lan' ? '在家裡連線' : '在外面連線'}', p.text2);
+                ? (tr('連線中…', 'Connecting…'), p.text2)
+                : (
+                    tr('$n 台電腦，${_via == 'lan' ? '在家裡連線' : '在外面連線'}',
+                        '${n == 1 ? '1 computer' : '$n computers'}, ${_via == 'lan' ? 'on home network' : 'away from home'}'),
+                    p.text2);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 4, 10),
       child: Row(children: [
@@ -828,7 +857,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             if (status != null) Text(status.$1, style: TextStyle(fontSize: 13, color: status.$2)),
           ]),
         ),
-        IconButton(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), tooltip: '掃描 QR Code', color: p.text),
+        IconButton(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), tooltip: tr('掃描 QR Code', 'Scan QR code'), color: p.text),
       ]),
     );
   }
@@ -845,17 +874,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             child: const Icon(Icons.link, color: Colors.white, size: 36),
           ),
           const SizedBox(height: 20),
-          Text('連到你的電腦', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.text)),
+          Text(tr('連到你的電腦', 'Connect to your computer'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.text)),
           const SizedBox(height: 12),
           Text(
-            '在電腦的 Easy2Link 控制台按「綁定手機／新電腦」，再用這裡掃描畫面上的 QR Code。\n\n朋友給你的好友碼或分享 QR Code 也是用這裡掃描。',
+            tr('在電腦的 Easy2Link 控制台按「綁定手機／新電腦」，再用這裡掃描畫面上的 QR Code。\n\n朋友給你的好友碼或分享 QR Code 也是用這裡掃描。',
+                'In the Easy2Link console on your computer, press Pair a phone or new PC, then scan the QR code on screen from here.\n\nScan friend codes and share QR codes from friends here too.'),
             textAlign: TextAlign.center,
             style: TextStyle(color: p.text2, height: 1.5),
           ),
           const SizedBox(height: 24),
-          FilledButton.icon(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), label: const Text('掃描 QR Code')),
+          FilledButton.icon(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), label: Text(tr('掃描 QR Code', 'Scan QR code'))),
           const SizedBox(height: 8),
-          TextButton(onPressed: _manualPair, child: const Text('改用配對碼')),
+          TextButton(onPressed: _manualPair, child: Text(tr('改用配對碼', 'Use a pairing code'))),
         ]),
       ),
     );
@@ -895,16 +925,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             selectedIndex: _tab,
             onDestinationSelected: _goTab,
             destinations: [
-              const NavigationDestination(icon: Icon(Icons.devices_outlined), selectedIcon: Icon(Icons.devices), label: '裝置'),
+              NavigationDestination(icon: const Icon(Icons.devices_outlined), selectedIcon: const Icon(Icons.devices), label: tr('裝置', 'Devices')),
               NavigationDestination(
                 icon: Badge(isLabelVisible: _unread > 0, label: Text('$_unread'), child: const Icon(Icons.notifications_outlined)),
                 selectedIcon: const Icon(Icons.notifications),
-                label: '通知',
+                label: tr('通知', 'Notifications'),
               ),
               NavigationDestination(
                 icon: Badge(isLabelVisible: _update != null, child: const Icon(Icons.settings_outlined)),
                 selectedIcon: const Icon(Icons.settings),
-                label: '設定',
+                label: tr('設定', 'Settings'),
               ),
             ],
           ),
@@ -928,8 +958,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       list.add(Padding(
         padding: const EdgeInsets.only(top: 12),
         child: Row(children: [
-          Expanded(child: Text('還沒有綁定自己的電腦', style: TextStyle(color: p.text2))),
-          OutlinedButton(onPressed: _scan, child: const Text('掃描')),
+          Expanded(child: Text(tr('還沒有綁定自己的電腦', "Your own computer isn't paired yet"), style: TextStyle(color: p.text2))),
+          OutlinedButton(onPressed: _scan, child: Text(tr('掃描', 'Scan'))),
         ]),
       ));
     }
@@ -945,14 +975,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           Expanded(
             child: Text(
               _updateProgress != null
-                  ? '下載新版 App ${u.versionName}… ${(_updateProgress! * 100).round()}%'
+                  ? tr('下載新版 App ${u.versionName}… ${(_updateProgress! * 100).round()}%', 'Downloading app ${u.versionName}… ${(_updateProgress! * 100).round()}%')
                   : u.lan
-                      ? '有新版 App ${u.versionName}'
-                      : '有新版 App ${u.versionName}，回到家裡 Wi-Fi 時可以更新',
+                      ? tr('有新版 App ${u.versionName}', 'App ${u.versionName} is available')
+                      : tr('有新版 App ${u.versionName}，回到家裡 Wi-Fi 時可以更新', 'App ${u.versionName} is available. Update it on your home Wi-Fi'),
               style: TextStyle(color: p.text),
             ),
           ),
-          if (u.lan) FilledButton(onPressed: _updateProgress == null ? _installUpdate : null, child: const Text('更新')),
+          if (u.lan) FilledButton(onPressed: _updateProgress == null ? _installUpdate : null, child: Text(tr('更新', 'Update'))),
         ]),
       ));
     }
@@ -965,35 +995,35 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error, size: 20),
           const SizedBox(width: 10),
           Expanded(child: Text(_error!, style: TextStyle(color: p.text))),
-          TextButton(onPressed: _loading ? null : _load, child: const Text('重試')),
+          TextButton(onPressed: _loading ? null : _load, child: Text(tr('重試', 'Retry'))),
         ]),
       ));
     }
     for (final h in shown.where((h) => h.error != null)) {
       list.add(Padding(
         padding: const EdgeInsets.only(top: 12),
-        child: Text('${h.name}：${h.error}', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.error)),
+        child: Text(tr('${h.name}：${h.error}', '${h.name}: ${h.error}'), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.error)),
       ));
     }
     if (store.member != null && _hosts.isNotEmpty) {
-      list.add(_sectionLabel('可連線', live.length, p, top: 14));
+      list.add(_sectionLabel(tr('可連線', 'Available'), live.length, p, top: 14));
       if (live.isEmpty) {
         list.add(Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Text(_kind == 'desk' ? '目前沒有可連線的電腦螢幕' : '目前沒有開著的模擬器', style: TextStyle(color: p.text3)),
+          child: Text(_kind == 'desk' ? tr('目前沒有可連線的電腦螢幕', 'No computer screens available') : tr('目前沒有開著的模擬器', 'No emulators are running'), style: TextStyle(color: p.text3)),
         ));
       }
       list.addAll(live.map((x) => _liveTile(x.$1, x.$2, p)));
       if (off.isNotEmpty) {
-        list.add(_sectionLabel('沒開機', off.length, p, top: 20));
+        list.add(_sectionLabel(tr('沒開機', 'Off'), off.length, p, top: 20));
         list.addAll(offShown.map((x) => _offTile(x.$1, x.$2, p)));
         if (offShown.length < off.length) {
-          list.add(TextButton(onPressed: () => setState(() => _showAllOff = true), child: Text('顯示全部 ${off.length} 台')));
+          list.add(TextButton(onPressed: () => setState(() => _showAllOff = true), child: Text(tr('顯示全部 ${off.length} 台', 'Show all ${off.length}'))));
         }
       }
     }
     if (store.guests.isNotEmpty) {
-      list.add(_sectionLabel('朋友分享給我', store.guests.length, p, top: 20));
+      list.add(_sectionLabel(tr('朋友分享給我', 'Shared with me'), store.guests.length, p, top: 20));
       for (final g in store.guests) {
         list.add(InkWell(
           onTap: () => _openGuest(g),
@@ -1004,12 +1034,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             child: Row(children: [
               Expanded(
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(g.deviceName, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text)),
+                  Text(trServer(g.deviceName), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text)),
                   const SizedBox(height: 2),
-                  Text('${g.hostName} · ${g.mode == 'control' ? '可以操作' : '只能觀看'}', style: TextStyle(fontSize: 12, color: p.text3)),
+                  Text(tr('${g.hostName} · ${g.mode == 'control' ? '可以操作' : '只能觀看'}', '${g.hostName} · ${g.mode == 'control' ? 'can control' : 'view only'}'), style: TextStyle(fontSize: 12, color: p.text3)),
                 ]),
               ),
-              IconButton(icon: Icon(Icons.delete_outline, color: p.text3), tooltip: '移除', onPressed: () => _removeGuest(g)),
+              IconButton(icon: Icon(Icons.delete_outline, color: p.text3), tooltip: tr('移除', 'Remove'), onPressed: () => _removeGuest(g)),
             ]),
           ),
         ));

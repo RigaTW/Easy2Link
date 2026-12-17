@@ -14,11 +14,18 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Easy2Link")]
 [assembly: System.Reflection.AssemblyProduct("Easy2Link")]
-[assembly: System.Reflection.AssemblyVersion("0.9.55.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.9.55.0")]
+[assembly: System.Reflection.AssemblyVersion("0.9.56.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.9.56.0")]
 
 namespace Easy2Link
 {
+    static class L
+    {
+        // 跟隨 Windows 顯示語言：中文顯示中文，其他語言顯示英文
+        public static readonly bool Zh = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+        public static string T(string zh, string en) { return Zh ? zh : en; }
+    }
+
     static class Program
     {
         [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
@@ -92,17 +99,17 @@ namespace Easy2Link
         {
             Directory.CreateDirectory(DataDir);
 
-            statusItem = new ToolStripMenuItem("啟動中…") { Enabled = false };
-            autoStartItem = new ToolStripMenuItem("開機時自動啟動", null, (s, e) => ToggleAutoStart());
+            statusItem = new ToolStripMenuItem(L.T("啟動中…", "Starting…")) { Enabled = false };
+            autoStartItem = new ToolStripMenuItem(L.T("開機時自動啟動", "Start when Windows starts"), null, (s, e) => ToggleAutoStart());
             var menu = new ContextMenuStrip();
-            menu.Items.Add(new ToolStripMenuItem("開啟控制台", null, (s, e) => OpenConsole()) { Font = new Font(SystemFonts.MenuFont, FontStyle.Bold) });
+            menu.Items.Add(new ToolStripMenuItem(L.T("開啟控制台", "Open console"), null, (s, e) => OpenConsole()) { Font = new Font(SystemFonts.MenuFont, FontStyle.Bold) });
             menu.Items.Add(statusItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(autoStartItem);
-            menu.Items.Add(new ToolStripMenuItem("重新啟動服務", null, (s, e) => RestartAgent()));
-            menu.Items.Add(new ToolStripMenuItem("查看記錄檔", null, (s, e) => OpenLog()));
+            menu.Items.Add(new ToolStripMenuItem(L.T("重新啟動服務", "Restart service"), null, (s, e) => RestartAgent()));
+            menu.Items.Add(new ToolStripMenuItem(L.T("查看記錄檔", "View log"), null, (s, e) => OpenLog()));
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(new ToolStripMenuItem("結束 Easy2Link", null, (s, e) => Exit()));
+            menu.Items.Add(new ToolStripMenuItem(L.T("結束 Easy2Link", "Exit Easy2Link"), null, (s, e) => Exit()));
             menu.Opening += (s, e) => autoStartItem.Checked = IsAutoStart();
 
             icon = new NotifyIcon
@@ -132,8 +139,8 @@ namespace Easy2Link
             StartAgent();
             if (!silent)
             {
-                icon.ShowBalloonTip(4000, "Easy2Link 已在背景執行",
-                    "雙擊工作列右下角的圖示可以開啟控制台。", ToolTipIcon.Info);
+                icon.ShowBalloonTip(4000, L.T("Easy2Link 已在背景執行", "Easy2Link is running in the background"),
+                    L.T("雙擊工作列右下角的圖示可以開啟控制台。", "Double-click the icon in the notification area to open the console."), ToolTipIcon.Info);
             }
         }
 
@@ -188,7 +195,7 @@ namespace Easy2Link
         {
             if (!File.Exists(NodePath) || !File.Exists(ServerScript))
             {
-                MessageBox.Show("找不到程式檔案，請重新安裝 Easy2Link。\n" + NodePath, AppName,
+                MessageBox.Show(L.T("找不到程式檔案，請重新安裝 Easy2Link。\n", "Program files are missing. Reinstall Easy2Link.\n") + NodePath, AppName,
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Exit();
                 return;
@@ -212,7 +219,7 @@ namespace Easy2Link
             agent.Start();
             agent.BeginOutputReadLine();
             agent.BeginErrorReadLine();
-            SetStatus("服務執行中");
+            SetStatus(L.T("服務執行中", "Service running"));
         }
 
         void OnAgentExited(object sender, EventArgs e)
@@ -223,12 +230,12 @@ namespace Easy2Link
             if ((DateTime.Now - lastStart).TotalSeconds < 30) crashCount++; else crashCount = 0;
             if (code == 2 || crashCount >= 5)
             {
-                SetStatus("服務已停止（請查看記錄檔）");
-                icon.ShowBalloonTip(6000, "Easy2Link 服務停止",
-                    code == 2 ? "Easy2Link 要用的連接埠都被佔用了，請查看記錄檔。" : "服務一直重啟失敗，請查看記錄檔。", ToolTipIcon.Error);
+                SetStatus(L.T("服務已停止（請查看記錄檔）", "Service stopped (see the log)"));
+                icon.ShowBalloonTip(6000, L.T("Easy2Link 服務停止", "Easy2Link service stopped"),
+                    code == 2 ? L.T("Easy2Link 要用的連接埠都被佔用了，請查看記錄檔。", "All the ports Easy2Link uses are taken. See the log.") : L.T("服務一直重啟失敗，請查看記錄檔。", "The service keeps failing to restart. See the log."), ToolTipIcon.Error);
                 return;
             }
-            SetStatus("服務重新啟動中…");
+            SetStatus(L.T("服務重新啟動中…", "Restarting service…"));
             restartTimer = new System.Threading.Timer(_ => StartAgent(), null, 2000 * (crashCount + 1), Timeout.Infinite);
         }
 
@@ -292,7 +299,7 @@ namespace Easy2Link
             }
             catch (Exception ex)
             {
-                MessageBox.Show("無法開啟控制台：" + ex.Message, AppName);
+                MessageBox.Show(L.T("無法開啟控制台：", "Couldn't open the console: ") + ex.Message, AppName);
             }
         }
 
@@ -439,7 +446,7 @@ namespace Easy2Link
             this.startUrl = startUrl;
             this.view = view;
             memoryKey = view ? WindowMemory.KeyOf(startUrl) : "console";
-            Text = view ? "Easy2Link" : "Easy2Link 控制台";
+            Text = view ? "Easy2Link" : L.T("Easy2Link 控制台", "Easy2Link console");
             try
             {
                 using (var s = typeof(ConsoleForm).Assembly.GetManifestResourceStream("Easy2Link.ico"))
@@ -536,7 +543,7 @@ namespace Easy2Link
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(
                     "window.e2lEmbed = " + hqPanel.Handle.ToInt64() + ";");
                 if (Gone) return;
-                core.DocumentTitleChanged += (s, a) => Text = string.IsNullOrEmpty(core.DocumentTitle) ? "Easy2Link 控制台" : core.DocumentTitle;
+                core.DocumentTitleChanged += (s, a) => Text = string.IsNullOrEmpty(core.DocumentTitle) ? L.T("Easy2Link 控制台", "Easy2Link console") : core.DocumentTitle;
                 // 外部連結用預設瀏覽器開
                 core.NewWindowRequested += (s, a) =>
                 {
@@ -568,7 +575,7 @@ namespace Easy2Link
             catch (Exception ex)
             {
                 if (Gone) return;
-                MessageBox.Show("無法開啟控制台視窗，改用瀏覽器開啟。\n" + ex.Message, "Easy2Link");
+                MessageBox.Show(L.T("無法開啟控制台視窗，改用瀏覽器開啟。\n", "Couldn't open the console window, opening it in the browser instead.\n") + ex.Message, "Easy2Link");
                 TrayContext.OpenConsoleInBrowser();
                 ForceClose();
             }

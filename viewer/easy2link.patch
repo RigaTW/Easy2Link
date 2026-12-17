@@ -57,47 +57,71 @@ index 96177da..641f929 100644
      // Start the delayed flush thread to handle saveHosts() calls
      m_DelayedFlushThread = new DelayedFlushThread(this);
 diff --git a/app/cli/pair.cpp b/app/cli/pair.cpp
-index 2012166..f35dccd 100644
+index 2012166..2bef9dc 100644
 --- a/app/cli/pair.cpp
 +++ b/app/cli/pair.cpp
-@@ -77,7 +77,7 @@ public:
+@@ -1,4 +1,11 @@
+ #include "pair.h"
++#include <QLocale>
++
++// Easy2Link：跟隨系統語言，中文顯示中文，其他語言顯示英文
++static QString e2lT(const char* zh, const char* en)
++{
++    return QString::fromUtf8(QLocale::system().language() == QLocale::Chinese ? zh : en);
++}
+ 
+ #include "backend/computermanager.h"
+ #include "backend/computerseeker.h"
+@@ -77,7 +84,7 @@ public:
              if (m_State == StateSeekComputer) {
                  if (event.computer->pairState == NvComputer::PS_PAIRED) {
                      m_State = StateFailure;
 -                    QString msg = QObject::tr("%1 is already paired").arg(event.computer->name);
-+                    QString msg = QString::fromUtf8("已經和 %1 配對過了").arg(event.computer->name);
++                    QString msg = e2lT("已經和 %1 配對過了", "Already paired with %1").arg(event.computer->name);
                      emit q->failed(msg);
                  }
                  else {
-@@ -106,7 +106,7 @@ public:
+@@ -106,7 +113,7 @@ public:
          case Event::Timedout:
              if (m_State == StateSeekComputer) {
                  m_State = StateFailure;
 -                emit q->failed(QObject::tr("Failed to connect to %1").arg(m_ComputerName));
-+                emit q->failed(QString::fromUtf8("連不到 %1：請確認那台電腦開著，而且 Easy2Link 正在執行").arg(m_ComputerName));
++                emit q->failed(e2lT("連不到 %1：請確認那台電腦開著，而且 Easy2Link 正在執行", "Can't reach %1: make sure that computer is on and Easy2Link is running").arg(m_ComputerName));
              }
              break;
          }
 diff --git a/app/cli/startstream.cpp b/app/cli/startstream.cpp
-index 5f79b55..a5dc0e3 100644
+index 5f79b55..75c622c 100644
 --- a/app/cli/startstream.cpp
 +++ b/app/cli/startstream.cpp
-@@ -86,8 +86,7 @@ public:
+@@ -1,4 +1,11 @@
+ #include "startstream.h"
++#include <QLocale>
++
++// Easy2Link：跟隨系統語言，中文顯示中文，其他語言顯示英文
++static QString e2lT(const char* zh, const char* en)
++{
++    return QString::fromUtf8(QLocale::system().language() == QLocale::Chinese ? zh : en);
++}
+ #include "backend/computermanager.h"
+ #include "backend/computerseeker.h"
+ #include "streaming/session.h"
+@@ -86,8 +93,7 @@ public:
                      emit q->searchingApp();
                  } else {
                      m_State = StateFailure;
 -                    QString msg = QObject::tr("Computer %1 has not been paired. "
 -                                              "Please open Moonlight to pair before streaming.")
-+                    QString msg = QString::fromUtf8("還沒有和 %1 配對，請在 Easy2Link 重新按一次「高畫質」")
++                    QString msg = e2lT("還沒有和 %1 配對，請在 Easy2Link 重新按一次「高畫質」", "Not paired with %1 yet: press High quality in Easy2Link again")
                              .arg(event.computer->name);
                      emit q->failed(msg);
                  }
-@@ -123,18 +122,18 @@ public:
+@@ -123,18 +129,18 @@ public:
          case Event::AppQuitCompleted:
              if (m_State == StateSeekApp && !event.errorMessage.isEmpty()) {
                  m_State = StateFailure;
 -                emit q->failed(QObject::tr("Quitting app failed, reason: %1").arg(event.errorMessage));
-+                emit q->failed(QString::fromUtf8("結束那台電腦的串流失敗：%1").arg(event.errorMessage));
++                emit q->failed(e2lT("結束那台電腦的串流失敗：%1", "Couldn't end the stream on that computer: %1").arg(event.errorMessage));
              }
              break;
          // Occurs when computer or app search timed out
@@ -105,34 +129,38 @@ index 5f79b55..a5dc0e3 100644
              if (m_State == StateSeekComputer) {
                  m_State = StateFailure;
 -                emit q->failed(QObject::tr("Failed to connect to %1").arg(m_ComputerName));
-+                emit q->failed(QString::fromUtf8("連不到 %1：請確認那台電腦開著，而且 Easy2Link 正在執行").arg(m_ComputerName));
++                emit q->failed(e2lT("連不到 %1：請確認那台電腦開著，而且 Easy2Link 正在執行", "Can't reach %1: make sure that computer is on and Easy2Link is running").arg(m_ComputerName));
              }
              if (m_State == StateSeekApp) {
                  m_State = StateFailure;
 -                emit q->failed(QObject::tr("Failed to find application %1").arg(m_AppName));
-+                emit q->failed(QString::fromUtf8("那台電腦的串流程式沒有準備好（找不到 %1），請再按一次「高畫質」").arg(m_AppName));
++                emit q->failed(e2lT("那台電腦的串流程式沒有準備好（找不到 %1），請再按一次「高畫質」", "The streaming program on that computer isn't ready (%1 not found): press High quality again").arg(m_AppName));
              }
              break;
          }
 diff --git a/app/gui/CliPair.qml b/app/gui/CliPair.qml
-index 7ac7dd0..d19f66f 100644
+index 7ac7dd0..cd003e5 100644
 --- a/app/gui/CliPair.qml
 +++ b/app/gui/CliPair.qml
-@@ -5,11 +5,11 @@ import ComputerManager 1.0
+@@ -4,12 +4,15 @@ import QtQuick.Controls 2.2
+ import ComputerManager 1.0
  
  Item {
++    // Easy2Link：跟隨系統語言，中文顯示中文，其他語言顯示英文
++    readonly property bool e2lZh: Qt.locale().name.indexOf("zh") === 0
++
      function onSearchingComputer() {
 -        stageLabel.text = qsTr("Establishing connection to PC...")
-+        stageIndicator.text = "正在連線到那台電腦…"
++        stageIndicator.text = e2lZh ? "正在連線到那台電腦…" : "Connecting to that computer…"
      }
  
      function onPairing(pcName, pin) {
 -        stageLabel.text = qsTr("Pairing... Please enter '%1' on %2.").arg(pin).arg(pcName)
-+        stageIndicator.text = "第一次連線，正在和 " + pcName + " 配對…"
++        stageIndicator.text = e2lZh ? "第一次連線，正在和 " + pcName + " 配對…" : "First connection, pairing with " + pcName + "…"
      }
  
      function onFailed(message) {
-@@ -46,24 +46,9 @@ Item {
+@@ -46,24 +49,9 @@ Item {
          }
      }
  
@@ -155,38 +183,42 @@ index 7ac7dd0..d19f66f 100644
 -
 -            wrapMode: Text.Wrap
 -        }
-+        text: "正在連線…"
++        text: e2lZh ? "正在連線…" : "Connecting…"
      }
  
      ErrorMessageDialog {
-@@ -78,7 +63,7 @@ Item {
+@@ -78,7 +66,7 @@ Item {
          id: pairCompleteDialog
          closePolicy: Popup.CloseOnEscape
  
 -        text:qsTr("Pairing completed successfully")
-+        text: "配對完成"
++        text: e2lZh ? "配對完成" : "Paired"
          standardButtons: Dialog.Ok
          onClosed: {
              Qt.quit()
 diff --git a/app/gui/CliStartStreamSegue.qml b/app/gui/CliStartStreamSegue.qml
-index cc1be12..b3d4eea 100644
+index cc1be12..bdfbb05 100644
 --- a/app/gui/CliStartStreamSegue.qml
 +++ b/app/gui/CliStartStreamSegue.qml
-@@ -5,11 +5,11 @@ import ComputerManager 1.0
+@@ -4,12 +4,15 @@ import QtQuick.Controls 2.2
+ import ComputerManager 1.0
  
  Item {
++    // Easy2Link：跟隨系統語言，中文顯示中文，其他語言顯示英文
++    readonly property bool e2lZh: Qt.locale().name.indexOf("zh") === 0
++
      function onSearchingComputer() {
 -        stageLabel.text = qsTr("Establishing connection to PC...")
-+        loading.text = "正在連線到那台電腦…"
++        loading.text = e2lZh ? "正在連線到那台電腦…" : "Connecting to that computer…"
      }
  
      function onSearchingApp() {
 -        stageLabel.text = qsTr("Loading app list...")
-+        loading.text = "準備畫面…"
++        loading.text = e2lZh ? "準備畫面…" : "Preparing video…"
      }
  
      function onSessionCreated(appName, session) {
-@@ -46,23 +46,9 @@ Item {
+@@ -46,23 +49,9 @@ Item {
          }
      }
  
@@ -209,16 +241,16 @@ index cc1be12..b3d4eea 100644
 -        }
 +    E2LLoading {
 +        id: loading
-+        text: "正在連線…"
++        text: e2lZh ? "正在連線…" : "Connecting…"
      }
  
      ErrorMessageDialog {
-@@ -75,7 +61,7 @@ Item {
+@@ -75,7 +64,7 @@ Item {
  
      NavigableMessageDialog {
          id: quitAppDialog
 -        text:qsTr("Are you sure you want to quit %1? Any unsaved progress will be lost.").arg(appName)
-+        text: "那台電腦正在串流 " + appName + "，要結束它並重新開始嗎？"
++        text: e2lZh ? "那台電腦正在串流 " + appName + "，要結束它並重新開始嗎？" : "That computer is already streaming " + appName + ". End it and start again?"
          standardButtons: Dialog.Yes | Dialog.No
          property string appName : ""
  
@@ -322,30 +354,31 @@ index 49392af..38dc3a9 100644
 +    standardButtons: Dialog.Ok
  }
 diff --git a/app/gui/StreamSegue.qml b/app/gui/StreamSegue.qml
-index d7c0c5d..067cdfe 100644
+index d7c0c5d..d8dbf55 100644
 --- a/app/gui/StreamSegue.qml
 +++ b/app/gui/StreamSegue.qml
-@@ -9,24 +9,43 @@ import SystemProperties 1.0
+@@ -9,24 +9,46 @@ import SystemProperties 1.0
  Item {
      property Session session
      property string appName
 -    property string stageText : isResume ? qsTr("Resuming %1...").arg(appName) :
 -                                           qsTr("Starting %1...").arg(appName)
-+    // Easy2Link：中文的連線畫面
-+    property string stageText : isResume ? "正在恢復連線…" : "正在連線…"
++    // Easy2Link：跟隨系統語言，中文顯示中文，其他語言顯示英文
++    readonly property bool e2lZh: Qt.locale().name.indexOf("zh") === 0
++    property string stageText : isResume ? (e2lZh ? "正在恢復連線…" : "Resuming…") : (e2lZh ? "正在連線…" : "Connecting…")
 +    property real stageProgress : -1
 +    readonly property var e2lStages : ({
-+        "platform initialization": "準備中…",
-+        "name resolution": "尋找那台電腦…",
-+        "audio stream initialization": "準備聲音…",
-+        "RTSP handshake": "和那台電腦建立連線…",
-+        "control stream initialization": "建立控制通道…",
-+        "video stream initialization": "準備畫面…",
-+        "input stream initialization": "準備滑鼠和鍵盤…",
-+        "control stream establishment": "建立控制通道…",
-+        "video stream establishment": "開始接收畫面…",
-+        "audio stream establishment": "開始接收聲音…",
-+        "input stream establishment": "連接滑鼠和鍵盤…"
++        "platform initialization": e2lZh ? "準備中…" : "Getting ready…",
++        "name resolution": e2lZh ? "尋找那台電腦…" : "Finding that computer…",
++        "audio stream initialization": e2lZh ? "準備聲音…" : "Preparing audio…",
++        "RTSP handshake": e2lZh ? "和那台電腦建立連線…" : "Connecting to that computer…",
++        "control stream initialization": e2lZh ? "建立控制通道…" : "Opening the control channel…",
++        "video stream initialization": e2lZh ? "準備畫面…" : "Preparing video…",
++        "input stream initialization": e2lZh ? "準備滑鼠和鍵盤…" : "Preparing mouse and keyboard…",
++        "control stream establishment": e2lZh ? "建立控制通道…" : "Opening the control channel…",
++        "video stream establishment": e2lZh ? "開始接收畫面…" : "Receiving video…",
++        "audio stream establishment": e2lZh ? "開始接收聲音…" : "Receiving audio…",
++        "input stream establishment": e2lZh ? "連接滑鼠和鍵盤…" : "Connecting mouse and keyboard…"
 +    })
 +    readonly property var e2lOrder : ["platform initialization", "name resolution", "audio stream initialization",
 +        "RTSP handshake", "control stream initialization", "video stream initialization", "input stream initialization",
@@ -357,7 +390,7 @@ index d7c0c5d..067cdfe 100644
      {
          // Update the spinner text
 -        stageText = qsTr("Starting %1...").arg(stage)
-+        stageText = e2lStages[stage] || ("連線中：" + stage)
++        stageText = e2lStages[stage] || ((e2lZh ? "連線中：" : "Connecting: ") + stage)
 +        var k = e2lOrder.indexOf(stage)
 +        if (k >= 0) stageProgress = (k + 1) / (e2lOrder.length + 1)
      }
@@ -366,15 +399,17 @@ index d7c0c5d..067cdfe 100644
      {
          // Display the error dialog after Session::exec() returns
 -        streamSegueErrorDialog.text = qsTr("Starting %1 failed: Error %2").arg(stage).arg(errorCode)
-+        streamSegueErrorDialog.text = "連線失敗：" + (e2lStages[stage] || stage).replace("…", "") + "（錯誤 " + errorCode + "）"
++        streamSegueErrorDialog.text = e2lZh ? "連線失敗：" + (e2lStages[stage] || stage).replace("…", "") + "（錯誤 " + errorCode + "）"
++                                             : "Connection failed: " + (e2lStages[stage] || stage).replace("…", "") + " (error " + errorCode + ")"
  
          if (failingPorts) {
 -            streamSegueErrorDialog.text += "\n\n" + qsTr("Check your firewall and port forwarding rules for port(s): %1").arg(failingPorts)
-+            streamSegueErrorDialog.text += "\n\n" + "可能被防火牆擋住了，連接埠：" + failingPorts + "\n請到那台電腦確認 Easy2Link 的防火牆詢問有按「是」"
++            streamSegueErrorDialog.text += "\n\n" + (e2lZh ? "可能被防火牆擋住了，連接埠：" + failingPorts + "\n請到那台電腦確認 Easy2Link 的防火牆詢問有按「是」"
++                                                           : "A firewall may be blocking ports " + failingPorts + ".\nOn that computer, make sure Yes was pressed when Easy2Link asked about the firewall.")
          }
      }
  
-@@ -34,9 +53,7 @@ Item {
+@@ -34,9 +56,7 @@ Item {
      {
          // Hide the UI contents so the user doesn't
          // see them briefly when we pop off the StackView
@@ -385,26 +420,26 @@ index d7c0c5d..067cdfe 100644
  
          // Hide the window now that streaming has begun
          window.visible = false
-@@ -62,7 +79,7 @@ Item {
+@@ -62,7 +82,7 @@ Item {
      function sessionFinished(portTestResult)
      {
          if (portTestResult !== 0 && portTestResult !== -1 && streamSegueErrorDialog.text) {
 -            streamSegueErrorDialog.text += "\n\n" + qsTr("This PC's Internet connection is blocking Moonlight. Streaming over the Internet may not work while connected to this network.")
-+            streamSegueErrorDialog.text += "\n\n" + "這台電腦所在的網路擋住了串流用的連線，在這個網路下可能無法從外面連線。"
++            streamSegueErrorDialog.text += "\n\n" + (e2lZh ? "這台電腦所在的網路擋住了串流用的連線，在這個網路下可能無法從外面連線。" : "This computer's network blocks the streaming connection, so connecting from outside may not work on this network.")
          }
  
          // Re-enable GUI gamepad usage now
-@@ -152,8 +169,7 @@ Item {
+@@ -152,8 +172,7 @@ Item {
              // in the hintText control itself to synchronize
              // with Session.exec() which requires no concurrent
              // gamepad usage.
 -            hintText.text = qsTr("Tip:") + " " + qsTr("Press %1 to disconnect your session").arg(SdlGamepadKeyNavigation.getConnectedGamepads() > 0 ?
 -                                                  qsTr("Start+Select+L1+R1") : qsTr("Ctrl+Alt+Shift+Q"))
-+            loading.hint = "結束：滑鼠移到畫面最上面，按工具列的「結束」，或按 Ctrl+Alt+Shift+Q"
++            loading.hint = e2lZh ? "結束：滑鼠移到畫面最上面，按工具列的「結束」，或按 Ctrl+Alt+Shift+Q" : "To end: move the mouse to the top of the screen and press End on the toolbar, or press Ctrl+Alt+Shift+Q"
  
              // Stop GUI gamepad usage now
              SdlGamepadKeyNavigation.disable()
-@@ -168,7 +184,6 @@ Item {
+@@ -168,7 +187,6 @@ Item {
              // This spinner is shown only after session.initialize() has completed
              // to prevent active animations from running during decoder probing,
              // which causes re-entrant event loop livelocks with libdecor-gtk.
@@ -412,7 +447,7 @@ index d7c0c5d..067cdfe 100644
  
              // Don't wait unless we have toasts to display
              startSessionTimer.interval = 0
-@@ -200,35 +215,10 @@ Item {
+@@ -200,35 +218,10 @@ Item {
          sourceComponent: Item {}
      }
  
@@ -479,10 +514,16 @@ index 84e7d9d..0156b5b 100644
  
                  Keys.onDownPressed: {
 diff --git a/app/main.cpp b/app/main.cpp
-index 2b701d7..597d194 100644
+index 2b701d7..5de31f9 100644
 --- a/app/main.cpp
 +++ b/app/main.cpp
-@@ -52,6 +52,8 @@
+@@ -1,4 +1,5 @@
+ #include <QGuiApplication>
++#include <QLocale>
+ #include <QStyleHints>
+ #include <QQmlApplicationEngine>
+ #include <QQmlContext>
+@@ -52,6 +53,8 @@
  #include "backend/computermanager.h"
  #include "backend/systemproperties.h"
  #include "streaming/session.h"
@@ -491,24 +532,27 @@ index 2b701d7..597d194 100644
  #include "settings/streamingpreferences.h"
  #include "gui/sdlgamepadkeynavigation.h"
  
-@@ -755,6 +757,10 @@ int main(int argc, char *argv[])
+@@ -755,6 +758,10 @@ int main(int argc, char *argv[])
  
      QGuiApplication app(argc, argv);
  
 +    // Easy2Link：視窗標題、工作列顯示的名稱
 +
-+    QGuiApplication::setApplicationDisplayName(QString::fromUtf8("Easy2Link 高畫質"));
++    QGuiApplication::setApplicationDisplayName(QLocale::system().language() == QLocale::Chinese ? QString::fromUtf8("Easy2Link 高畫質") : QStringLiteral("Easy2Link High quality"));
 +
  #ifdef Q_OS_DARWIN
      // macOS defaults "Keyboard navigation" to text fields and lists only, which
      // prevents Tab (and the gamepad navigation that synthesizes it) from moving
-@@ -989,8 +995,14 @@ int main(int argc, char *argv[])
+@@ -989,8 +996,17 @@ int main(int argc, char *argv[])
  
      switch (commandLineParserResult) {
      case GlobalCommandLineParser::NormalStartRequested:
 +#ifdef Q_OS_WIN32
 +        // Easy2Link：這個程式只由 Easy2Link 控制台開啟（區網高畫質），不提供 Moonlight 原本的主機清單介面
-+        MessageBoxW(nullptr, L"請從 Easy2Link 控制台按「區網高畫質」開啟。", L"Easy2Link 高畫質", MB_OK | MB_ICONINFORMATION);
++        if (QLocale::system().language() == QLocale::Chinese)
++            MessageBoxW(nullptr, L"請從 Easy2Link 控制台按「高畫質」開啟。", L"Easy2Link 高畫質", MB_OK | MB_ICONINFORMATION);
++        else
++            MessageBoxW(nullptr, L"Open this from the Easy2Link console with High quality.", L"Easy2Link High quality", MB_OK | MB_ICONINFORMATION);
 +        return 0;
 +#else
          initialView = "qrc:/gui/PcView.qml";
@@ -517,7 +561,7 @@ index 2b701d7..597d194 100644
      case GlobalCommandLineParser::StreamRequested:
          {
              initialView = "qrc:/gui/CliStartStreamSegue.qml";
-@@ -1034,12 +1046,24 @@ int main(int argc, char *argv[])
+@@ -1034,12 +1050,24 @@ int main(int argc, char *argv[])
  
      if (hasGUI) {
          engine.rootContext()->setContextProperty("initialView", initialView);
@@ -596,10 +640,10 @@ index 6d143af..c264dcd 100644
      absoluteTouchMode = settings.value(SER_ABSTOUCHMODE, true).toBool();
 diff --git a/app/streaming/e2ltoolbar.cpp b/app/streaming/e2ltoolbar.cpp
 new file mode 100644
-index 0000000..2ee60f5
+index 0000000..b2fed0b
 --- /dev/null
 +++ b/app/streaming/e2ltoolbar.cpp
-@@ -0,0 +1,701 @@
+@@ -0,0 +1,705 @@
 +#include "e2ltoolbar.h"
 +
 +#include "SDL_compat.h"
@@ -690,6 +734,10 @@ index 0000000..2ee60f5
 +
 +namespace {
 +
++// 跟隨系統語言：中文顯示中文，其他語言顯示英文
++const bool kZh = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;
++#define E2L_T(zh, en) (kZh ? zh : en)
++
 +struct ButtonInfo {
 +    int action;
 +    const wchar_t* icon;      // Segoe Fluent Icons / Segoe MDL2 Assets
@@ -698,14 +746,14 @@ index 0000000..2ee60f5
 +};
 +
 +const ButtonInfo kButtons[] = {
-+    { E2LToolbar::ActionMouseMode, L"", L"遠端桌面滑鼠", L"遊戲滑鼠" },
-+    { E2LToolbar::ActionCursor, L"", L"顯示游標", L"隱藏游標" },
-+    { E2LToolbar::ActionFullScreen, L"", L"全螢幕", L"全螢幕" },
-+    { E2LToolbar::ActionDisplay, L"\uE7F4", L"看螢幕 2", L"看螢幕 2" },   // 文字見 displayLabel()
-+    { E2LToolbar::ActionStats, L"", L"畫質資訊", L"簡易資訊" },   // 第三種文字見 statsLabel()
++    { E2LToolbar::ActionMouseMode, L"", E2L_T(L"遠端桌面滑鼠", L"Desktop mouse"), E2L_T(L"遊戲滑鼠", L"Game mouse") },
++    { E2LToolbar::ActionCursor, L"", E2L_T(L"顯示游標", L"Show cursor"), E2L_T(L"隱藏游標", L"Hide cursor") },
++    { E2LToolbar::ActionFullScreen, L"", E2L_T(L"全螢幕", L"Full screen"), E2L_T(L"全螢幕", L"Full screen") },
++    { E2LToolbar::ActionDisplay, L"\uE7F4", E2L_T(L"看螢幕 2", L"Screen 2"), E2L_T(L"看螢幕 2", L"Screen 2") },   // 文字見 displayLabel()
++    { E2LToolbar::ActionStats, L"", E2L_T(L"畫質資訊", L"Stats"), E2L_T(L"簡易資訊", L"Brief stats") },   // 第三種文字見 statsLabel()
 +    { E2LToolbar::ActionCtrlAltDel, L"\uE72E", L"Ctrl+Alt+Del", L"Ctrl+Alt+Del" },
-+    { E2LToolbar::ActionMinimize, L"", L"縮小", L"縮小" },
-+    { E2LToolbar::ActionDisconnect, L"", L"結束", L"結束" },
++    { E2LToolbar::ActionMinimize, L"", E2L_T(L"縮小", L"Minimize"), E2L_T(L"縮小", L"Minimize") },
++    { E2LToolbar::ActionDisconnect, L"", E2L_T(L"結束", L"End"), E2L_T(L"結束", L"End") },
 +};
 +const int kButtonTotal = sizeof(kButtons) / sizeof(kButtons[0]);
 +
@@ -714,13 +762,13 @@ index 0000000..2ee60f5
 +// 切換螢幕按鈕：文字寫的是「按下去會看哪個螢幕」
 +void displayLabel(wchar_t (&out)[16], int display, int displays)
 +{
-+    swprintf_s(out, L"看螢幕 %d", (display + 1) % (displays > 0 ? displays : 1) + 1);
++    swprintf_s(out, E2L_T(L"看螢幕 %d", L"Screen %d"), (display + 1) % (displays > 0 ? displays : 1) + 1);
 +}
 +
 +// 畫質資訊按鈕：關 → 詳細 → 簡易 → 關，文字寫的是「按下去會變成什麼」
 +const wchar_t* statsLabel(int mode)
 +{
-+    return mode == 0 ? L"畫質資訊" : mode == 1 ? L"簡易資訊" : L"關閉資訊";
++    return mode == 0 ? E2L_T(L"畫質資訊", L"Stats") : mode == 1 ? E2L_T(L"簡易資訊", L"Brief stats") : E2L_T(L"關閉資訊", L"Hide stats");
 +}
 +
 +// 毛玻璃：Windows 10／11 的壓克力模糊（沒有就退回一般模糊）＋ Windows 11 圓角
@@ -1529,10 +1577,16 @@ index 29e218d..67d0766 100644
          break;
  
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59..67acaaa 100644
+index 40c1e59..61e8286 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
-@@ -6,6 +6,7 @@
+@@ -1,4 +1,5 @@
+ #include "session.h"
++#include <QLocale>
+ #include "settings/streamingpreferences.h"
+ #include "streaming/streamutils.h"
+ #include "backend/richpresencemanager.h"
+@@ -6,6 +7,7 @@
  #include <Limelight.h>
  #include "SDL_compat.h"
  #include "utils.h"
@@ -1540,7 +1594,7 @@ index 40c1e59..67acaaa 100644
  
  #ifdef HAVE_FFMPEG
  #include "video/ffmpeg.h"
-@@ -1502,8 +1503,21 @@ void Session::updateOptimalWindowDisplayMode()
+@@ -1502,8 +1504,21 @@ void Session::updateOptimalWindowDisplayMode()
      SDL_SetWindowDisplayMode(m_Window, &bestMode);
  }
  
@@ -1562,7 +1616,7 @@ index 40c1e59..67acaaa 100644
      bool fullScreen = !(SDL_GetWindowFlags(m_Window) & m_FullScreenFlag);
  
  #if defined(Q_OS_WIN32) || defined(Q_OS_DARWIN)
-@@ -1777,6 +1791,18 @@ void Session::interrupt()
+@@ -1777,6 +1792,18 @@ void Session::interrupt()
      SDL_PushEvent(&event);
  }
  
@@ -1581,16 +1635,16 @@ index 40c1e59..67acaaa 100644
  void Session::exec()
  {
      // If the connection failed, clean up and abort the connection.
-@@ -1843,7 +1869,7 @@ void Session::exec()
+@@ -1843,7 +1870,7 @@ void Session::exec()
  #ifdef Q_OS_DARWIN
      std::string windowName = QString(m_Computer->name).toStdString();
  #else
 -    std::string windowName = QString(m_Computer->name + " - Moonlight").toStdString();
-+    std::string windowName = QString("Easy2Link 高畫質 — " + m_Computer->name).toStdString();
++    std::string windowName = QString((QLocale::system().language() == QLocale::Chinese ? QString::fromUtf8("Easy2Link 高畫質 — ") : QStringLiteral("Easy2Link High quality — ")) + m_Computer->name).toStdString();
  #endif
  
      m_Window = SDL_CreateWindow(windowName.c_str(),
-@@ -1903,6 +1929,37 @@ void Session::exec()
+@@ -1903,6 +1930,37 @@ void Session::exec()
      // for if/when we enter full-screen mode.
      updateOptimalWindowDisplayMode();
  
@@ -1628,7 +1682,7 @@ index 40c1e59..67acaaa 100644
      // Enter full screen if requested
      if (m_IsFullScreen) {
          SDL_SetWindowFullscreen(m_Window, m_FullScreenFlag);
-@@ -1995,6 +2052,10 @@ void Session::exec()
+@@ -1995,6 +2053,10 @@ void Session::exec()
              continue;
          }
  #endif
@@ -1639,7 +1693,7 @@ index 40c1e59..67acaaa 100644
          switch (event.type) {
          case SDL_QUIT:
              SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-@@ -2003,6 +2064,10 @@ void Session::exec()
+@@ -2003,6 +2065,10 @@ void Session::exec()
  
          case SDL_USEREVENT:
              switch (event.user.code) {
@@ -1650,7 +1704,7 @@ index 40c1e59..67acaaa 100644
              case SDL_CODE_FRAME_READY:
                  if (m_VideoDecoder != nullptr) {
                      m_VideoDecoder->renderFrameOnMainThread();
-@@ -2252,6 +2317,9 @@ void Session::exec()
+@@ -2252,6 +2318,9 @@ void Session::exec()
              break;
          case SDL_MOUSEBUTTONDOWN:
          case SDL_MOUSEBUTTONUP:
@@ -1660,7 +1714,7 @@ index 40c1e59..67acaaa 100644
              presence.runCallbacks();
              m_InputHandler->handleMouseButtonEvent(&event.button);
              break;
-@@ -2311,6 +2379,11 @@ DispatchDeferredCleanup:
+@@ -2311,6 +2380,11 @@ DispatchDeferredCleanup:
      // Switch back to synchronous logging mode
      StreamUtils::exitAsyncLoggingMode();
  

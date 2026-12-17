@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 系統語言不是中文時用的文字；中文在 values-zh/strings.xml -->
+<resources>
+    <string name="service_title">Idle alerts are on</string>
+    <string name="service_text">You\'ll be notified when an emulator has a problem</string>
+    <string name="summary_text">Tap to see all</string>
+    <string name="ch_alert">Idle alerts</string>
+    <string name="ch_alert_desc">Emulator closed, game dropped to the home screen, screen frozen</string>
+    <string name="ch_info">Recovered</string>
+    <string name="ch_info_desc">Emulator back to normal, game relaunched automatically</string>
+    <string name="ch_snap">Scheduled screenshots</string>
+    <string name="ch_snap_desc">Emulator screenshots sent at regular intervals (silent)</string>
+    <string name="ch_service">Monitoring in the background</string>
+    <string name="ch_service_desc">Idle alerts need a background connection (you can turn this category off; alerts still work)</string>
+    <string name="prefs_write_failed">Couldn\'t save the setting</string>
+</resources>

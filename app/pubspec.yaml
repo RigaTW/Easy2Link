@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.10.0+27
+version: 1.11.0+28
 
 environment:
   sdk: ^3.11.1
@@ -65,6 +65,8 @@ flutter:
   assets:
     - assets/fonts/GoogleSans-OFL.txt
     - assets/fonts/NotoSansTC-OFL.txt
+    # 電腦送來的中文訊息 → 英文的對照表（和電腦端、網頁共用，windows/build.ps1 會從 agent/public 複製）
+    - assets/msgs.en.json
 
   # 可變字型（400～700）：Google Sans 只留拉丁字母和數字，中文用 Noto Sans TC
   fonts:
