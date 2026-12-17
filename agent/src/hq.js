@@ -1,16 +1,18 @@
 // 高畫質：電腦對電腦，用開源的 Sunshine（被看的電腦）＋ Easy2Link 高畫質觀看程式（看的電腦）串流。
 // 觀看程式是 Moonlight 改成 Easy2Link 介面的版本（原始碼與建置方式在 viewer/）。
-// 都是 GPL-3.0，第一次用的時候才從 GitHub 下載固定版本（比對 SHA-256），不放進安裝檔。
+// 都是 GPL-3.0，第一次用的時候才下載固定版本（比對 SHA-256），不放進安裝檔。
+// 觀看程式先跟同群組的電腦拿（在外面也會走 Tailscale），沒有才到 GitHub。
 // 配對用群組的加密連線交換隨機 PIN，使用者不用輸入；Sunshine 的網頁管理只開放本機。
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
 import { DATA_DIR } from './config.js';
 import { listMonitors, SCREEN_EXE } from './desktop.js';
 import { TAILSCALE_RANGE } from './tailscale.js';
+import { download } from './update.js';
 
 const HQ_DIR = path.join(DATA_DIR, 'hq');
 
@@ -26,23 +28,50 @@ const TOOLS = {
   // viewer/build.ps1 建出來的，放在 Easy2Link 的 GitHub Releases
   viewer: {
     name: '高畫質觀看程式',
-    url: 'https://github.com/RigaTW/Easy2Link/releases/download/v0.9.32/e2l-viewer-6.2.0-e2l.6.zip',
-    sha256: '22c2573fd7494093b651f0c9be0cd542365a8715577d53ab67ee9b5194cd32d9',
-    dir: 'viewer-6.2.0-e2l.6',
+    url: 'https://github.com/RigaTW/Easy2Link/releases/download/v0.9.55/e2l-viewer-6.2.0-e2l.7.zip',
+    sha256: 'bb1c5bb9002e208d0c878ed1067599bf17d404f3bf12b4988cccbf70c43ec3fa',
+    dir: 'viewer-6.2.0-e2l.7',
     exe: 'Moonlight.exe',
     mb: 55,
   },
 };
 
-// 以前用官方 Moonlight 時的資料夾：裡面有配對用的金鑰，搬到觀看程式才不用重新配對
+// 以前用官方 Moonlight 時的資料夾。配對用的金鑰在設定檔裡，換新版觀看程式時要搬過去才不用重新配對
 const OLD_MOONLIGHT_DIR = 'moonlight-6.2.0';
 const VIEWER_SETTINGS = path.join('Moonlight Game Streaming Project', 'Moonlight.ini');
 
+/** 以前的觀看程式（資料夾），最近用過的排前面。 */
+function oldViewers() {
+  const when = (d) => {
+    try {
+      return statSync(path.join(HQ_DIR, d, VIEWER_SETTINGS)).mtimeMs;
+    } catch {
+      return 0;
+    }
+  };
+  try {
+    return readdirSync(HQ_DIR)
+      .filter((d) => (/^viewer-[\w.-]+$/.test(d) && !d.endsWith('.tmp') && !d.endsWith('.zip') && d !== TOOLS.viewer.dir) || d === OLD_MOONLIGHT_DIR)
+      .sort((a, b) => when(b) - when(a));
+  } catch {
+    return [];
+  }
+}
+
 async function viewerExe(onStatus) {
-  const exe = await ensureTool('viewer', onStatus);
+  let exe;
+  try {
+    exe = await ensureTool('viewer', onStatus);
+  } catch (e) {
+    // 新版下載不到：先用之前下載過的（少一些新功能，但看得到畫面）
+    const prev = oldViewers().filter((d) => d !== OLD_MOONLIGHT_DIR).map((d) => path.join(HQ_DIR, d, TOOLS.viewer.exe)).find((f) => existsSync(f));
+    if (!prev) throw e;
+    console.warn(`高畫質：${e.message}，先用舊版觀看程式`);
+    return prev;
+  }
   const ini = path.join(path.dirname(exe), VIEWER_SETTINGS);
-  const old = path.join(HQ_DIR, OLD_MOONLIGHT_DIR, VIEWER_SETTINGS);
-  if (!existsSync(ini) && existsSync(old)) {
+  const old = oldViewers().map((d) => path.join(HQ_DIR, d, VIEWER_SETTINGS)).find((f) => existsSync(f));
+  if (!existsSync(ini) && old) {
     try {
       mkdirSync(path.dirname(ini), { recursive: true });
       copyFileSync(old, ini);
@@ -57,6 +86,62 @@ export const SUNSHINE_PORT = 47989; // 47984、47989、48010（TCP），47998～
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const downloading = new Map();
 
+// 觀看程式的壓縮檔留在 hq 資料夾，給同群組的電腦下載
+const viewerZip = () => path.join(HQ_DIR, `${TOOLS.viewer.dir}.zip`);
+export const VIEWER_PATH = `/hq/${TOOLS.viewer.dir}.zip`;
+
+/** HTTP：把觀看程式給同群組的電腦（呼叫前要先驗證群組密鑰）。 */
+export function serveViewer(res) {
+  let size;
+  try {
+    size = statSync(viewerZip()).size;
+  } catch {
+    res.writeHead(404);
+    return res.end();
+  }
+  res.writeHead(200, { 'content-type': 'application/zip', 'content-length': size });
+  createReadStream(viewerZip()).on('error', () => res.destroy()).pipe(res);
+}
+
+// 同群組的電腦：{ peers: () => [{ name, addresses, port }], secret: () => 密鑰 }，由 server.js 設定
+let group = { peers: () => [], secret: () => null };
+export const setGroup = (g) => (group = g);
+
+const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
+
+/** 這台已經有的壓縮檔，或跟同群組的電腦拿；都沒有就回傳 null。內容一律比對 SHA-256。 */
+async function viewerFromGroup(t, onStatus) {
+  const good = (file) => {
+    try {
+      const buf = readFileSync(file);
+      return sha256(buf) === t.sha256 ? buf : null;
+    } catch {
+      return null;
+    }
+  };
+  const mine = good(viewerZip());
+  if (mine) return mine;
+  const secret = group.secret();
+  if (!secret) return null;
+  const part = `${viewerZip()}.part`;
+  for (const p of group.peers()) {
+    for (const host of p.addresses) {
+      try {
+        onStatus(`正在從「${p.name || host}」下載 ${t.name}（約 ${t.mb} MB）…`);
+        await download(`http://${host}:${p.port}${VIEWER_PATH}`, secret, part);
+        const buf = good(part);
+        if (!buf) throw new Error('檔案驗證失敗');
+        return buf;
+      } catch {
+        // 那台沒有這個版本，或連不到：問下一台
+      } finally {
+        rmSync(part, { force: true });
+      }
+    }
+  }
+  return null;
+}
+
 /** 下載、驗證、解壓縮（已經有了就直接回傳執行檔路徑）。 */
 export function ensureTool(key, onStatus = () => {}) {
   if (process.platform !== 'win32') return Promise.reject(new Error('高畫質目前只支援 Windows'));
@@ -67,12 +152,14 @@ export function ensureTool(key, onStatus = () => {}) {
   if (downloading.has(key)) return downloading.get(key);
   const job = (async () => {
     mkdirSync(HQ_DIR, { recursive: true });
-    onStatus(`第一次使用，正在下載 ${t.name}（約 ${t.mb} MB）…`);
-    const res = await fetch(t.url, { redirect: 'follow' });
-    if (!res.ok) throw new Error(`下載 ${t.name} 失敗：HTTP ${res.status}`);
-    const buf = Buffer.from(await res.arrayBuffer());
-    const hash = createHash('sha256').update(buf).digest('hex');
-    if (hash !== t.sha256) throw new Error(`${t.name} 檔案驗證失敗（下載的內容和官方版本不同）`);
+    let buf = key === 'viewer' ? await viewerFromGroup(t, onStatus) : null;
+    if (!buf) {
+      onStatus(`第一次使用，正在下載 ${t.name}（約 ${t.mb} MB）…`);
+      const res = await fetch(t.url, { redirect: 'follow' });
+      if (!res.ok) throw new Error(`下載 ${t.name} 失敗：HTTP ${res.status}`);
+      buf = Buffer.from(await res.arrayBuffer());
+    }
+    if (sha256(buf) !== t.sha256) throw new Error(`${t.name} 檔案驗證失敗（下載的內容和官方版本不同）`);
     const zip = path.join(HQ_DIR, `${t.dir}.zip`);
     const tmp = `${dir}.tmp`;
     writeFileSync(zip, buf);
@@ -83,7 +170,10 @@ export function ensureTool(key, onStatus = () => {}) {
     await new Promise((resolve, reject) =>
       execFile(tar, ['-xf', zip, '-C', tmp], { windowsHide: true, timeout: 120000 }, (e) => (e ? reject(new Error(`解壓縮 ${t.name} 失敗：${e.message}`)) : resolve())),
     );
-    rmSync(zip, { force: true });
+    if (key === 'viewer') {
+      // 留著這個版本給同群組的電腦，舊版的刪掉
+      for (const f of readdirSync(HQ_DIR)) if (/^viewer-.*\.zip$/.test(f) && f !== `${t.dir}.zip`) rmSync(path.join(HQ_DIR, f), { force: true });
+    } else rmSync(zip, { force: true });
     rmSync(dir, { recursive: true, force: true });
     renameSync(tmp, dir);
     if (!existsSync(exe)) throw new Error(`${t.name} 解壓縮後找不到執行檔`);
@@ -481,6 +571,17 @@ export async function acceptPin(pin, client) {
   throw new Error('等不到配對要求（看的電腦連不到這台的 Sunshine，可能被防火牆擋住）');
 }
 
+// 這台正在看別台的高畫質（觀看程式還開著）
+const watching = new Set();
+
+/** 有人正在用高畫質看這台（Sunshine 只在串流時開 47998 埠），或這台正在看別台。 */
+export async function hqBusy() {
+  if (watching.size) return true;
+  if (process.platform !== 'win32') return false;
+  const r = await runFile('netstat.exe', ['-an', '-p', 'UDP'], 10000);
+  return new RegExp(`:${SUNSHINE_PORT + 9}\\s`).test(r.out);
+}
+
 export function stopSunshine() {
   try {
     if (sunshine?.mode === 'task') execFileSync('schtasks.exe', ['/end', '/tn', HQ_TASK], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
@@ -551,8 +652,9 @@ export async function primaryDisplay() {
 
 /** 開始串流：解析度跟這台的主螢幕一樣，位元率照 Moonlight 的建議值。
  *  embed：Easy2Link 控制台視窗裡放串流畫面的視窗代碼，有的話嵌在裡面，沒有就自己開全螢幕無邊框視窗。
+ *  displays、display：那台有幾個螢幕、一開始看第幾個。
  *  視窗標題、圖示、上方工具列都由觀看程式自己處理。 */
-export async function moonlightStream(address, onStatus = () => {}, embed = 0, onCommand = () => {}, { wan = false, remoteHz = 60, remoteRes = null } = {}) {
+export async function moonlightStream(address, onStatus = () => {}, embed = 0, onCommand = () => {}, { wan = false, remoteHz = 60, remoteRes = null, displays = 1, display = 0 } = {}) {
   const exe = await viewerExe(onStatus);
   const mine = (await bestResolution()) || { w: 1920, h: 1080, hz: 60 };
   // 解析度：用被看那台螢幕本來的解析度（放大成這台的 4K 只是浪費編碼和頻寬）；比這台螢幕大才縮小到放得下
@@ -578,7 +680,14 @@ export async function moonlightStream(address, onStatus = () => {}, embed = 0, o
   const args = ['stream', address, 'Desktop', '--resolution', `${r.w}x${r.h}`, '--fps', String(fps), '--bitrate', String(kbps), '--display-mode', embed ? 'windowed' : 'borderless',
     '--absolute-mouse', '--yuv444', '--keep-awake', '--capture-system-keys', 'fullscreen'];
   // 觀看程式會在標準輸出寫「E2L:指令」（例如工具列的 Ctrl+Alt+Del）
-  const proc = spawn(exe, args, { cwd: path.dirname(exe), stdio: ['ignore', 'pipe', 'ignore'], detached: true, env: viewerEnv(embed) });
+  // 那台有好幾個螢幕：工具列多一顆切換按鈕；display＝一開始要看第幾個（0 起算，順序和 Sunshine 一樣）
+  const env = viewerEnv(embed);
+  if (displays > 1) Object.assign(env, { E2L_DISPLAYS: String(displays), E2L_DISPLAY: String(display) });
+  const proc = spawn(exe, args, { cwd: path.dirname(exe), stdio: ['ignore', 'pipe', 'ignore'], detached: true, env });
+  watching.add(proc);
+  const gone = () => watching.delete(proc);
+  proc.on('exit', gone);
+  proc.on('error', gone);
   let buf = '';
   proc.stdout.on('data', (d) => {
     buf = (buf + d.toString()).slice(-8192);

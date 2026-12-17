@@ -1009,7 +1009,7 @@ class _ViewerPageState extends State<ViewerPage> {
       ),
     );
     final note = [if (_viewOnly) '只能觀看', if (_path.isNotEmpty) _path, if (_status.isNotEmpty) _status].join('　');
-    const mono = TextStyle(fontFamily: 'monospace', fontSize: 12);
+    const mono = TextStyle(fontFeatures: [FontFeature.tabularFigures()], fontSize: 12);
     final top = _panel(
       p,
       SizedBox(

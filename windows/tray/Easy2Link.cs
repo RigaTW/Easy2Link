@@ -14,8 +14,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Easy2Link")]
 [assembly: System.Reflection.AssemblyProduct("Easy2Link")]
-[assembly: System.Reflection.AssemblyVersion("0.9.45.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.9.45.0")]
+[assembly: System.Reflection.AssemblyVersion("0.9.55.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.9.55.0")]
 
 namespace Easy2Link
 {
@@ -52,11 +52,25 @@ namespace Easy2Link
     {
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         const string AppName = "Easy2Link";
-        public const string ConsoleUrl = "http://localhost:8780/";
+        // 服務的埠記在設定檔（8780 被 Windows 保留時，服務會自己換一個）
+        public static string ConsoleUrl
+        {
+            get
+            {
+                try
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(
+                        File.ReadAllText(Path.Combine(DataDir, "config.json")), "\"port\"\\s*:\\s*(\\d{1,5})\\s*[,}]");
+                    if (m.Success) return "http://localhost:" + m.Groups[1].Value + "/";
+                }
+                catch { }
+                return "http://localhost:8780/";
+            }
+        }
         public const string OpenEventName = "Easy2Link.Tray.OpenConsole";
 
         static readonly string BaseDir = AppDomain.CurrentDomain.BaseDirectory;
-        static readonly string DataDir = Path.Combine(
+        internal static readonly string DataDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Easy2Link");
         static readonly string LogFile = Path.Combine(DataDir, "agent.log");
 
@@ -211,7 +225,7 @@ namespace Easy2Link
             {
                 SetStatus("服務已停止（請查看記錄檔）");
                 icon.ShowBalloonTip(6000, "Easy2Link 服務停止",
-                    code == 2 ? "連接埠 8780 被其他程式佔用。" : "服務一直重啟失敗，請查看記錄檔。", ToolTipIcon.Error);
+                    code == 2 ? "Easy2Link 要用的連接埠都被佔用了，請查看記錄檔。" : "服務一直重啟失敗，請查看記錄檔。", ToolTipIcon.Error);
                 return;
             }
             SetStatus("服務重新啟動中…");
@@ -248,8 +262,20 @@ namespace Easy2Link
                 OpenConsoleInBrowser();
                 return;
             }
-            console = new ConsoleForm(Path.Combine(DataDir, "webview"));
+            console = new ConsoleForm(Path.Combine(DataDir, "webview"), ConsoleUrl);
             console.Show();
+        }
+
+        // 控制台的「在新視窗開啟」：每個畫面一個視窗，已經開著就跳到那個視窗
+        static readonly System.Collections.Generic.Dictionary<string, ConsoleForm> views = new System.Collections.Generic.Dictionary<string, ConsoleForm>();
+        public static void OpenView(string url)
+        {
+            ConsoleForm f;
+            if (views.TryGetValue(url, out f) && !f.IsDisposed) { f.BringUp(); return; }
+            f = new ConsoleForm(Path.Combine(DataDir, "webview"), url, true);
+            views[url] = f;
+            f.FormClosed += (s, e) => views.Remove(url);
+            f.Show();
         }
 
         public static void OpenConsoleInBrowser()
@@ -305,6 +331,66 @@ namespace Easy2Link
 {
     // 控制台視窗：用 WebView2 顯示本機的控制台網頁。
     // 「區網高畫質」的觀看程式會把串流畫面嵌在 hqPanel 裡（網頁把 hqPanel 的視窗代碼交給服務，服務再交給觀看程式）。
+    // 每個視窗上次的大小和位置，存在資料夾的 windows.txt（一行一個：代號、x、y、寬、高、是否最大化）
+    static class WindowMemory
+    {
+        static string FilePath { get { return Path.Combine(TrayContext.DataDir, "windows.txt"); } }
+
+        // 用電腦和裝置代號認視窗，改名字或換連接埠都不影響
+        public static string KeyOf(string url)
+        {
+            try
+            {
+                var q = Uri.UnescapeDataString(url.Substring(url.IndexOf("?view=", StringComparison.Ordinal) + 6));
+                var h = System.Text.RegularExpressions.Regex.Match(q, "\"host\":\"([^\"]*)\"").Groups[1].Value;
+                var d = System.Text.RegularExpressions.Regex.Match(q, "\"device\":\"([^\"]*)\"").Groups[1].Value;
+                return (h + "|" + d).Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
+            }
+            catch { return "view"; }
+        }
+
+        public static bool Load(string key, out Rectangle b, out bool max)
+        {
+            b = Rectangle.Empty; max = false;
+            try
+            {
+                if (!File.Exists(FilePath)) return false;
+                foreach (var line in File.ReadAllLines(FilePath))
+                {
+                    var p = line.Split('\t');
+                    if (p.Length != 6 || p[0] != key) continue;
+                    var r = new Rectangle(int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), int.Parse(p[4]));
+                    if (r.Width < 200 || r.Height < 150) return false;
+                    // 那個螢幕已經拔掉、標題列抓不到就不用舊位置
+                    var bar = new Rectangle(r.X, r.Y, r.Width, 40);
+                    foreach (var s in Screen.AllScreens)
+                    {
+                        var i = Rectangle.Intersect(s.WorkingArea, bar);
+                        if (i.Width >= 120 && i.Height >= 20) { b = r; max = p[5] == "1"; return true; }
+                    }
+                    return false;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static void Save(string key, Rectangle b, bool max)
+        {
+            try
+            {
+                var lines = new System.Collections.Generic.List<string>();
+                if (File.Exists(FilePath))
+                    foreach (var line in File.ReadAllLines(FilePath))
+                        if (line.Length > 0 && !line.StartsWith(key + "\t", StringComparison.Ordinal)) lines.Add(line);
+                lines.Add(string.Join("\t", new[] { key, b.X.ToString(), b.Y.ToString(), b.Width.ToString(), b.Height.ToString(), max ? "1" : "0" }));
+                if (lines.Count > 200) lines.RemoveRange(0, lines.Count - 200);
+                File.WriteAllLines(FilePath, lines.ToArray());
+            }
+            catch { }
+        }
+    }
+
     class ConsoleForm : Form
     {
         [DllImport("user32.dll")] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
@@ -332,6 +418,7 @@ namespace Easy2Link
         bool closeWhenViewerGone;
         IntPtr focused;
         bool forceClose;
+        bool placed;
 
         public static bool Available()
         {
@@ -339,10 +426,20 @@ namespace Easy2Link
             catch { return false; }
         }
 
-        public ConsoleForm(string dataDir)
+        readonly string startUrl;
+        readonly bool view;          // 只看一個畫面的視窗
+        readonly string memoryKey;
+        bool startMaximized, loaded;
+        FormWindowState lastState = FormWindowState.Normal;
+        static int cascade;          // 新視窗錯開一點，才不會剛好疊在一起
+
+        public ConsoleForm(string dataDir, string startUrl, bool view = false)
         {
             this.dataDir = dataDir;
-            Text = "Easy2Link 控制台";
+            this.startUrl = startUrl;
+            this.view = view;
+            memoryKey = view ? WindowMemory.KeyOf(startUrl) : "console";
+            Text = view ? "Easy2Link" : "Easy2Link 控制台";
             try
             {
                 using (var s = typeof(ConsoleForm).Assembly.GetManifestResourceStream("Easy2Link.ico"))
@@ -374,28 +471,78 @@ namespace Easy2Link
             var area = Screen.FromHandle(Handle).WorkingArea;
             var w = Math.Min((int)(1100 * k), area.Width);
             var h = Math.Min((int)(760 * k), area.Height);
-            Bounds = new Rectangle(area.Left + (area.Width - w) / 2, area.Top + (area.Height - h) / 2, w, h);
+            if (fullScreen || placed) return;
+            var dx = 0;
+            Rectangle saved;
+            if (WindowMemory.Load(memoryKey, out saved, out startMaximized))
+            {
+                placed = true;
+                Bounds = saved;
+                if (Bounds != saved) Bounds = saved;   // 換到縮放比例不同的螢幕時，Windows 會先改一次大小
+                return;
+            }
+            if (view)
+            {
+                w = Math.Min((int)(1000 * k), area.Width);
+                h = Math.Min((int)(640 * k), area.Height);
+                cascade = cascade % 6 + 1;
+                dx = (int)(34 * k) * cascade;
+            }
+            placed = true;
+            Bounds = new Rectangle(
+                Math.Min(area.Left + (area.Width - w) / 2 + dx, area.Right - w),
+                Math.Min(area.Top + (area.Height - h) / 2 + dx, area.Bottom - h), w, h);
+        }
+
+        // 記住這個視窗的大小和位置（全螢幕時記的是進全螢幕之前的）
+        void Remember()
+        {
+            if (!loaded) return;
+            var max = fullScreen ? savedState == FormWindowState.Maximized : lastState == FormWindowState.Maximized;
+            var b = fullScreen ? savedBounds : WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            WindowMemory.Save(memoryKey, b, max);
+        }
+
+        // 最大化、還原不會觸發 OnResizeEnd；縮到工作列不算，保留之前的狀態
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (WindowState == FormWindowState.Minimized || WindowState == lastState) return;
+            lastState = WindowState;
+            Remember();
+        }
+
+        protected override void OnResizeEnd(EventArgs e)
+        {
+            base.OnResizeEnd(e);
+            Remember();
         }
 
         protected override async void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
+            if (startMaximized) WindowState = FormWindowState.Maximized;
+            loaded = true;
             try
             {
                 var env = await CoreWebView2Environment.CreateAsync(null, dataDir);
+                if (Gone) return;   // 還沒載入完就被關掉
                 await web.EnsureCoreWebView2Async(env);
+                if (Gone) return;
                 var core = web.CoreWebView2;
                 core.Settings.IsStatusBarEnabled = false;
                 core.Settings.AreDevToolsEnabled = false;
                 core.Settings.IsZoomControlEnabled = true;
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(
                     "window.e2lEmbed = " + hqPanel.Handle.ToInt64() + ";");
+                if (Gone) return;
                 core.DocumentTitleChanged += (s, a) => Text = string.IsNullOrEmpty(core.DocumentTitle) ? "Easy2Link 控制台" : core.DocumentTitle;
                 // 外部連結用預設瀏覽器開
                 core.NewWindowRequested += (s, a) =>
                 {
                     a.Handled = true;
-                    OpenExternal(a.Uri);
+                    if (a.Uri.StartsWith(TrayContext.ConsoleUrl + "?view=", StringComparison.OrdinalIgnoreCase)) TrayContext.OpenView(a.Uri);
+                    else OpenExternal(a.Uri);
                 };
                 core.NavigationStarting += (s, a) =>
                 {
@@ -413,10 +560,14 @@ namespace Easy2Link
                          a.PermissionKind == CoreWebView2PermissionKind.ClipboardRead))
                         a.State = CoreWebView2PermissionState.Allow;
                 };
-                core.Navigate(TrayContext.ConsoleUrl);
+                // 網頁要求關閉（關掉畫面）、全螢幕
+                core.WindowCloseRequested += (s, a) => { if (view) BeginInvoke((Action)Close); };
+                core.ContainsFullScreenElementChanged += (s, a) => { if (core.ContainsFullScreenElement != fullScreen) ToggleFullScreen(); };
+                core.Navigate(startUrl);
             }
             catch (Exception ex)
             {
+                if (Gone) return;
                 MessageBox.Show("無法開啟控制台視窗，改用瀏覽器開啟。\n" + ex.Message, "Easy2Link");
                 TrayContext.OpenConsoleInBrowser();
                 ForceClose();
@@ -431,10 +582,21 @@ namespace Easy2Link
             }
         }
 
+        // 視窗正在關閉或已經關閉：hqPanel 不能再用
+        bool Gone { get { return IsDisposed || Disposing || hqPanel.IsDisposed || hqPanel.Disposing; } }
+
+        // 計時器不會跟著視窗自動停，沒停的話會繼續去用已經銷毀的 hqPanel
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && timer != null) timer.Dispose();
+            base.Dispose(disposing);
+        }
+
         // 觀看程式嵌進來的視窗（連線中的畫面、串流畫面，可能同時有好幾個）
         System.Collections.Generic.List<IntPtr> ViewerWindows()
         {
             var list = new System.Collections.Generic.List<IntPtr>();
+            if (Gone) return list;
             var h = IntPtr.Zero;
             while ((h = FindWindowEx(hqPanel.Handle, h, null, null)) != IntPtr.Zero) list.Add(h);
             return list;
@@ -454,6 +616,7 @@ namespace Easy2Link
         // 觀看程式把畫面嵌進來就切到串流畫面；結束了就回到控制台
         void WatchViewer()
         {
+            if (Gone) return;
             var v = Viewer;
             if (v != IntPtr.Zero && !hqPanel.Visible)
             {
@@ -483,6 +646,7 @@ namespace Easy2Link
 
         void FitViewer()
         {
+            if (Gone) return;
             RECT p;
             GetClientRect(hqPanel.Handle, out p);
             foreach (var v in ViewerWindows())
@@ -537,6 +701,7 @@ namespace Easy2Link
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            Remember();
             // 正在看高畫質：先請觀看程式結束，畫面消失後再關
             var all = ViewerWindows();
             if (!forceClose && all.Count > 0)

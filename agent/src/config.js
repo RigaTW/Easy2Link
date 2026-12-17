@@ -15,8 +15,11 @@ const FILE = path.join(DATA_DIR, 'config.json');
 const BAK = FILE + '.bak';
 const OLD_FILE = path.join(OLD_DIR, 'config.json');
 
+// 服務用的埠。Windows（Hyper-V）開機時可能把 8780 附近整段保留走，這時依序改用後面的，並記在設定檔裡
+export const PORTS = [8780, 18780, 28780];
+
 const DEFAULTS = {
-  port: 8780,
+  port: PORTS[0],
   discoveryPort: 8781,
   name: os.hostname(),
   group: null, // { id, name, secret }

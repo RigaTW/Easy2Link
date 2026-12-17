@@ -68,6 +68,27 @@ export const desktopDevice = () => ({
   online: true,
 });
 
+const monitorName = (index) => `電腦螢幕 ${index + 1}`;
+
+/**
+ * 這台電腦的螢幕卡片：一個螢幕一張，主螢幕排第一。
+ * 主螢幕的代碼維持 desktop（分享、舊版 App 都認這個），其他的是 desktop:<編號>。
+ */
+export async function desktopDevices() {
+  const list = await monitorsCached().catch(() => []);
+  if (list.length < 2) return [desktopDevice()];
+  const main = list.find((m) => m.primary) || list[0];
+  return [main, ...list.filter((m) => m !== main)].map((m) => ({
+    ...desktopDevice(),
+    id: m === main ? DESKTOP_ID : m.id,
+    name: monitorName(m.index),
+    note: `${m === main ? '主螢幕，' : ''}${m.width}×${m.height}`,
+  }));
+}
+
+/** 分享出去的第二個以後的螢幕，在對方卡片上的樣子。 */
+export const monitorDevice = (id, name) => ({ ...desktopDevice(), id, name: name || monitorName(Number(id.slice(MONITOR_PREFIX.length))) });
+
 // 畫質：長邊上限、位元率。電腦畫面字很多，位元率比模擬器高一些。
 // 擷取、縮放、顏色轉換、編碼都在顯示卡上（4K 一張約 5ms），原始解析度也可以 60fps。
 // 舊顯示卡不支援影像處理時會改用 CPU 轉換，4K 大約只有 20 多 fps。
@@ -345,22 +366,32 @@ function friendly(reason) {
 
 // ---------- 縮圖 ----------
 const THUMB_TTL = 2_500; // 主頁卡片每 3 秒要一次
-let thumbCache = null; // { at, data, pending }
+const thumbCache = new Map(); // 裝置代碼 → { at, data, pending }
 
-export function desktopThumb(width = 320) {
+/** 電腦螢幕的縮圖：desktop＝主螢幕，desktop:<編號>＝那個螢幕。 */
+export function desktopThumb(id = DESKTOP_ID, width = 320) {
   const now = Date.now();
-  if (thumbCache?.data && now - thumbCache.at < THUMB_TTL) return Promise.resolve(thumbCache.data);
-  if (thumbCache?.pending) return thumbCache.pending;
-  const pending = new Promise((resolve, reject) => {
-    execFile(SCREEN_EXE, ['thumb', String(width)], { timeout: 10000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, out) => {
-      if (err || !out) return reject(err || new Error('截圖失敗'));
-      resolve(out.trim());
+  const c = thumbCache.get(id);
+  if (c?.data && now - c.at < THUMB_TTL) return Promise.resolve(c.data);
+  if (c?.pending) return c.pending;
+  const pending = (async () => {
+    const args = ['thumb', String(width)];
+    if (isMonitorId(id)) {
+      const m = (await monitorsCached()).find((x) => x.id === id);
+      if (!m) throw new Error('找不到這個螢幕（可能已經拔掉）');
+      args.push(m.name);
+    }
+    return new Promise((resolve, reject) => {
+      execFile(SCREEN_EXE, args, { timeout: 10000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, out) => {
+        if (err || !out) return reject(err || new Error('截圖失敗'));
+        resolve(out.trim());
+      });
     });
-  });
-  thumbCache = { at: 0, data: thumbCache?.data, pending };
+  })();
+  thumbCache.set(id, { at: 0, data: c?.data, pending });
   pending.then(
-    (data) => (thumbCache = { at: Date.now(), data }),
-    () => (thumbCache = null),
+    (data) => thumbCache.set(id, { at: Date.now(), data }),
+    () => thumbCache.delete(id),
   );
   return pending;
 }
@@ -394,6 +425,17 @@ export function listMonitors() {
       }
     });
   });
+}
+
+// 主頁每次更新清單都會用到：記 10 秒，不用每次都執行擷取程式
+const MONITORS_TTL = 10_000;
+let monitorCache = null; // { at, list }（list 是 Promise）
+function monitorsCached() {
+  if (!monitorCache || Date.now() - monitorCache.at > MONITORS_TTL) {
+    const c = (monitorCache = { at: Date.now(), list: listMonitors() });
+    c.list.catch(() => monitorCache === c && (monitorCache = null));
+  }
+  return monitorCache.list;
 }
 
 // ---------- 系統管理員模式 ----------

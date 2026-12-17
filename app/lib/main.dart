@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'agent_client.dart';
@@ -13,6 +14,7 @@ import 'live_thumb.dart';
 import 'native.dart';
 import 'prefs.dart';
 import 'scan_page.dart';
+import 'settings_page.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'viewer_page.dart';
@@ -20,6 +22,7 @@ import 'viewer_page.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  registerFontLicenses();
   runApp(const Easy2LinkApp());
 }
 
@@ -33,6 +36,10 @@ class Easy2LinkApp extends StatelessWidget {
       builder: (_, t, __) => MaterialApp(
         title: 'Easy2Link',
         debugShowCheckedModeBanner: false,
+        // 系統內建的文字（授權頁、返回、複製貼上…）也用中文
+        locale: const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant', countryCode: 'TW'),
+        supportedLocales: const [Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant', countryCode: 'TW')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: Palette.light.theme(Brightness.light),
         darkTheme: Palette.dark.theme(Brightness.dark),
         themeMode: t == 'light' ? ThemeMode.light : t == 'dark' ? ThemeMode.dark : ThemeMode.system,
@@ -51,6 +58,10 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _ready = false;
+  /// 下方分頁：0 裝置、1 通知、2 設定
+  int _tab = 0;
+  /// 還沒看過的通知數
+  int _unread = 0;
   bool _loading = false;
   String? _error;
   List<EmuHost> _hosts = [];
@@ -89,6 +100,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _big = v[1] == '1';
       });
     });
+    Native.onAlertTapped(_checkLaunchAlert);
     store.load().then((_) {
       setState(() => _ready = true);
       _load();
@@ -96,7 +108,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
     // 縮圖：在家裡（區網）每 3 秒更新；在外面經由公共中繼站時每 20 秒（中繼站傳圖片比較慢，也有流量限制）
     _thumbTimer = Timer.periodic(const Duration(seconds: 3), (t) {
-      final active = _foreground && ModalRoute.of(context)?.isCurrent == true;
+      final active = _foreground && _tab == 0 && ModalRoute.of(context)?.isCurrent == true;
       _syncLive(active && _via == 'lan');
       if (!active || _loading) return;
       if (_via != 'lan' && t.tick % 7 != 0) return;
@@ -107,6 +119,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    Native.onAlertTapped(null);
     _thumbTimer?.cancel();
     _thumbClient?.close();
     _stopLive();
@@ -125,19 +138,40 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_foreground && _ready) _checkLaunchAlert();
   }
 
-  /// 從掛機通知點進來：打開通知頁並帶出那台模擬器的動作。
+  /// 從通知點進來：回到「通知」分頁，顯示那則通知的內容和可以做的事。
   Future<void> _checkLaunchAlert() async {
+    if (!_ready) return; // 設定還沒讀完，讀完會再檢查一次
     final a = await Native.takeLaunchAlert();
     if (a == null || store.member == null || !mounted) return;
-    _openAlerts(focus: a);
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    _goTab(1);
+    if (a['kind'] == 'service') return; // 常駐通知：看紀錄就好
+    await showAlertSheet(context, a);
   }
 
-  Future<void> _openAlerts({Map<String, String>? focus}) async {
-    if (store.member == null) {
-      _snack('要先綁定自己的電腦');
-      return;
+  void _goTab(int i) {
+    if (i == 1) {
+      _unread = 0;
+      Prefs.set('alerts.seen', '${DateTime.now().millisecondsSinceEpoch}');
     }
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => AlertsPage(focus: focus)));
+    if (i != 0) _stopLive();
+    setState(() => _tab = i);
+  }
+
+  /// 上次看過「通知」之後又來了幾則（只算出狀況的）
+  Future<void> _countUnread(AgentClient client) async {
+    try {
+      final list = await client.alerts();
+      final raw = await Prefs.get('alerts.seen');
+      if (raw == null) {
+        // 第一次使用這個版本：舊的紀錄不算未讀
+        await Prefs.set('alerts.seen', '${DateTime.now().millisecondsSinceEpoch}');
+        return;
+      }
+      final seen = int.tryParse(raw) ?? 0;
+      final n = list.where((a) => !okAlertKinds.contains(a['kind']) && ((a['t'] as num?)?.toInt() ?? 0) > seen).length;
+      if (mounted && _tab != 1) setState(() => _unread = n);
+    } catch (_) {}
   }
 
   Future<void> _installUpdate() async {
@@ -200,6 +234,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         });
       }
       if (mounted) setState(() => _loading = false);
+      _countUnread(client);
       await _loadThumbs(client, hosts);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -401,6 +436,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await store.saveMember(null, '');
     await Native.alertsStop();
     setState(() {
+      _unread = 0;
+      _update = null;
       _hosts = [];
       _error = null;
       _thumbs.clear();
@@ -412,25 +449,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     store.guests.remove(g);
     await store.saveGuests();
     setState(() {});
-  }
-
-  Future<void> _pickTheme() async {
-    const names = {'system': '跟隨手機', 'light': '白天', 'dark': '黑夜'};
-    final t = await showModalBottomSheet<String>(
-      context: context,
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const ListTile(title: Text('外觀', style: TextStyle(fontWeight: FontWeight.w700))),
-          for (final e in names.entries)
-            ListTile(
-              title: Text(e.value),
-              trailing: store.theme.value == e.key ? Icon(Icons.check, color: Palette.of(c).accent) : null,
-              onTap: () => Navigator.pop(c, e.key),
-            ),
-        ]),
-      ),
-    );
-    if (t != null) await store.saveTheme(t);
   }
 
   // ---------- 開關與觀看 ----------
@@ -490,8 +508,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (pick != null) _open(store.member!, h.id, pick.$1, pick.$2, hostName: h.name, switchable: true, desktopName: d.name);
   }
 
-  /// 點電腦螢幕：打開這台電腦上次看的螢幕或視窗（視窗關掉了會自動改看整個螢幕）
+  /// 點電腦螢幕：打開這台電腦上次看的螢幕或視窗（視窗關掉了會自動改看整個螢幕）。
+  /// 有好幾個螢幕時每個螢幕一張卡片：點哪張就看哪個。
   Future<void> _openDesktop(EmuHost h, EmuDevice d) async {
+    if (h.devices.where((x) => x.isScreen).length > 1) {
+      return _open(store.member!, h.id, d.id, d.name, hostName: h.name, switchable: true);
+    }
     var id = d.id, name = d.name;
     try {
       final last = jsonDecode(await Prefs.get('lastDesk.${h.id}') ?? '') as List;
@@ -573,7 +595,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             RTCVideoView(_live[key]!.renderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
         ]);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(big ? 8 : 4),
+      borderRadius: BorderRadius.circular(big ? 12 : 8),
       child: big ? AspectRatio(aspectRatio: 16 / 9, child: box) : SizedBox(width: 112, height: 63, child: box),
     );
   }
@@ -581,9 +603,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget _liveTile(EmuHost h, EmuDevice d, Palette p) {
     final sub = h.friend
         ? '${h.friendName ?? h.name} 分享 · ${d.mode == 'control' ? '可以操作' : '只能觀看'}'
-        : '${h.name} · ${prettyProduct(d.product)}';
-    void onTap() => !h.friend && d.id == 'desktop' ? _openDesktop(h, d) : _open(store.member!, h.id, d.id, d.name, hostName: h.name);
-    final onLong = d.product == 'desktop' ? (h.friend || d.id != 'desktop' ? null : () => _desktopMenu(h, d)) : () => _deviceMenu(h, d);
+        : d.product == 'desktop' && d.note == null
+            ? h.name
+            : '${h.name} · ${d.note ?? prettyProduct(d.product)}';
+    void onTap() => !h.friend && d.isScreen ? _openDesktop(h, d) : _open(store.member!, h.id, d.id, d.name, hostName: h.name);
+    final onLong = d.product == 'desktop' ? (h.friend || !d.isScreen ? null : () => _desktopMenu(h, d)) : () => _deviceMenu(h, d);
+    // 長按也可以，但看得到的按鈕比較容易發現
+    final more = onLong == null
+        ? Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Icon(Icons.chevron_right, color: p.text3))
+        : IconButton(onPressed: onLong, icon: Icon(Icons.more_vert, color: p.text2), tooltip: '更多');
     if (_big) {
       // 大預覽：滿版 16:9 畫面，名稱放在下面
       return InkWell(
@@ -598,10 +626,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             Row(children: [
               Container(width: 6, height: 6, decoration: BoxDecoration(color: p.live, shape: BoxShape.circle)),
               const SizedBox(width: 8),
-              Flexible(child: Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text))),
-              const SizedBox(width: 8),
-              Expanded(child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.text2))),
-              Icon(Icons.chevron_right, color: p.text3),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: d.name, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text)),
+                    TextSpan(text: '   $sub', style: TextStyle(fontSize: 12, color: p.text2)),
+                  ]),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              more,
             ]),
           ]),
         ),
@@ -620,15 +655,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text)),
               const SizedBox(height: 2),
               Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.text2)),
-              const SizedBox(height: 3),
-              Row(children: [
-                Container(width: 6, height: 6, decoration: BoxDecoration(color: p.live, shape: BoxShape.circle)),
-                const SizedBox(width: 6),
-                Text('可連線', style: TextStyle(fontSize: 12, color: p.live)),
-              ]),
             ]),
           ),
-          Icon(Icons.chevron_right, color: p.text3),
+          more,
         ]),
       ),
     );
@@ -678,6 +707,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ]),
           ),
           if (action != null) action,
+          if (!h.friend) IconButton(onPressed: () => _deviceMenu(h, d), icon: Icon(Icons.more_vert, color: p.text2), tooltip: '更多'),
         ]),
       ),
     );
@@ -738,7 +768,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget _hostChips(Palette p) {
     final all = _hosts.fold<int>(0, (n, h) => n + h.devices.length);
     final items = <(String?, String, int)>[
-      (null, '全部', all),
+      (null, '所有電腦', all),
       for (final h in _hosts) (h.id, h.friend ? (h.friendName ?? h.name) : h.name, h.devices.length),
     ];
     return SizedBox(
@@ -781,46 +811,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Widget _header(Palette p) {
     final title = store.groupName.isEmpty ? 'Easy2Link' : store.groupName;
+    final n = _hosts.where((h) => !h.friend).length;
+    final (String, Color)? status = store.member == null
+        ? null
+        : _error != null
+            ? ('連不到電腦', Theme.of(context).colorScheme.error)
+            : _hosts.isEmpty
+                ? ('連線中…', p.text2)
+                : ('$n 台電腦，${_via == 'lan' ? '在家裡連線' : '在外面連線'}', p.text2);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 4, 0),
+      padding: const EdgeInsets.fromLTRB(16, 12, 4, 10),
       child: Row(children: [
         Expanded(
-          child: PopupMenuButton<String>(
-            tooltip: '群組',
-            position: PopupMenuPosition.under,
-            onSelected: (v) => v == 'code' ? _manualPair() : v == 'unbind' ? _unbind() : _scan(),
-            itemBuilder: (_) => [
-              const PopupMenuItem(value: 'scan', child: Text('掃描 QR Code 綁定')),
-              const PopupMenuItem(value: 'code', child: Text('用配對碼綁定')),
-              if (store.member != null) const PopupMenuItem(value: 'unbind', child: Text('解除綁定')),
-            ],
-            child: SizedBox(
-              height: 48,
-              child: Row(children: [
-                Flexible(child: Text(title, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: p.text))),
-                Icon(Icons.expand_more, color: p.text2),
-              ]),
-            ),
-          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 24, height: 1.25, fontWeight: FontWeight.w700, color: p.text)),
+            if (status != null) Text(status.$1, style: TextStyle(fontSize: 13, color: status.$2)),
+          ]),
         ),
         IconButton(onPressed: _scan, icon: const Icon(Icons.qr_code_scanner), tooltip: '掃描 QR Code', color: p.text),
-        PopupMenuButton<String>(
-          icon: Icon(Icons.menu, color: p.text),
-          tooltip: '選單',
-          position: PopupMenuPosition.under,
-          onSelected: (v) {
-            if (v == 'refresh') _load();
-            if (v == 'theme') _pickTheme();
-            if (v == 'code') _manualPair();
-            if (v == 'alerts') _openAlerts();
-          },
-          itemBuilder: (_) => [
-            if (store.member != null) const PopupMenuItem(value: 'refresh', child: Text('重新整理')),
-            if (store.member != null) const PopupMenuItem(value: 'alerts', child: Text('掛機通知')),
-            const PopupMenuItem(value: 'theme', child: Text('外觀（白天／黑夜）')),
-            const PopupMenuItem(value: 'code', child: Text('用配對碼綁定')),
-          ],
-        ),
       ]),
     );
   }
@@ -857,12 +865,56 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     if (!_ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     final p = Palette.of(context);
-    if (_empty) {
-      return Scaffold(
-        body: SafeArea(child: Column(children: [_header(p), Expanded(child: _welcome(p))])),
-      );
-    }
+    return PopScope(
+      // 在其他分頁按返回，先回到「裝置」
+      canPop: _tab == 0,
+      onPopInvokedWithResult: (did, _) {
+        if (!did) _goTab(0);
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: IndexedStack(index: _tab, children: [
+            _empty ? Column(children: [_header(p), Expanded(child: _welcome(p))]) : _devices(p),
+            AlertsPage(active: _tab == 1, onOpenSettings: () => _goTab(2), onScan: _scan),
+            SettingsPage(
+              active: _tab == 2,
+              hostCount: _hosts.where((h) => !h.friend).length,
+              update: _update,
+              updateProgress: _updateProgress,
+              onScan: _scan,
+              onPairCode: _manualPair,
+              onUnbind: _unbind,
+              onUpdateFound: (u) => setState(() => _update = u),
+              onInstall: _installUpdate,
+            ),
+          ]),
+        ),
+        bottomNavigationBar: DecoratedBox(
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: p.line))),
+          child: NavigationBar(
+            selectedIndex: _tab,
+            onDestinationSelected: _goTab,
+            destinations: [
+              const NavigationDestination(icon: Icon(Icons.devices_outlined), selectedIcon: Icon(Icons.devices), label: '裝置'),
+              NavigationDestination(
+                icon: Badge(isLabelVisible: _unread > 0, label: Text('$_unread'), child: const Icon(Icons.notifications_outlined)),
+                selectedIcon: const Icon(Icons.notifications),
+                label: '通知',
+              ),
+              NavigationDestination(
+                icon: Badge(isLabelVisible: _update != null, child: const Icon(Icons.settings_outlined)),
+                selectedIcon: const Icon(Icons.settings),
+                label: '設定',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
+  /// 「裝置」分頁
+  Widget _devices(Palette p) {
     final shown = _hostFilter == null ? _hosts : _hosts.where((h) => h.id == _hostFilter).toList();
     final live = [for (final h in shown) for (final d in h.devices) if (d.online && _kindOk(d)) (h, d)];
     final off = [for (final h in shown) for (final d in h.devices) if (!d.online && _kindOk(d)) (h, d)]..sort((a, b) {
@@ -913,6 +965,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error, size: 20),
           const SizedBox(width: 10),
           Expanded(child: Text(_error!, style: TextStyle(color: p.text))),
+          TextButton(onPressed: _loading ? null : _load, child: const Text('重試')),
         ]),
       ));
     }
@@ -922,14 +975,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         child: Text('${h.name}：${h.error}', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.error)),
       ));
     }
-    if (_error == null && _hosts.isNotEmpty && _via == 'nostr') {
-      list.add(Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: Text('在外面：經由公共中繼站找到電腦，畫面直接點對點傳送', style: TextStyle(fontSize: 12, color: p.text3)),
-      ));
-    }
     if (store.member != null && _hosts.isNotEmpty) {
-      list.add(_sectionLabel('掛機中', live.length, p, top: 14));
+      list.add(_sectionLabel('可連線', live.length, p, top: 14));
       if (live.isEmpty) {
         list.add(Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
@@ -970,9 +1017,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     list.add(const SizedBox(height: 24));
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(children: [
+    return Column(children: [
           _header(p),
           if (_hosts.length > 1) _hostChips(p),
           if (store.member != null && _hosts.isNotEmpty) _viewBar(p),
@@ -982,12 +1027,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             child: RefreshIndicator(
               onRefresh: _load,
               color: p.accent,
-              child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: list),
+              child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.symmetric(horizontal: 16), children: list),
             ),
           ),
-        ]),
-      ),
-    );
+        ]);
   }
 }
 

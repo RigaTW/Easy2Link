@@ -94,7 +94,7 @@ function sha256File(file) {
   });
 }
 
-function download(url, token, dest, timeout = 10 * 60_000) {
+export function download(url, token, dest, timeout = 10 * 60_000) {
   return new Promise((resolve, reject) => {
     const req = http.get(url, { headers: { 'x-easy2link-token': token }, timeout: 15000 }, (res) => {
       if (res.statusCode !== 200) {
@@ -159,7 +159,7 @@ export async function latestFromGithub(repo) {
 export class Updater {
   /**
    * peers()：同群組的其他電腦；request(peer, msg, expect)：問其他電腦；
-   * secret()：群組密鑰；isBusy()：有人正在觀看就先不要更新（更新會重新啟動）
+   * secret()：群組密鑰；isBusy()：有人正在觀看（包含高畫質）就先不要更新（更新會重新啟動）
    */
   constructor({ version, peers, request, secret, isBusy, repo = () => DEFAULT_UPDATE_REPO, auto = () => true, log = console.log }) {
     this.auto = auto; // 自動更新開關（設定裡可以關掉；關掉後只提示有新版，按「檢查更新」才安裝）
@@ -268,7 +268,7 @@ export class Updater {
         this.status = { ...this.status, state: 'available', message: `有新版 ${best.body.version}：自動更新已關閉，按「檢查更新」安裝` };
         return this.status;
       }
-      if (this.isBusy() && !manual) {
+      if (!manual && (await this.isBusy())) {
         this.status = { ...this.status, state: 'waiting', message: `有新版 ${best.body.version}，等沒有人在觀看時更新` };
         return this.status;
       }

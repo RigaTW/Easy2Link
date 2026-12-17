@@ -33,6 +33,8 @@ Easy2Link 本身以 [GPL-3.0](LICENSE) 授權。以下是它用到的第三方�
 | [Flutter](https://flutter.dev) | App 框架 | BSD-3-Clause |
 | [flutter_webrtc](https://github.com/flutter-webrtc/flutter-webrtc) | WebRTC | MIT |
 | [mobile_scanner](https://github.com/juliansteenbakker/mobile_scanner) | 掃描 QR code（Android 版使用 Google ML Kit） | BSD-3-Clause |
+| [Google Sans](https://github.com/googlefonts/googlesans) | 英文、數字字型（只留拉丁字母） | OFL-1.1 |
+| [Noto Sans TC](https://fonts.google.com/noto/specimen/Noto+Sans+TC) | 中文字型 | OFL-1.1 |
 | [crypto](https://pub.dev/packages/crypto) | 雜湊 | BSD-3-Clause |
 
 

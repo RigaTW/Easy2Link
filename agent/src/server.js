@@ -5,23 +5,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { ADB } from './adb.js';
-import { loadConfig, saveConfig, DATA_DIR, newGroupId, newSecret } from './config.js';
-import { DESKTOP_ID, desktopAvailable, desktopDevice, desktopThumb, elevatedStatus, appDevice, isAppId, resolveAppWindow, isDesktopLike, listMonitors, listWindows, setElevated } from './desktop.js';
+import { loadConfig, saveConfig, DATA_DIR, PORTS, newGroupId, newSecret } from './config.js';
+import { DESKTOP_ID, desktopAvailable, desktopDevice, desktopDevices, desktopThumb, elevatedStatus, appDevice, isAppId, isMonitorId, monitorDevice, resolveAppWindow, isDesktopLike, listMonitors, listWindows, setElevated } from './desktop.js';
 import { discover, resolveSerial as resolveEmulator, setPower } from './emulators.js';
+import * as files from './files.js';
 import { Friends } from './friends.js';
 import { Monitor } from './monitor.js';
 import { fixFirewall, netCheck, Upnp } from './network.js';
 import { KIND, NostrBridge, RelayPool } from './nostr.js';
 import { isTailscaleAddress, tailscaleStatus } from './tailscale.js';
 import { deriveKeys, newPrivateKey, publicKey, seal, signEvent } from './p2pcrypto.js';
-import { PeerDirectory, localAddresses, openPeer, peerRequest } from './peers.js';
+import { PeerDirectory, localAddresses, openPeer, peerRequest, manualPeer } from './peers.js';
 import { thumbnail } from './thumb.js';
 import { DEFAULT_UPDATE_REPO, INSTALLED, Updater } from './update.js';
 import * as hq from './hq.js';
 import * as usb from './usb.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.45';
+export const VERSION = '0.9.55';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -91,12 +92,14 @@ const updater = new Updater({
   peers: () => directory.list(),
   request: (p, msg, expect) => peerRequest(p, config.group.secret, msg, expect, 15000),
   secret: () => config.group?.secret || null,
-  isBusy: () => viewing.size > 0,
+  isBusy: async () => viewing.size > 0 || files.filesBusy() || (await hq.hqBusy()),
   // config.json 的 updateRepo：設成空字串＝不到 GitHub 檢查新版
   repo: () => (config.updateRepo === '' ? null : config.updateRepo || DEFAULT_UPDATE_REPO),
   // 設定裡的「自動更新」：預設開
   auto: () => config.autoUpdate !== false,
 });
+
+hq.setGroup({ peers: () => directory.list(), secret: () => config.group?.secret || null });
 
 /** 手機可以經由 Nostr 找的電腦：自己優先，再加上同群組的其他電腦。 */
 function nostrPubs(role) {
@@ -180,6 +183,70 @@ function pruneGuests() {
   if (config.guests.length !== before) saveConfig();
 }
 
+// ---------- 誰能連 ----------
+const hostName = (h) => {
+  try {
+    return new URL(`http://${h}`).hostname;
+  } catch {
+    return '';
+  }
+};
+const LOCAL_NAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+/** 這台自己的控制台或程式。別的網站的網頁也能連 localhost，所以還要看網址和來源（Origin）。 */
+const isLocalReq = (req) => isLocal(req.socket.remoteAddress) && LOCAL_NAMES.has(hostName(req.headers.host));
+/** 瀏覽器送來的要求，來源網頁不是我們自己的：一律不理。（手機 App、其他電腦的 Easy2Link 不會帶 Origin） */
+const foreignOrigin = (req) => {
+  const o = req.headers.origin;
+  if (!o) return false;
+  try {
+    return new URL(o).host !== req.headers.host;
+  } catch {
+    return true;
+  }
+};
+
+/** /files/…：同群組的電腦拿檔案、上傳檔案。 */
+async function serveFiles(req, res, url) {
+  const end = (code, msg = '') => {
+    res.writeHead(code, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end(msg);
+    req.resume();
+  };
+  const member = config.group && safeEqual(req.headers['x-easy2link-token'], config.group.secret);
+  // x-easy2link：別的網站沒辦法幫使用者加這個標頭
+  if (foreignOrigin(req) || !(member || (isLocalReq(req) && req.headers['x-easy2link'] === '1'))) return end(401);
+  const [, , what, id, index] = url.pathname.split('/');
+  if (req.method === 'GET' && what === 'offer') return files.serveOffer(res, id, index);
+  if (req.method !== 'POST' || what !== 'job' || !/^[0-9a-f]{24}$/.test(id || '') || !/^\d{1,4}$/.test(index || '')) return end(404);
+  const host = url.searchParams.get('host');
+  if (!host || host === config.id) {
+    try {
+      await files.receive(files.getJob(id), Number(index), req);
+      return end(200, 'ok');
+    } catch (e) {
+      return end(400, e.message);
+    }
+  }
+  // 要給別台的：轉過去
+  const peer = config.group && url.searchParams.get('relay') !== '0' && directory.find(host);
+  if (!peer) return end(404, '找不到那台電腦');
+  let addr;
+  try {
+    const w = await openPeer(peer, config.group.secret); // 看哪個位址連得到
+    addr = new URL(w.url).host;
+    w.close();
+  } catch {
+    return end(502, '連不到那台電腦');
+  }
+  const out = http.request(`http://${addr}/files/job/${id}/${index}?relay=0`, { method: 'POST', headers: { 'x-easy2link-token': config.group.secret, ...(req.headers['content-length'] ? { 'content-length': req.headers['content-length'] } : {}) } }, (r) => {
+    res.writeHead(r.statusCode, { 'content-type': 'text/plain; charset=utf-8' });
+    r.pipe(res);
+  });
+  out.on('error', () => (res.headersSent ? res.destroy() : end(502, '傳送中斷')));
+  req.on('aborted', () => out.destroy());
+  req.pipe(out);
+}
+
 // ---------- HTTP ----------
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -192,6 +259,15 @@ const server = http.createServer(async (req, res) => {
     updater.serve(req, res, decodeURIComponent(url.pathname.slice(8)));
     return;
   }
+  // 高畫質觀看程式：給同群組的電腦下載
+  if (url.pathname === hq.VIEWER_PATH) {
+    if (!config.group || !safeEqual(req.headers['x-easy2link-token'], config.group.secret)) {
+      res.writeHead(401);
+      return res.end();
+    }
+    return hq.serveViewer(res);
+  }
+  if (url.pathname.startsWith('/files/')) return serveFiles(req, res, url).catch(() => res.destroy());
   if (url.pathname === '/vendor/qrcode.js') {
     try {
       res.writeHead(200, { 'content-type': MIME['.js'] });
@@ -229,7 +305,7 @@ const resolveSerial = (cfg, id) =>
     : resolveEmulator(cfg, id);
 
 /** 分享出去的電腦螢幕或視窗，在對方卡片上的樣子。 */
-const sharedDesktop = (id, name) => (!desktopAvailable() ? null : isAppId(id) ? appDevice(id, name) : desktopDevice());
+const sharedDesktop = (id, name) => (!desktopAvailable() ? null : isAppId(id) ? appDevice(id, name) : isMonitorId(id) ? monitorDevice(id, name) : desktopDevice());
 
 /** 建立訪客分享（分享連結），回傳要給對方的資訊（這台電腦的位址與 Nostr 公鑰）。 */
 function createGuest(m) {
@@ -277,7 +353,7 @@ async function hostsList(allowRelay, onPart = () => {}) {
     self.error = e.message;
   }
   // 電腦螢幕：自己群組都看得到；好友、訪客要另外分享（見 friendDevices 和 guest 的清單）
-  if (desktopAvailable()) self.devices.unshift(desktopDevice());
+  if (desktopAvailable()) self.devices.unshift(...(await desktopDevices()));
   if (!allowRelay) return [self];
   onPart([self]);
   const others = await Promise.all(
@@ -305,7 +381,7 @@ async function friendDevices(pub) {
   const all = await discover(config);
   return shares
     .map((s) => {
-      const d = s.device === DESKTOP_ID || isAppId(s.device) ? sharedDesktop(s.device, s.deviceName) : all.find((x) => x.id === s.device);
+      const d = s.device === DESKTOP_ID || isMonitorId(s.device) || isAppId(s.device) ? sharedDesktop(s.device, s.deviceName) : all.find((x) => x.id === s.device);
       return d ? { ...d, mode: s.mode, expires: s.expires } : null;
     })
     .filter(Boolean);
@@ -318,10 +394,12 @@ function groupInfo() {
 process.on('exit', () => hq.stopSunshine()); // Easy2Link 結束時一起關掉 Sunshine
 
 const wss = new WebSocketServer({ server, path: '/ws' });
+wss.on('error', () => {}); // 由下面的 server.on('error') 處理；沒有這行會直接當掉
 
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://x');
-  const local = isLocal(req.socket.remoteAddress);
+  if (foreignOrigin(req)) return ws.close(4003, 'origin');
+  const local = isLocalReq(req);
   const token = url.searchParams.get('token');
   const guestToken = url.searchParams.get('guest');
 
@@ -449,7 +527,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
           need('admin', 'member', 'guest');
           if (role === 'guest') {
             const devices =
-              guest.device === DESKTOP_ID || isAppId(guest.device)
+              guest.device === DESKTOP_ID || isMonitorId(guest.device) || isAppId(guest.device)
                 ? [sharedDesktop(guest.device, guest.deviceName)].filter(Boolean)
                 : (await discover(config)).filter((d) => d.id === guest.device);
             send({ type: 'hosts', hosts: [{ id: config.id, name: config.name, self: true, devices }] });
@@ -532,6 +610,59 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
         case 'windowList':
           need('admin', 'member');
           send({ type: 'windows', host: m.host || config.id, windows: await onHost(m, 'windows', () => listWindows(), (r) => r.windows) });
+          break;
+        // ---------- 視窗之間傳檔案 ----------
+        // 那台剪貼簿裡複製的檔案（畫面上按 Ctrl+C 之後問）
+        case 'fileClip':
+          need('admin', 'member');
+          send({ type: 'file-clip', host: m.host || config.id, clip: await onHost(m, 'file-clip', () => files.clipOffer(), (r) => r.clip) });
+          break;
+        case 'fileOffer':
+          need('admin', 'member');
+          send({ type: 'file-offer', files: files.offerList(m.offer) });
+          break;
+        // m.host 這台收檔案：m.offer＝向 m.from 那台拿；沒有 offer＝等觀看的那台上傳 m.files
+        case 'fileStart': {
+          need('admin', 'member');
+          const job = await onHost(
+            m,
+            'file-job',
+            async () => {
+              const serial = m.to === 'emu' ? await resolveEmulator(config, String(m.device)) : null;
+              if (!m.offer) return files.jobInfo(await files.createJob({ files: m.files, to: m.to, serial }));
+              const offer = String(m.offer);
+              if (!/^[0-9a-f]{24}$/.test(offer)) throw new Error('檔案編號不正確');
+              let peer = null;
+              let list;
+              if (m.from === config.id) list = files.offerList(offer);
+              else {
+                needGroup();
+                peer = directory.find(String(m.from || ''));
+                if (!peer) throw new Error(`「${config.name}」找不到來源電腦`);
+                list = (await peerRequest(peer, config.group.secret, { type: 'fileOffer', offer }, 'file-offer', 15000)).files;
+              }
+              const j = await files.createJob({ files: list, to: m.to, serial });
+              files.pull(j, offer, peer, config.group?.secret);
+              return files.jobInfo(j);
+            },
+            (r) => r.job,
+            40000,
+          );
+          send({ type: 'file-job', host: m.host || config.id, job });
+          break;
+        }
+        case 'fileJob':
+        case 'fileCancel':
+          need('admin', 'member');
+          send({
+            type: 'file-job',
+            host: m.host || config.id,
+            job: await onHost(m, 'file-job', () => {
+              const j = files.getJob(m.id);
+              if (m.type === 'fileCancel') files.cancel(j);
+              return files.jobInfo(j);
+            }, (r) => r.job),
+          });
           break;
         case 'monitorList':
           need('admin', 'member');
@@ -707,22 +838,23 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
           status('開始串流…');
           const wan = isTailscaleAddress(addr);
           if (wan) status(`透過 Tailscale 連線到「${who}」…`);
-          // 那台螢幕的解析度（0.9.31 以前的版本不會在 hq-state 回報，改問螢幕清單）
-          let remoteRes = st.width && st.height ? { w: Number(st.width), h: Number(st.height) } : null;
-          if (!remoteRes) {
-            try {
-              const mons = (await peerRequest(peer, secret, { type: 'monitorList' }, 'monitors', 8000)).monitors || [];
-              const p0 = mons.find((x) => x.primary) || mons[0];
-              if (p0?.width && p0?.height) remoteRes = { w: p0.width, h: p0.height };
-            } catch {}
-          }
+          // 那台的螢幕：有好幾個時，工具列可以切換；m.device（desktop:<編號>）＝一開始就看那個螢幕
+          let mons = [];
+          try {
+            mons = (await peerRequest(peer, secret, { type: 'monitorList' }, 'monitors', 8000)).monitors || [];
+          } catch {}
+          const main = mons.find((x) => x.primary) || mons[0];
+          const want = (isMonitorId(m.device) && mons.find((x) => x.id === m.device)) || main;
+          // 解析度、更新率：用要看的那個螢幕；問不到清單就用 hq-state 回報的主螢幕
+          const remoteRes = want?.width && want?.height ? { w: want.width, h: want.height } : st.width && st.height ? { w: Number(st.width), h: Number(st.height) } : null;
+          const remoteHz = Number(want && want !== main ? want.hz : st.hz || want?.hz) || 60;
           const r = await hq.moonlightStream(addr, status, embed, (cmd) => {
             if (cmd === 'SAS') {
               peerRequest(peer, secret, { type: 'hqSas', client }, 'hq-sas', 15000)
                 .then(() => console.log(`高畫質：已在「${who}」送出 Ctrl+Alt+Del`))
                 .catch((e) => console.log(`高畫質：Ctrl+Alt+Del 失敗：${e.message}`));
             }
-          }, { wan, remoteHz: Number(st.hz) || 60, remoteRes });
+          }, { wan, remoteHz, remoteRes, displays: mons.length, display: want?.index || 0 });
           send({ type: 'hq-started', name: who, via: wan ? 'tailscale' : 'lan', ...r });
           break;
         }
@@ -764,7 +896,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
             if (role === 'guest' && m.device !== guest.device) throw new Error('沒有權限');
             if (role === 'friend' && !friends.shares(friend.pub).some((s) => s.device === m.device)) throw new Error('沒有權限');
             if (isAppId(m.device)) throw new Error('視窗沒有縮圖');
-            data = m.device === DESKTOP_ID ? await desktopThumb() : await thumbnail(await resolveSerial(config, m.device));
+            data = m.device === DESKTOP_ID || isMonitorId(m.device) ? await desktopThumb(m.device) : await thumbnail(await resolveSerial(config, m.device));
           }
           send({ type: 'thumb', host: m.host, device: m.device, data });
           break;
@@ -934,8 +1066,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
           if (code.length !== 6) throw new Error('配對碼是 6 位數字');
           const candidates = directory.pairCandidates();
           if (m.address) {
-            const [h, p] = String(m.address).trim().split(':');
-            candidates.unshift({ id: 'manual', addresses: [h], port: Number(p) || 8780 });
+            candidates.unshift(manualPeer(String(m.address).trim(), 'manual'));
           }
           if (!candidates.length) throw new Error('區域網路上找不到其他已建立群組的電腦，請輸入那台電腦的位址');
           let joined = null;
@@ -1115,12 +1246,26 @@ const bridge = new NostrBridge(relayPool, {
     attachClient(sock, { local: false, role, guest, friend, allowRelay: !FRIEND_ROLES.includes(role), via: 'nostr' }),
 });
 
+// 埠不能用時換下一個，並記在設定檔（下次開機直接用，手機和其他電腦記的位址才不會一直變）。
+// EACCES：被 Windows 保留，馬上換；EADDRINUSE：可能是更新時舊的服務還沒關完，先等它幾秒。
+const listenPorts = [...new Set([config.port, ...PORTS])];
+let listenAt = 0;
+let listenWaits = 0;
+const listen = () => server.listen(listenPorts[listenAt], '0.0.0.0');
 server.on('error', (e) => {
+  const port = listenPorts[listenAt];
+  if (!server.listening && e.code === 'EADDRINUSE' && listenWaits++ < 5) return setTimeout(listen, 1000);
+  if (!server.listening && ['EACCES', 'EADDRINUSE'].includes(e.code) && ++listenAt < listenPorts.length) {
+    console.warn(`連接埠 ${port} 不能用（${e.code}），改用 ${listenPorts[listenAt]}`);
+    listenWaits = 0;
+    return listen();
+  }
   console.error('無法啟動伺服器:', e.message);
   process.exit(2);
 });
 
-server.listen(config.port, '0.0.0.0', () => {
+server.once('listening', () => {
+  if (listenPorts[listenAt] !== config.port) saveConfig({ port: listenPorts[listenAt] });
   directory.start();
   relayPool.start();
   friends.ensureIdentity();
@@ -1143,3 +1288,4 @@ server.listen(config.port, '0.0.0.0', () => {
   console.log(`網路身分: ${nostrPub}`);
   for (const a of shareAddresses()) console.log(`  http://${a}:${config.port}/`);
 });
+listen();

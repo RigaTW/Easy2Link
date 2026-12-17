@@ -23,6 +23,18 @@ import UIKit
       case "set":
         UserDefaults.standard.set(args?["value"] as? String, forKey: "emu_remote." + key)
         result(nil)
+      case "appVersion":
+        let info = Bundle.main.infoDictionary
+        result([
+          "versionName": info?["CFBundleShortVersionString"] as? String ?? "",
+          "versionCode": Int(info?["CFBundleVersion"] as? String ?? "") ?? 0,
+        ])
+      case "openUrl":
+        guard let s = args?["url"] as? String, s.hasPrefix("https://"), let url = URL(string: s) else {
+          result(false)
+          return
+        }
+        UIApplication.shared.open(url) { ok in result(ok) }
       case "keepScreenOn":
         // 觀看畫面時螢幕不要自己關掉
         UIApplication.shared.isIdleTimerDisabled = (args?["on"] as? Bool) ?? false

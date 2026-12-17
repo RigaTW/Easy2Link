@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -20,15 +21,20 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     /** 從通知點進來時，要打開的模擬器（交給 Flutter 讀取一次）。 */
     private var launchAlert: Map<String, String>? = null
+    private var native: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 系統重建畫面、從「最近使用」回來時會再給一次舊的 intent，那不是使用者剛點的通知
+        val fromHistory = ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (savedInstanceState == null && !fromHistory) takeAlertFrom(intent)
         super.onCreate(savedInstanceState)
-        takeAlertFrom(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         takeAlertFrom(intent)
+        // App 已經開著：馬上告訴 Flutter，不靠「回到前景」的事件（App 在最前面時不一定會有）
+        if (launchAlert != null) native?.invokeMethod("alertTapped", null)
     }
 
     private fun takeAlertFrom(i: Intent?) {
@@ -37,8 +43,29 @@ class MainActivity : FlutterActivity() {
             "host" to host,
             "device" to (i.getStringExtra("alertDevice") ?: ""),
             "name" to (i.getStringExtra("alertName") ?: ""),
+            "hostName" to (i.getStringExtra("alertHostName") ?: ""),
+            "text" to (i.getStringExtra("alertText") ?: ""),
+            "error" to (i.getStringExtra("alertError") ?: ""),
+            "kind" to (i.getStringExtra("alertKind") ?: ""),
+            "t" to i.getLongExtra("alertTime", 0).toString(),
         )
         i.removeExtra("alertHost")
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        native = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    /** 系統的通知設定：鈴聲、震動、各類通知分開開關。 */
+    private fun openNotifSettings() {
+        startActivity(
+            if (Build.VERSION.SDK_INT >= 26) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+            },
+        )
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -52,6 +79,16 @@ class MainActivity : FlutterActivity() {
                     val ok = prefs.edit().putString(call.argument<String>("key"), call.argument<String>("value")).commit()
                     if (ok) result.success(null) else result.error("write", "設定寫入失敗", null)
                 }
+                "openUrl" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    try {
+                        require(url.startsWith("https://"))
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
                 "keepScreenOn" -> {
                     // 觀看畫面時螢幕不要自己關掉
                     if (call.argument<Boolean>("on") == true) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -61,7 +98,9 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "emu_remote/native").setMethodCallHandler { call, result ->
+        val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "emu_remote/native")
+        native = ch
+        ch.setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
                     "appVersion" -> {
@@ -94,16 +133,27 @@ class MainActivity : FlutterActivity() {
                             mapOf(
                                 "on" to AlertService.enabled(this),
                                 "running" to AlertService.running,
-                                "notifAllowed" to (Build.VERSION.SDK_INT < 33 ||
-                                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED),
+                                "notifAllowed" to NotificationManagerCompat.from(this).areNotificationsEnabled(),
                                 "batteryFree" to pm.isIgnoringBatteryOptimizations(packageName),
                             ),
                         )
                     }
                     "askNotifPermission" -> {
-                        if (Build.VERSION.SDK_INT >= 33) {
+                        // 還沒問過就跳出詢問；拒絕過兩次系統不會再問，只能到設定頁打開
+                        val asked = prefs.getString("notifAsked", null) == "1"
+                        val canAsk = Build.VERSION.SDK_INT >= 33 &&
+                            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                            (!asked || ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.POST_NOTIFICATIONS))
+                        if (canAsk) {
+                            prefs.edit().putString("notifAsked", "1").commit()
                             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
+                        } else {
+                            openNotifSettings()
                         }
+                        result.success(null)
+                    }
+                    "openNotifSettings" -> {
+                        openNotifSettings()
                         result.success(null)
                     }
                     "askBatteryFree" -> {

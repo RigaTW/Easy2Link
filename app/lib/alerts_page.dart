@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -9,23 +10,42 @@ import 'store.dart';
 import 'theme.dart';
 import 'viewer_page.dart';
 
-const _okKinds = {'recovered', 'relaunched', 'test'};
+const okAlertKinds = {'recovered', 'relaunched', 'test'};
 
-/// 掛機通知：開關手機通知，看群組裡所有電腦的通知紀錄，直接觀看或重開。
+/// 「通知」分頁：群組裡所有電腦的通知紀錄，點一則可以看內容、直接觀看或重開。
 class AlertsPage extends StatefulWidget {
-  const AlertsPage({super.key, this.focus});
+  const AlertsPage({super.key, required this.active, required this.onOpenSettings, required this.onScan});
 
-  /// 從通知點進來：{host, device, name}
-  final Map<String, String>? focus;
+  /// 目前正顯示這一頁（切過來時重新讀取）
+  final bool active;
+  final VoidCallback onOpenSettings, onScan;
 
   @override
   State<AlertsPage> createState() => _AlertsPageState();
 }
 
+Future<T> _withClient<T>(Future<T> Function(AgentClient c) f) async {
+  final c = AgentClient(store.member!);
+  try {
+    await c.connect();
+    return await f(c);
+  } finally {
+    c.close();
+  }
+}
+
+String _time(int t) {
+  final d = DateTime.fromMillisecondsSinceEpoch(t);
+  final now = DateTime.now();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final hm = '${two(d.hour)}:${two(d.minute)}';
+  return d.year == now.year && d.month == now.month && d.day == now.day ? hm : '${d.month}/${d.day} $hm';
+}
+
 class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
   AlertsState? _state;
   List<Map<String, dynamic>> _alerts = [];
-  bool _loading = true;
+  bool _loading = false;
   String? _error;
 
   @override
@@ -33,9 +53,14 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _refreshState();
-    _load();
-    if (widget.focus != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _actions(widget.focus!['host']!, widget.focus!['device']!, widget.focus!['name'] ?? ''));
+  }
+
+  @override
+  void didUpdateWidget(AlertsPage old) {
+    super.didUpdateWidget(old);
+    if (widget.active && !old.active) {
+      _refreshState();
+      _load();
     }
   }
 
@@ -48,7 +73,9 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
   // 從系統設定（通知權限、省電）回來時更新狀態
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.resumed) _refreshState();
+    if (s != AppLifecycleState.resumed) return;
+    _refreshState();
+    if (widget.active) _load();
   }
 
   Future<void> _refreshState() async {
@@ -56,17 +83,8 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
     if (mounted) setState(() => _state = s);
   }
 
-  Future<T> _withClient<T>(Future<T> Function(AgentClient c) f) async {
-    final c = AgentClient(store.member!);
-    try {
-      await c.connect();
-      return await f(c);
-    } finally {
-      c.close();
-    }
-  }
-
   Future<void> _load() async {
+    if (store.member == null || _loading) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -82,28 +100,6 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
   }
 
   void _snack(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
-
-  Future<void> _toggle(bool on) async {
-    if (on) {
-      final s = await Native.alertsState();
-      if (!s.notifAllowed) await Native.askNotifPermission();
-      await Native.alertsStart();
-    } else {
-      await Native.alertsStop();
-    }
-    await Future.delayed(const Duration(milliseconds: 400));
-    _refreshState();
-  }
-
-  Future<void> _test() async {
-    try {
-      await _withClient((c) => c.alertTest());
-      _snack('已送出測試通知，幾秒內手機應該會跳出通知');
-      Future.delayed(const Duration(seconds: 3), _load);
-    } catch (e) {
-      _snack('失敗：$e');
-    }
-  }
 
   Future<void> _clear() async {
     final ok = await showDialog<bool>(
@@ -127,94 +123,41 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _actions(String host, String device, String name) async {
-    if (device.isEmpty) return;
-    final v = await showModalBottomSheet<String>(
-      context: context,
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700))),
-          ListTile(leading: const Icon(Icons.play_arrow_outlined), title: const Text('觀看'), onTap: () => Navigator.pop(c, 'watch')),
-          ListTile(leading: const Icon(Icons.sports_esports_outlined), title: const Text('啟動遊戲'), onTap: () => Navigator.pop(c, 'game')),
-          ListTile(leading: const Icon(Icons.power_settings_new), title: const Text('開機'), onTap: () => Navigator.pop(c, 'on')),
-          ListTile(leading: const Icon(Icons.restart_alt), title: const Text('重新啟動模擬器'), onTap: () => Navigator.pop(c, 'restart')),
-        ]),
-      ),
-    );
-    if (v == null || !mounted) return;
-    if (v == 'watch') {
-      await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => ViewerPage(endpoint: store.member!, hostId: host, deviceId: device, deviceName: name, hostName: ''),
-      ));
-      return;
-    }
-    final label = {'game': '啟動遊戲', 'on': '開機', 'restart': '重新啟動'}[v]!;
-    _snack('$label中…');
-    try {
-      await _withClient((c) async {
-        if (v == 'game') {
-          await c.launchGame(host, device);
-        } else {
-          await c.setPower(host, device, true, restart: v == 'restart');
-        }
-      });
-      _snack('$label：已送出');
-    } catch (e) {
-      _snack('$label失敗：$e');
-    }
-  }
-
-  String _time(int t) {
-    final d = DateTime.fromMillisecondsSinceEpoch(t);
-    final now = DateTime.now();
-    String two(int n) => n.toString().padLeft(2, '0');
-    final hm = '${two(d.hour)}:${two(d.minute)}';
-    return d.year == now.year && d.month == now.month && d.day == now.day ? hm : '${d.month}/${d.day} $hm';
-  }
-
-  Widget _setup(Palette p) {
+  /// 收不到通知的原因，只在有問題時顯示
+  Widget? _notice(Palette p) {
     if (Platform.isIOS) {
-      // iOS 不允許 App 在背景一直連線，Android 的背景通知服務在這裡沒辦法用
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-        child: Text('iPhone 目前還收不到背景通知（iOS 不允許 App 在背景一直連線）。\nApp 開著時，下面會顯示群組裡所有電腦的通知紀錄；推播通知之後會加上。',
-            style: TextStyle(color: p.text2, fontSize: 13)),
-      );
+      return _warn(p, 'iPhone 還收不到背景通知，App 開著時可以在這裡看紀錄', null, null);
     }
     final s = _state;
-    final on = s?.on ?? false;
-    final rows = <Widget>[
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('在這支手機接收掛機通知'),
-        subtitle: Text('模擬器被關掉、遊戲掉回桌面、畫面停住時通知你', style: TextStyle(color: p.text2, fontSize: 12)),
-        value: on,
-        onChanged: s == null ? null : _toggle,
-      ),
-    ];
-    if (on && s != null && !s.notifAllowed) {
-      rows.add(_warn(p, '通知權限沒有開，收不到通知', '允許', Native.askNotifPermission));
-    }
-    if (on && s != null && !s.batteryFree) {
-      rows.add(_warn(p, '手機省電時可能會切斷背景連線，建議設為「不限制」', '設定', Native.askBatteryFree));
-    }
-    if (on) {
-      rows.add(Padding(
-        padding: const EdgeInsets.only(bottom: 4),
-        child: Text('要監控哪個模擬器：在清單長按模擬器 →「掛機監控」。', style: TextStyle(color: p.text3, fontSize: 12)),
-      ));
-      rows.add(Align(alignment: Alignment.centerLeft, child: OutlinedButton(onPressed: _test, child: const Text('送出測試通知'))));
-    }
-    return Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows));
+    if (s == null) return null;
+    if (!s.on) return _warn(p, '這支手機沒有開啟掛機通知', '去開啟', widget.onOpenSettings);
+    if (!s.notifAllowed) return _warn(p, '通知權限沒有開，收不到通知', '打開', Native.askNotifPermission);
+    if (!s.batteryFree) return _warn(p, '手機省電時可能會中斷通知', '設定', Native.askBatteryFree);
+    return null;
   }
 
-  Widget _warn(Palette p, String text, String btn, VoidCallback onTap) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+  Widget _warn(Palette p, String text, String? btn, VoidCallback? onTap) => Container(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+        constraints: const BoxConstraints(minHeight: 52),
+        decoration: BoxDecoration(color: p.warn.withValues(alpha: .1), borderRadius: BorderRadius.circular(12)),
         child: Row(children: [
-          Icon(Icons.warning_amber_rounded, color: p.warn, size: 18),
-          const SizedBox(width: 8),
-          Expanded(child: Text(text, style: TextStyle(color: p.text, fontSize: 13))),
-          TextButton(onPressed: onTap, child: Text(btn)),
+          Icon(Icons.warning_amber_rounded, color: p.warn, size: 20),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: TextStyle(color: p.text, fontSize: 13.5))),
+          if (btn != null) TextButton(onPressed: onTap, child: Text(btn)),
+        ]),
+      );
+
+  Widget _blank(Palette p, String title, String body, {Widget? action}) => Padding(
+        padding: const EdgeInsets.fromLTRB(40, 72, 40, 24),
+        child: Column(children: [
+          Icon(Icons.notifications_none, size: 40, color: p.text3),
+          const SizedBox(height: 14),
+          Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.text)),
+          const SizedBox(height: 6),
+          Text(body, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, height: 1.5, color: p.text2)),
+          if (action != null) ...[const SizedBox(height: 16), action],
         ]),
       );
 
@@ -222,32 +165,171 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final err = Theme.of(context).colorScheme.error;
-    return Scaffold(
-      appBar: AppBar(title: const Text('掛機通知'), actions: [
-        if (_alerts.isNotEmpty) IconButton(onPressed: _clear, icon: const Icon(Icons.delete_sweep_outlined), tooltip: '清除紀錄'),
-        IconButton(onPressed: _load, icon: const Icon(Icons.refresh), tooltip: '重新整理'),
-      ]),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(children: [
-          _setup(p),
-          Container(height: 1, color: p.line),
-          SizedBox(height: 2, child: _loading ? const LinearProgressIndicator(minHeight: 2) : null),
-          if (_error != null) Padding(padding: const EdgeInsets.all(16), child: Text(_error!, style: TextStyle(color: err))),
-          if (!_loading && _error == null && _alerts.isEmpty)
-            Padding(padding: const EdgeInsets.all(24), child: Text('還沒有通知', textAlign: TextAlign.center, style: TextStyle(color: p.text3))),
-          for (final a in _alerts)
-            ListTile(
-              leading: Icon(
-                _okKinds.contains(a['kind']) ? Icons.check_circle_outline : Icons.error_outline,
-                color: _okKinds.contains(a['kind']) ? p.live : err,
+    final bound = store.member != null;
+    final notice = bound ? _notice(p) : null;
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 4, 8),
+        child: Row(children: [
+          Expanded(child: Text('通知', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: p.text))),
+          if (_alerts.isNotEmpty) IconButton(onPressed: _clear, icon: const Icon(Icons.delete_sweep_outlined), tooltip: '清除紀錄', color: p.text),
+          const SizedBox(height: 48),
+        ]),
+      ),
+      SizedBox(height: 2, child: _loading ? const LinearProgressIndicator(minHeight: 2) : null),
+      Expanded(
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(top: 8, bottom: 24), children: [
+            if (notice != null) notice,
+            if (!bound)
+              _blank(p, '還沒有綁定電腦', '綁定後，模擬器出狀況時會通知你。', action: FilledButton(onPressed: widget.onScan, child: const Text('掃描 QR Code')))
+            else if (_error != null)
+              _blank(p, '讀不到通知紀錄', _error!, action: OutlinedButton(onPressed: _load, child: const Text('重試')))
+            else if (!_loading && _alerts.isEmpty)
+              _blank(p, '目前沒有通知', '在「裝置」按模擬器右邊的 ⋮，選「掛機監控」，出狀況時就會通知你。'),
+            for (final a in _alerts)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                leading: Icon(
+                  okAlertKinds.contains(a['kind']) ? Icons.check_circle_outline : Icons.error_outline,
+                  color: okAlertKinds.contains(a['kind']) ? p.live : err,
+                ),
+                title: Text('${a['name'] ?? ''}：${a['text'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: p.text)),
+                subtitle: Text([a['hostName'], a['error']].where((x) => x != null && '$x'.isNotEmpty).join('，'),
+                    maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text2, fontSize: 12.5)),
+                trailing: Text(_time((a['t'] as num?)?.toInt() ?? 0), style: TextStyle(fontSize: 12.5, color: p.text3)),
+                onTap: () => showAlertSheet(context, a.map((k, v) => MapEntry(k, '${v ?? ''}'))),
               ),
-              title: Text('${a['name'] ?? ''}：${a['text'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis),
-              subtitle: Text([_time((a['t'] as num?)?.toInt() ?? 0), a['hostName'], a['error']].where((x) => x != null && '$x'.isNotEmpty).join(' · '),
-                  style: TextStyle(color: p.text3, fontSize: 12)),
-              onTap: () => _actions('${a['host'] ?? ''}', '${a['device'] ?? ''}', '${a['name'] ?? ''}'),
+          ]),
+        ),
+      ),
+    ]);
+  }
+}
+
+/// 一則通知的內容：發生什麼事、那台模擬器現在的畫面，以及可以馬上做的事。
+/// 從手機通知點進來、在紀錄裡點一則，都是用這個。
+Future<void> showAlertSheet(BuildContext context, Map<String, String> a) async {
+  final nav = Navigator.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  final host = a['host'] ?? '', device = a['device'] ?? '', name = a['name'] ?? '';
+  final v = await showModalBottomSheet<String>(context: context, isScrollControlled: true, builder: (_) => _AlertSheet(a));
+  if (v == null) return;
+  if (v == 'watch') {
+    await nav.push(MaterialPageRoute(
+      builder: (_) => ViewerPage(endpoint: store.member!, hostId: host, deviceId: device, deviceName: name, hostName: a['hostName'] ?? ''),
+    ));
+    return;
+  }
+  void snack(String t) => messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(t)));
+  final label = {'game': '啟動遊戲', 'on': '開機', 'restart': '重新啟動'}[v]!;
+  snack('$label中…');
+  try {
+    await _withClient((c) => v == 'game' ? c.launchGame(host, device) : c.setPower(host, device, true, restart: v == 'restart'));
+    snack('$label：已送出');
+  } catch (e) {
+    snack('$label失敗：$e');
+  }
+}
+
+class _AlertSheet extends StatefulWidget {
+  const _AlertSheet(this.a);
+  final Map<String, String> a;
+
+  @override
+  State<_AlertSheet> createState() => _AlertSheetState();
+}
+
+class _AlertSheetState extends State<_AlertSheet> {
+  Uint8List? _img;
+  bool _loading = false;
+  late final String _device = widget.a['device'] ?? '';
+
+  @override
+  void initState() {
+    super.initState();
+    if (_device.isNotEmpty) _thumb();
+  }
+
+  Future<void> _thumb() async {
+    _loading = true;
+    try {
+      final d = await _withClient((c) => c.thumb(widget.a['host'] ?? '', _device));
+      if (mounted && d != null) setState(() => _img = base64Decode(d));
+    } catch (_) {
+      // 模擬器關著就沒有畫面
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final a = widget.a;
+    final kind = a['kind'] ?? '';
+    final test = _device.isEmpty;
+    final ok = okAlertKinds.contains(kind) || kind.isEmpty;
+    final t = int.tryParse(a['t'] ?? '') ?? 0;
+    final where = [if ((a['hostName'] ?? '').isNotEmpty) a['hostName']!, if (t > 0) _time(t)].join('，');
+    Widget act(IconData i, String label, String v) =>
+        ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20), leading: Icon(i), title: Text(label), onTap: () => Navigator.pop(context, v));
+    return SafeArea(
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(ok ? Icons.check_circle : Icons.error, size: 24, color: ok ? p.live : Theme.of(context).colorScheme.error),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(test ? '測試成功' : a['name'] ?? '', style: TextStyle(fontSize: 19, height: 1.25, fontWeight: FontWeight.w700, color: p.text)),
+                  const SizedBox(height: 4),
+                  Text(test ? '這支手機收得到通知，點了也打得開。' : a['text'] ?? '', style: TextStyle(fontSize: 15, color: p.text)),
+                  if ((a['error'] ?? '').isNotEmpty) Text(a['error']!, style: TextStyle(fontSize: 13, color: p.text2)),
+                  const SizedBox(height: 4),
+                  Text(where, style: TextStyle(fontSize: 13, color: p.text2)),
+                ]),
+              ),
+            ]),
+          ),
+          if (!test) ...[
+            if (_img != null || _loading)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: ColoredBox(
+                      color: p.thumb,
+                      child: _img != null ? Image.memory(_img!, fit: BoxFit.contain) : const Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))),
+                    ),
+                  ),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                onPressed: () => Navigator.pop(context, 'watch'),
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('觀看'),
+              ),
             ),
-          const SizedBox(height: 24),
+            act(Icons.sports_esports_outlined, '啟動遊戲', 'game'),
+            act(Icons.power_settings_new, '開機', 'on'),
+            act(Icons.restart_alt, '重新啟動模擬器', 'restart'),
+          ] else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: FilledButton(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)), onPressed: () => Navigator.pop(context), child: const Text('好')),
+            ),
+          const SizedBox(height: 8),
         ]),
       ),
     );
@@ -358,7 +440,7 @@ Future<void> showMonitorDialog(BuildContext context, EmuHost h, EmuDevice d) asy
                 ? '已開啟監控（目前不在遊戲畫面，只會通知模擬器關掉或畫面停住）'
                 : st.on
                     ? '已開啟監控：${r['pkg']}'
-                    : '已開啟監控。記得在選單「掛機通知」打開手機通知'),
+                    : '已開啟監控。記得到「設定」打開「接收掛機通知」'),
       ));
     } finally {
       c.close();

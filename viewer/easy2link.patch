@@ -596,10 +596,10 @@ index 6d143af..c264dcd 100644
      absoluteTouchMode = settings.value(SER_ABSTOUCHMODE, true).toBool();
 diff --git a/app/streaming/e2ltoolbar.cpp b/app/streaming/e2ltoolbar.cpp
 new file mode 100644
-index 0000000..8621fbe
+index 0000000..2ee60f5
 --- /dev/null
 +++ b/app/streaming/e2ltoolbar.cpp
-@@ -0,0 +1,672 @@
+@@ -0,0 +1,701 @@
 +#include "e2ltoolbar.h"
 +
 +#include "SDL_compat.h"
@@ -701,6 +701,7 @@ index 0000000..8621fbe
 +    { E2LToolbar::ActionMouseMode, L"", L"遠端桌面滑鼠", L"遊戲滑鼠" },
 +    { E2LToolbar::ActionCursor, L"", L"顯示游標", L"隱藏游標" },
 +    { E2LToolbar::ActionFullScreen, L"", L"全螢幕", L"全螢幕" },
++    { E2LToolbar::ActionDisplay, L"\uE7F4", L"看螢幕 2", L"看螢幕 2" },   // 文字見 displayLabel()
 +    { E2LToolbar::ActionStats, L"", L"畫質資訊", L"簡易資訊" },   // 第三種文字見 statsLabel()
 +    { E2LToolbar::ActionCtrlAltDel, L"\uE72E", L"Ctrl+Alt+Del", L"Ctrl+Alt+Del" },
 +    { E2LToolbar::ActionMinimize, L"", L"縮小", L"縮小" },
@@ -709,6 +710,12 @@ index 0000000..8621fbe
 +const int kButtonTotal = sizeof(kButtons) / sizeof(kButtons[0]);
 +
 +const wchar_t* kClassName = L"Easy2LinkStreamToolbar";
++
++// 切換螢幕按鈕：文字寫的是「按下去會看哪個螢幕」
++void displayLabel(wchar_t (&out)[16], int display, int displays)
++{
++    swprintf_s(out, L"看螢幕 %d", (display + 1) % (displays > 0 ? displays : 1) + 1);
++}
 +
 +// 畫質資訊按鈕：關 → 詳細 → 簡易 → 關，文字寫的是「按下去會變成什麼」
 +const wchar_t* statsLabel(int mode)
@@ -908,6 +915,21 @@ index 0000000..8621fbe
 +    stop();
 +}
 +
++void E2LToolbar::readDisplays()
++{
++    auto num = [](const wchar_t* name, int fallback) {
++        wchar_t buf[8] = {};
++        DWORD n = GetEnvironmentVariableW(name, buf, 8);
++        return n > 0 && n < 8 ? _wtoi(buf) : fallback;
++    };
++    // Sunshine 的快捷鍵是 F1～F12，最多 12 個螢幕
++    int count = num(L"E2L_DISPLAYS", 1);
++    count = count < 1 ? 1 : count > 12 ? 12 : count;
++    int first = num(L"E2L_DISPLAY", 0);
++    displays = count;
++    display = first >= 0 && first < count ? first : 0;
++}
++
 +void E2LToolbar::start(void* streamWindow, const wchar_t* title)
 +{
 +    stop();
@@ -1025,6 +1047,9 @@ index 0000000..8621fbe
 +    m_ButtonCount = 0;
 +    for (int i = 0; i < kButtonTotal; i++) {
 +        const ButtonInfo& b = kButtons[i];
++        if (b.action == ActionDisplay && displays < 2) {
++            continue;
++        }
 +        // 寬度用兩種文字裡比較長的，切換時不會跳動
 +        SIZE a = {}, c = {};
 +        GetTextExtentPoint32W(dc, b.label, (int)wcslen(b.label), &a);
@@ -1037,6 +1062,7 @@ index 0000000..8621fbe
 +        int w = s(10) + s(20) + s(6) + (a.cx > c.cx ? a.cx : c.cx) + s(12);
 +        Button& btn = m_Buttons[m_ButtonCount++];
 +        btn.action = b.action;
++        btn.info = i;
 +        btn.left = x;
 +        btn.top = pad;
 +        btn.right = x + w;
@@ -1148,8 +1174,9 @@ index 0000000..8621fbe
 +    }
 +
 +    for (int i = 0; i < m_ButtonCount; i++) {
-+        const ButtonInfo& info = kButtons[i];
 +        const Button& btn = m_Buttons[i];
++        const ButtonInfo& info = kButtons[btn.info];
++        wchar_t displayText[16];
 +
 +        bool on = true;
 +        bool highlight = false; // 開著時用強調色底
@@ -1160,6 +1187,7 @@ index 0000000..8621fbe
 +        case ActionCursor: on = cursorShown; toggle = true; break;
 +        case ActionFullScreen: on = fullScreen; toggle = true; highlight = on; break;
 +        case ActionStats: highlight = statsMode != 0; label = statsLabel(statsMode); break;
++        case ActionDisplay: displayLabel(displayText, display, displays); label = displayText; break;
 +        default: break;
 +        }
 +        if (toggle && !on) {
@@ -1270,14 +1298,15 @@ index 0000000..8621fbe
 +E2LToolbar::~E2LToolbar() {}
 +void E2LToolbar::start(void*, const wchar_t*) {}
 +void E2LToolbar::stop() {}
++void E2LToolbar::readDisplays() {}
 +
 +#endif
 diff --git a/app/streaming/e2ltoolbar.h b/app/streaming/e2ltoolbar.h
 new file mode 100644
-index 0000000..06c995d
+index 0000000..c9dac59
 --- /dev/null
 +++ b/app/streaming/e2ltoolbar.h
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,99 @@
 +#pragma once
 +
 +// Easy2Link：串流畫面上方的浮動工具列（只在 Windows）。
@@ -1317,6 +1346,8 @@ index 0000000..06c995d
 +        ActionCtrlAltDel,     // 請那台電腦送 Ctrl+Alt+Del（Sunshine 送不出來，由那台的 Easy2Link 處理）
 +        ActionMinimize,       // 縮小
 +        ActionDisconnect,     // 結束串流
++        ActionDisplay,        // 看那台電腦的下一個螢幕（有好幾個螢幕時才有）
++        ActionDisplayStart,   // 不是按鈕：剛連上時切到指定的螢幕
 +    };
 +
 +    // 主迴圈更新的狀態（工具列用來顯示按鈕目前的樣子）
@@ -1324,6 +1355,11 @@ index 0000000..06c995d
 +    std::atomic<bool> cursorShown { true };
 +    std::atomic<bool> fullScreen { false };
 +    std::atomic<int> statsMode { 0 };     // 0 關、1 詳細、2 簡易
++
++    // 那台電腦有幾個螢幕、目前看第幾個（0 起算），由環境變數 E2L_DISPLAYS、E2L_DISPLAY 帶進來
++    std::atomic<int> displays { 1 };
++    std::atomic<int> display { 0 };
++    void readDisplays();
 +
 +    E2LToolbar() = default;
 +    ~E2LToolbar();
@@ -1343,6 +1379,7 @@ index 0000000..06c995d
 +
 +    struct Button {
 +        int action;
++        int info;             // kButtons 的第幾個
 +        int left, top, right, bottom;
 +    };
 +
@@ -1350,7 +1387,7 @@ index 0000000..06c995d
 +    std::atomic<void*> m_Hwnd { nullptr };
 +    void* m_Stream = nullptr;
 +    wchar_t m_Title[128] = {};
-+    Button m_Buttons[8] = {};
++    Button m_Buttons[10] = {};
 +    int m_ButtonCount = 0;
 +    int m_Hover = -1;
 +    int m_Pressed = -1;
@@ -1400,7 +1437,7 @@ index 151c69c..d75247e 100644
  
      void setCaptureActive(bool active);
 diff --git a/app/streaming/input/keyboard.cpp b/app/streaming/input/keyboard.cpp
-index 29e218d..737753c 100644
+index 29e218d..67d0766 100644
 --- a/app/streaming/input/keyboard.cpp
 +++ b/app/streaming/input/keyboard.cpp
 @@ -1,4 +1,5 @@
@@ -1409,12 +1446,31 @@ index 29e218d..737753c 100644
  
  #include <Limelight.h>
  #include "SDL_compat.h"
-@@ -22,6 +23,41 @@
+@@ -22,6 +23,71 @@
  #define GET_KEYPRESS_EXTENDED_MODIFIER(x) ((char)(((x) >> 16) & 0xFF))
  #define GET_KEYPRESS_FLAGS(x) ((char)(((x) >> 24) & 0xFF))
  
++// Sunshine 內建的快捷鍵 Ctrl+Alt+Shift+F1～F12：改看第幾個螢幕（不用重新連線）。
++// F 鍵會被 Sunshine 攔下來，不會送到那台電腦的程式。
++static void sendDisplaySwitch(int display)
++{
++    const short keys[] = { 0xA2, 0xA4, 0xA0 };  // 左 Ctrl、左 Alt、左 Shift
++    const char mods[] = { MODIFIER_CTRL, MODIFIER_CTRL | MODIFIER_ALT, MODIFIER_CTRL | MODIFIER_ALT | MODIFIER_SHIFT };
++    for (int i = 0; i < 3; i++) {
++        LiSendKeyboardEvent2((short)(0x8000 | keys[i]), KEY_ACTION_DOWN, mods[i], 0);
++    }
++    const short fkey = (short)(0x8000 | (0x70 + display));
++    LiSendKeyboardEvent2(fkey, KEY_ACTION_DOWN, mods[2], 0);
++    LiSendKeyboardEvent2(fkey, KEY_ACTION_UP, mods[2], 0);
++    for (int i = 2; i >= 0; i--) {
++        LiSendKeyboardEvent2((short)(0x8000 | keys[i]), KEY_ACTION_UP, i > 0 ? mods[i - 1] : 0, 0);
++    }
++    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Easy2Link: switch to display %d", display + 1);
++}
++
 +void SdlInputHandler::runToolbarAction(int action)
 +{
++    E2LToolbar& bar = Session::get()->toolbar();
 +    switch (action) {
 +    case E2LToolbar::ActionMouseMode: performSpecialKeyCombo(KeyComboToggleMouseMode); break;
 +    case E2LToolbar::ActionCursor:
@@ -1441,6 +1497,17 @@ index 29e218d..737753c 100644
 +        }
 +        break;
 +    }
++    case E2LToolbar::ActionDisplay:
++        if (bar.displays > 1) {
++            raiseAllKeys();
++            bar.display = (bar.display + 1) % bar.displays;
++            sendDisplaySwitch(bar.display);
++        }
++        break;
++    case E2LToolbar::ActionDisplayStart:
++        raiseAllKeys();
++        sendDisplaySwitch(bar.display);
++        break;
 +    case E2LToolbar::ActionCtrlAltDel: E2LEmbed::notifyHost("E2L:SAS"); break;
 +    case E2LToolbar::ActionMinimize: performSpecialKeyCombo(KeyComboToggleMinimize); break;
 +    case E2LToolbar::ActionDisconnect: performSpecialKeyCombo(KeyComboQuit); break;
@@ -1451,7 +1518,7 @@ index 29e218d..737753c 100644
  void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
  {
      switch (combo) {
-@@ -98,6 +134,9 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
+@@ -98,6 +164,9 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
      case KeyComboToggleMinimize:
          SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                      "Detected minimize combo");
@@ -1462,7 +1529,7 @@ index 29e218d..737753c 100644
          break;
  
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59..8dee272 100644
+index 40c1e59..67acaaa 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -6,6 +6,7 @@
@@ -1523,7 +1590,7 @@ index 40c1e59..8dee272 100644
  #endif
  
      m_Window = SDL_CreateWindow(windowName.c_str(),
-@@ -1903,6 +1929,23 @@ void Session::exec()
+@@ -1903,6 +1929,37 @@ void Session::exec()
      // for if/when we enter full-screen mode.
      updateOptimalWindowDisplayMode();
  
@@ -1539,15 +1606,29 @@ index 40c1e59..8dee272 100644
 +                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Embedded in Easy2Link window");
 +            }
 +            syncToolbar();
++            m_Toolbar.readDisplays();
 +            m_Toolbar.start((void*)wmInfo.info.win.window, (const wchar_t*)m_Computer->name.utf16());
 +        }
 +    }
 +#endif
 +
++    // Easy2Link：要看的不是第一個螢幕。Sunshine 一律從第一個開始，等它開始擷取後再切過去
++    SDL_TimerID displayTimer = 0;
++    if (m_Toolbar.display > 0) {
++        displayTimer = SDL_AddTimer(1500, [](Uint32, void*) -> Uint32 {
++            SDL_Event ev = {};
++            ev.type = SDL_USEREVENT;
++            ev.user.code = SDL_CODE_E2L_TOOLBAR_ACTION;
++            ev.user.data1 = (void*)(intptr_t)E2LToolbar::ActionDisplayStart;
++            SDL_PushEvent(&ev);
++            return 0;
++        }, nullptr);
++    }
++
      // Enter full screen if requested
      if (m_IsFullScreen) {
          SDL_SetWindowFullscreen(m_Window, m_FullScreenFlag);
-@@ -1995,6 +2038,10 @@ void Session::exec()
+@@ -1995,6 +2052,10 @@ void Session::exec()
              continue;
          }
  #endif
@@ -1558,7 +1639,7 @@ index 40c1e59..8dee272 100644
          switch (event.type) {
          case SDL_QUIT:
              SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-@@ -2003,6 +2050,10 @@ void Session::exec()
+@@ -2003,6 +2064,10 @@ void Session::exec()
  
          case SDL_USEREVENT:
              switch (event.user.code) {
@@ -1569,7 +1650,7 @@ index 40c1e59..8dee272 100644
              case SDL_CODE_FRAME_READY:
                  if (m_VideoDecoder != nullptr) {
                      m_VideoDecoder->renderFrameOnMainThread();
-@@ -2252,6 +2303,9 @@ void Session::exec()
+@@ -2252,6 +2317,9 @@ void Session::exec()
              break;
          case SDL_MOUSEBUTTONDOWN:
          case SDL_MOUSEBUTTONUP:
@@ -1579,17 +1660,20 @@ index 40c1e59..8dee272 100644
              presence.runCallbacks();
              m_InputHandler->handleMouseButtonEvent(&event.button);
              break;
-@@ -2311,6 +2365,8 @@ DispatchDeferredCleanup:
+@@ -2311,6 +2379,11 @@ DispatchDeferredCleanup:
      // Switch back to synchronous logging mode
      StreamUtils::exitAsyncLoggingMode();
  
++    if (displayTimer != 0) {
++        SDL_RemoveTimer(displayTimer);
++    }
 +    m_Toolbar.stop();
 +
      // Uncapture the mouse and hide the window immediately,
      // so we can return to the Qt GUI ASAP.
      m_InputHandler->setCaptureActive(false);
 diff --git a/app/streaming/session.h b/app/streaming/session.h
-index 53ac9e0..1d1ba69 100644
+index 53ac9e0..320c813 100644
 --- a/app/streaming/session.h
 +++ b/app/streaming/session.h
 @@ -1,5 +1,6 @@
@@ -1599,7 +1683,7 @@ index 53ac9e0..1d1ba69 100644
  #include <QSemaphore>
  #include <QQuickWindow>
  
-@@ -281,6 +282,13 @@ private:
+@@ -281,6 +282,14 @@ private:
      Uint32 m_DropAudioEndTime;
  
      Overlay::OverlayManager m_OverlayManager;
@@ -1609,6 +1693,7 @@ index 53ac9e0..1d1ba69 100644
 +public:
 +    // 嵌入模式時把全螢幕、縮小交給外層視窗；不是嵌入模式回傳 false
 +    bool embedRequest(int what);
++    E2LToolbar& toolbar() { return m_Toolbar; }
 +private:
  
      static CONNECTION_LISTENER_CALLBACKS k_ConnCallbacks;

@@ -25,6 +25,7 @@ class EmuDevice {
     required this.starting,
     required this.online,
     this.mode,
+    this.note,
     this.needRestart = false,
   });
 
@@ -36,6 +37,7 @@ class EmuDevice {
         starting: j['starting'] == true,
         online: j['online'] == true,
         mode: j['mode'] as String?,
+        note: j['note'] as String?,
         needRestart: j['needRestart'] == true,
       );
 
@@ -47,6 +49,10 @@ class EmuDevice {
   final bool online;
   /// 朋友分享的模擬器才有：view＝只能觀看、control＝可以操作
   final String? mode;
+  /// 有好幾個螢幕的電腦才有：「主螢幕，2560×1440」
+  final String? note;
+  /// 整個螢幕（主螢幕 desktop，或第幾個螢幕 desktop:編號）
+  bool get isScreen => id == 'desktop' || id.startsWith('desktop:');
   /// 雷電的 ADB 剛被自動打開，要重新啟動一次才會生效
   final bool needRestart;
 
@@ -115,7 +121,7 @@ class Endpoint {
       );
 
   List<String> addresses;
-  final int port;
+  int port;
   final String? secret;
   final String? guest;
   List<String> nostr;
@@ -126,7 +132,10 @@ class Endpoint {
   Map<String, dynamic> toJson() =>
       {'addresses': addresses, 'port': port, 'secret': secret, 'guest': guest, 'nostr': nostr, 'relays': relays};
 
-  Uri uri(String host) {
+  /// 電腦的 8780 被 Windows 保留時會改用後面的埠，記著的那個連不到就一起試。
+  List<int> get ports => {port, 8780, 18780, 28780}.toList();
+
+  Uri uri(String host, int port) {
     final q = <String, String>{};
     if (secret != null && secret!.isNotEmpty) q['token'] = secret!;
     if (guest != null && guest!.isNotEmpty) q['guest'] = guest!;
@@ -203,15 +212,20 @@ class AgentClient {
 
   Future<void> _connectLan() async {
     final done = Completer<WebSocket>();
-    var left = endpoint.addresses.length;
+    final targets = [
+      for (final host in endpoint.addresses)
+        for (final port in endpoint.ports) (host, port)
+    ];
+    var left = targets.length;
     Object? err;
-    for (final host in [...endpoint.addresses]) {
-      WebSocket.connect(endpoint.uri(host).toString()).timeout(const Duration(seconds: 3)).then((ws) {
+    for (final (host, port) in targets) {
+      WebSocket.connect(endpoint.uri(host, port).toString()).timeout(const Duration(seconds: 3)).then((ws) {
         if (done.isCompleted) {
           ws.close();
           return;
         }
         endpoint.addresses = [host, ...endpoint.addresses.where((a) => a != host)];
+        endpoint.port = port;
         done.complete(ws);
       }, onError: (Object e) {
         err = e;

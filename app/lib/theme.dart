@@ -70,6 +70,9 @@ class Palette {
     return ThemeData(
       useMaterial3: true,
       brightness: b,
+      // 英文、數字用 Google Sans，中文用思源黑體（兩個都放在 App 裡，離線也一樣）
+      fontFamily: 'Google Sans',
+      fontFamilyFallback: const ['Noto Sans TC'],
       colorScheme: scheme,
       scaffoldBackgroundColor: bg,
       dividerColor: line,
@@ -83,10 +86,25 @@ class Palette {
           shape: r6,
           minimumSize: const Size(64, 36),
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(fontFamily: 'Google Sans', fontFamilyFallback: ['Noto Sans TC'], fontSize: 13, fontWeight: FontWeight.w600),
         ),
       ),
       textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: accent, shape: r6)),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: bg,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        height: 64,
+        indicatorColor: accent.withValues(alpha: .14),
+        iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(size: 24, color: s.contains(WidgetState.selected) ? accent : text2)),
+        labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
+              fontFamily: 'Google Sans',
+              fontFamilyFallback: const ['Noto Sans TC'],
+              fontSize: 12,
+              color: s.contains(WidgetState.selected) ? accent : text2,
+              fontWeight: s.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w400,
+            )),
+      ),
       dialogTheme: DialogThemeData(backgroundColor: bg, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: bg,

@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 
 $Upstream = 'https://github.com/moonlight-stream/moonlight-qt.git'
 $Tag = 'v6.2.0'
-$Version = '6.2.0-e2l.6'   # 改了 patch 就加一
+$Version = '6.2.0-e2l.7'   # 改了 patch 就加一
 
 $Root = Split-Path $PSScriptRoot -Parent
 $Src = Join-Path $Work 'moonlight-qt'

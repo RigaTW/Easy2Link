@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import 'agent_client.dart';
+import 'prefs.dart';
 
 /// Android 原生功能：掛機通知的背景服務、App 版本與更新安裝。
 class Native {
@@ -18,7 +19,7 @@ class Native {
   }
 
   static Future<({int code, String name})> appVersion() async {
-    final r = await _call<Map>('appVersion');
+    final r = Platform.isIOS ? await Prefs.iosVersion() : await _call<Map>('appVersion');
     return (code: (r?['versionCode'] as num?)?.toInt() ?? 0, name: r?['versionName'] as String? ?? '');
   }
 
@@ -36,6 +37,17 @@ class Native {
   static Future<void> alertsStop() => _call('alertsStop');
   static Future<void> alertsRestart() => _call('alertsRestart');
   static Future<void> askNotifPermission() => _call('askNotifPermission');
+  static Future<void> openNotifSettings() => _call('openNotifSettings');
+
+  /// App 開著時點了通知：馬上通知畫面（內容再用 [takeLaunchAlert] 拿）。
+  static void onAlertTapped(void Function()? f) {
+    _ch.setMethodCallHandler(f == null
+        ? null
+        : (c) async {
+            if (c.method == 'alertTapped') f();
+          });
+  }
+
   static Future<void> askBatteryFree() => _call('askBatteryFree');
 
   /// 從通知點進 App 時，通知是哪一台模擬器的（只會拿到一次）。

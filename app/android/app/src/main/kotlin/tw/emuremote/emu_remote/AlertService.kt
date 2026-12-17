@@ -75,9 +75,8 @@ class AlertService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannels(this)
-        val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+        // 點這則常駐通知：打開 App 的「通知」分頁
+        val open = tapIntent(JSONObject().put("kind", "service"), 0)
         val n = NotificationCompat.Builder(this, CH_SERVICE)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("掛機通知已開啟")
@@ -201,10 +200,16 @@ class AlertService : Service() {
 
     private fun tapIntent(a: JSONObject, nid: Int): PendingIntent {
         val tap = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            action = "tw.emuremote.ALERT"
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("alertHost", a.optString("host"))
             putExtra("alertDevice", a.optString("device"))
             putExtra("alertName", a.optString("name"))
+            putExtra("alertHostName", a.optString("hostName"))
+            putExtra("alertText", a.optString("text"))
+            putExtra("alertError", a.optString("error"))
+            putExtra("alertKind", a.optString("kind"))
+            putExtra("alertTime", a.optLong("t", System.currentTimeMillis()))
         }
         return PendingIntent.getActivity(this, nid, tap, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
@@ -226,36 +231,53 @@ class AlertService : Service() {
             .setWhen(a.optLong("t", System.currentTimeMillis()))
             .setShowWhen(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setGroup(CH_SNAP)
             .build()
-        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(nid, n)
+        post(nid, n, CH_SNAP, "定時截圖")
     }
 
     private fun notifyAlert(a: JSONObject) {
         val kind = a.optString("kind")
         val info = kind == "recovered" || kind == "relaunched"
-        val tap = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("alertHost", a.optString("host"))
-            putExtra("alertDevice", a.optString("device"))
-            putExtra("alertName", a.optString("name"))
-        }
         val nid = (a.optString("host") + a.optString("device")).hashCode()
-        val pi = PendingIntent.getActivity(this, nid, tap, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val body = listOf(a.optString("hostName"), a.optString("error")).filter { it.isNotEmpty() }.joinToString(" · ")
-        val n = NotificationCompat.Builder(this, if (info) CH_INFO else CH_ALERT)
+        val ch = if (info) CH_INFO else CH_ALERT
+        val n = NotificationCompat.Builder(this, ch)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("${a.optString("name")}：${a.optString("text")}")
             .setContentText(body)
-            .setContentIntent(pi)
+            .setContentIntent(tapIntent(a, nid))
             .setAutoCancel(true)
             .setWhen(a.optLong("t", System.currentTimeMillis()))
             .setShowWhen(true)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(if (info) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
+            .setGroup(ch)
             .build()
-        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         // 同一台模擬器只留最新一則
+        post(nid, n, ch, if (info) "已恢復" else "掛機警報")
+    }
+
+    /**
+     * 通知多的時候系統會自動收成一疊，點那一疊只會單純打開 App、不知道點了什麼（App 開著時看起來就像沒反應）。
+     * 所以自己分組並附上「整疊」的通知：點它會打開「通知」分頁。
+     */
+    private fun post(nid: Int, n: Notification, ch: String, title: String) {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        // 從舊版更新上來，或換了分類（警報→已恢復）：先拿掉同一則，才會換到新的那一疊
+        if (nm.activeNotifications.any { it.id == nid && it.notification.group != ch }) nm.cancel(nid)
         nm.notify(nid, n)
+        val sum = NotificationCompat.Builder(this, ch)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle(title)
+            .setContentText("點一下看全部")
+            .setContentIntent(tapIntent(JSONObject().put("kind", "service"), 0))
+            .setGroup(ch)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setAutoCancel(true)
+            .build()
+        nm.notify("summary", ch.hashCode(), sum)
     }
 }
 

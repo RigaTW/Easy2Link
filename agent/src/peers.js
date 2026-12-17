@@ -1,6 +1,7 @@
 import dgram from 'node:dgram';
 import os from 'node:os';
 import WebSocket from 'ws';
+import { PORTS } from './config.js';
 import { isTailscaleAddress, tailscaleStatus } from './tailscale.js';
 
 const MAGIC = 'emu-remote/1';
@@ -26,6 +27,15 @@ function broadcastAddresses() {
     out.add(a.map((v, i) => (v & m[i]) | (~m[i] & 255)).join('.'));
   }
   return [...out];
+}
+
+// 手動輸入、沒寫埠號的位址：上次連得到的埠
+const manualPorts = new Map();
+/** 手動輸入的位址（可以加 :埠號）；沒寫埠號就每個可能的埠都試。 */
+export function manualPeer(addr, id = `manual:${addr}`) {
+  const [host, port] = String(addr).trim().split(':');
+  const fixed = Number(port) || 0;
+  return { id, name: addr, port: fixed || manualPorts.get(host) || PORTS[0], anyPort: !fixed, addresses: [host], manual: true };
 }
 
 /** 在區域網路上互相廣播，找出其他裝了 Easy2Link 的電腦。 */
@@ -103,10 +113,10 @@ export class PeerDirectory {
     const out = [];
     for (const p of this.peers.values()) if (now - p.lastSeen < 20000 && p.gid === gid) out.push(p);
     for (const addr of this.config.peers || []) {
-      const [host, port] = String(addr).split(':');
+      const [host] = String(addr).split(':');
       if (!host) continue;
       if (out.some((p) => p.addresses.includes(host))) continue;
-      out.push({ id: `manual:${addr}`, name: addr, port: Number(port) || 8780, addresses: [host], manual: true });
+      out.push(manualPeer(addr));
     }
     return out;
   }
@@ -125,19 +135,24 @@ export class PeerDirectory {
 /** 連到另一台電腦的 WebSocket（用群組密鑰）。 */
 export async function openPeer(peer, secret, { query = 'relay=0' } = {}) {
   let lastErr;
-  for (const host of peer.addresses) {
+  const ports = peer.anyPort ? [...new Set([peer.port, ...PORTS])] : [peer.port];
+  for (const [host, port] of peer.addresses.flatMap((h) => ports.map((p) => [h, p]))) {
     try {
       const ws = await new Promise((resolve, reject) => {
         const auth = secret ? `token=${encodeURIComponent(secret)}&` : '';
-        const url = `ws://${host}:${peer.port}/ws?${auth}${query}`;
+        const url = `ws://${host}:${port}/ws?${auth}${query}`;
         const ws = new WebSocket(url, { handshakeTimeout: 3000 });
         ws.once('open', () => resolve(ws));
         ws.once('error', reject);
-        ws.once('close', (code) => reject(new Error(code === 4001 ? '群組密鑰不一致，請重新加入群組' : `連線關閉 ${code}`)));
+        ws.once('close', (code) => reject(Object.assign(new Error(code === 4001 ? '群組密鑰不一致，請重新加入群組' : `連線關閉 ${code}`), { answered: true })));
       });
+      if (peer.anyPort) {
+        peer.port = port;
+        manualPorts.set(host, port);
+      }
       return ws;
     } catch (e) {
-      lastErr = e;
+      if (!lastErr?.answered) lastErr = e; // 有回應的那個埠的錯誤比「連不到」有用
     }
   }
   throw lastErr || new Error('連不到這台電腦');

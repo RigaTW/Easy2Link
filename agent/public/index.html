@@ -180,7 +180,19 @@
   #side button.on { background:var(--nav-sel); color:var(--nav-sel-fg); }
   #side .sep { width:32px; height:1px; background:var(--line); margin:6px 0; }
   #side select { width:52px; height:30px; padding:0 2px; font-size:12px; text-align:center; font-variant-numeric:tabular-nums; }
-  #closeViewer { margin-top:auto; }
+  #vbar button { width:30px; height:30px; flex:none; padding:0; border-radius:8px; background:none; color:var(--text2); display:flex; align-items:center; justify-content:center; }
+  #vbar button[hidden] { display:none; }
+  #vbar button svg { width:16px; height:16px; }
+  #vbar button:hover { background:var(--hover); color:var(--text); }
+  #vbar #closeViewer { margin-left:-8px; }
+  #vbar #closeViewer:hover { background:var(--danger); color:#fff; }
+  #drop { position:absolute; inset:10px; display:flex; align-items:center; justify-content:center; text-align:center; padding:20px; border-radius:14px; border:2px dashed var(--accent); background:rgba(8,11,17,.72); color:#fff; font-size:16px; font-weight:600; line-height:1.7; pointer-events:none; }
+  #drop[hidden], #fileBox[hidden] { display:none; }
+  #fileBox { position:absolute; right:14px; top:14px; width:min(320px, calc(100% - 28px)); padding:12px 14px; border-radius:12px; background:var(--card); color:var(--text); box-shadow:0 6px 24px rgba(0,0,0,.35); font-size:13px; line-height:1.6; }
+  #fileBox .bar { height:5px; margin:8px 0 2px; border-radius:3px; background:var(--fill); overflow:hidden; }
+  #fileBox .bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .3s; }
+  #fileBox .fb { display:flex; justify-content:flex-end; gap:6px; margin-top:8px; }
+  #fileBox .fb button { height:28px; }
   #kmHint { position:absolute; top:14px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:10px; padding:7px 14px; border-radius:18px; background:var(--accent); color:#fff; font-size:13px; pointer-events:none; transition:opacity .4s; white-space:nowrap; }
   #kmHint kbd { font-family:inherit; font-size:11px; padding:0 6px; border-radius:4px; background:rgba(255,255,255,.2); }
   #typebar { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); width:min(560px, calc(100% - 28px)); display:flex; gap:6px; padding:6px; border-radius:12px; background:var(--card); box-shadow:0 6px 24px rgba(0,0,0,.35); }
@@ -275,13 +287,15 @@
 <div id="menu" role="menu"></div>
 
 <div id="viewer" tabindex="-1">
-  <div id="vbar"><span class="dot on"></span><span class="nm" id="vname"></span><span id="vhost"></span><span id="vmetrics" class="mono"></span></div>
+  <div id="vbar"><button id="closeViewer" title="關閉（Ctrl+W）" aria-label="關閉"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button><span class="dot on"></span><span class="nm" id="vname"></span><span id="vhost"></span><span id="vmetrics" class="mono"></span><button id="popBtn" title="移到新視窗（可以同時看好幾個）" aria-label="移到新視窗"><svg class="i" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg></button></div>
   <div id="vbody">
     <div id="stage">
       <video id="v" autoplay muted playsinline></video>
       <div id="vstatus"></div>
       <div id="kmHint" hidden></div>
-      <div id="vfoot">Esc＝返回 · 沒有映射的鍵會直接打字</div>
+      <div id="drop" hidden></div>
+      <div id="fileBox" hidden role="status"></div>
+      <div id="vfoot">Esc＝返回 · 沒有映射的鍵會直接打字 · 可以拖檔案進來</div>
       <div id="typebar" hidden><input id="typeIn" autocomplete="off" placeholder="打字送到模擬器（可以打中文）：Enter 送出，Esc 收起"><button class="btn" id="typeSend" title="只送文字，不按 Enter">只送文字</button></div>
     </div>
     <div id="side">
@@ -308,7 +322,6 @@
         <option value="30">30</option>
         <option value="60">60</option>
       </select>
-      <button id="closeViewer" class="icon" title="關閉（Ctrl+W）"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
   </div>
 </div>
@@ -320,6 +333,9 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const params = new URLSearchParams(location.search);
 const guestToken = params.get('guest');
+// 「在新視窗開啟」的視窗：只看這一個畫面，關掉畫面就是關掉視窗
+let viewK = null;
+try { const k = JSON.parse(params.get('view') || 'null'); if (k && typeof k.device === 'string' && typeof k.host === 'string') viewK = { host: k.host, device: k.device, name: String(k.name || ''), hostName: String(k.hostName || '') }; } catch {}
 let ws, me = {}, pc = null, dc = null, current = null, viewOnly = false, desktopMode = false;
 const pending = new Map();
 
@@ -410,7 +426,11 @@ function route() {
   $('alertsBtn').hidden = !(me.group && (admin || me.role === 'member'));
   $('refresh').hidden = me.role === 'none' || (admin && !me.group);
   document.body.classList.toggle('bare', me.role === 'none' || me.role === 'guest' || (admin && !me.group));
-  if (me.role === 'none') return showLogin();
+  if (me.role === 'none') { if (viewK) $('viewer').classList.remove('show'); return showLogin(); }
+  if (viewK) { // 剛打開，或重新連上 Easy2Link
+    if (me.local) selfHost = me.id;
+    return watch(current || viewK);
+  }
   if (admin && !me.group) return showWelcome();
   $('pageTitle').textContent = me.role === 'guest' ? '朋友分享給你的模擬器' : '所有模擬器';
   load();
@@ -520,7 +540,7 @@ function cardHtml(h, d, opts = {}) {
   else if (opts.guest) btn = `<button disabled>未開啟</button>`;
   else btn = `<button data-power='${k}' data-on="1">啟動</button>`;
   const mon = !opts.friend && monitorMap.get(devKey(h, d));
-  let sub = opts.friend ? (d.mode === 'control' ? '可以操作' : '只能觀看') : prettyProduct(d.product);
+  let sub = opts.friend ? (d.mode === 'control' ? '可以操作' : '只能觀看') : d.note || prettyProduct(d.product);
   if (mon?.enabled) sub += mon.problem ? ` · ⚠ ${ALERT_TEXT[mon.problem] || mon.problem}` : ' · 監控中';
   if (opts.row) {
     return `<article class="card row" tabindex="0" data-card='${k}' data-online="0" data-running="${d.running || d.starting ? 1 : 0}" data-share-ok="${opts.share ? 1 : 0}">
@@ -805,10 +825,11 @@ let selfHost = null;
 function openMenu(card, x, y) {
   const k = JSON.parse(card.dataset.card);
   const items = [];
-  if (card.dataset.online === '1') items.push(['觀看', () => watch(k)]);
+  if (card.dataset.online === '1') items.push(['觀看', () => watch(k)], ['在新視窗開啟', () => openWindow(k)]);
   if (card.dataset.shareOk === '1') items.push(['分享…', () => shareDialog(k)]);
-  if (k.device === 'desktop') {
-    // 電腦螢幕：觀看、分享、個別視窗、系統管理員模式
+  if (isScreenId(k.device)) {
+    // 電腦螢幕：觀看、高畫質、分享、個別視窗、系統管理員模式
+    if (me.role === 'admin' && me.local && k.host !== selfHost) items.splice(card.dataset.online === '1' ? 2 : 0, 0, ['用高畫質看這個螢幕', () => hqWatch(k.host, k.hostName, k.device)]);
     if (card.dataset.online === '1') items.push(['觀看個別視窗…', () => windowPicker(k, card.dataset.shareOk === '1')]);
     if (me.role === 'admin') items.push(['系統管理員模式…', () => elevationDialog(k)]);
     return showMenu(items, x, y);
@@ -841,7 +862,7 @@ $('list').addEventListener('click', async (e) => {
   const usbb = e.target.closest('[data-usb]');
   if (usbb) return usbDialog(usbb.dataset.usb, usbb.dataset.usbname);
   const w = e.target.closest('[data-watch]');
-  if (w) return watch(JSON.parse(w.dataset.watch));
+  if (w) return (e.ctrlKey ? openWindow : watch)(JSON.parse(w.dataset.watch));
   const more = e.target.closest('[data-more]');
   if (more) { const r = more.getBoundingClientRect(); return openMenu(more.closest('.card'), r.left, r.bottom + 4); }
   const rs = e.target.closest('[data-restart]');
@@ -1065,7 +1086,7 @@ async function usbDialog(host, name) {
   load();
 }
 
-async function hqWatch(host, name) {
+async function hqWatch(host, name, device) {
   openDialog(`<h3>高畫質：${esc(name)}</h3>
     <p class="muted">看那台電腦的整個螢幕，60fps、畫質高、延遲低。同一個區網會直接連，不在同一個區網就透過 Tailscale。</p>
     <p id="hqMsg">準備中…</p>
@@ -1081,7 +1102,7 @@ async function hqWatch(host, name) {
       : '不在同一個區網時，兩台都要安裝 <a href="https://tailscale.com/download/windows" target="_blank" rel="noopener">Tailscale</a>（個人使用免費），並登入同一個帳號。在同一個區網不需要。';
   }).catch(() => {});
   try {
-    const r = await request({ type: 'hqWatch', host, embed: window.e2lEmbed || 0 }, 'hq-started');
+    const r = await request({ type: 'hqWatch', host, device, embed: window.e2lEmbed || 0 }, 'hq-started');
     // 畫面嵌在這個視窗裡：對話框關掉，串流結束就回到控制台
     if (r.embedded) return dlg.close();
     if ($('hqMsg')) $('hqMsg').innerHTML = `已經開始串流（${esc(r.resolution)}、${r.fps || 60} fps、${r.mbps} Mbps）。<br><b>滑鼠移到畫面最上面會出現工具列</b>：切換滑鼠模式、顯示游標、全螢幕、畫質資訊、結束。<br>快捷鍵：Ctrl＋Alt＋Shift＋Q 結束 · M 切換滑鼠模式 · S 畫質資訊 · X 全螢幕`;
@@ -1152,12 +1173,13 @@ function deskBlocked(m) {
 }
 
 // ---------- 觀看 ----------
+const isScreenId = (id) => id === 'desktop' || /^desktop:\d{1,2}$/.test(id); // 整個螢幕（主螢幕或第幾個螢幕）
 const isDesktopLikeId = (id) => id === 'desktop' || /^(desktop:\d{1,2}|win:\d{1,20}|app:.+)$/.test(id);
 // 有好幾個螢幕時，觀看電腦螢幕可以切換
 async function loadMonitors(k) {
   const sel = $('monSel');
   sel.hidden = true;
-  if (!(k.device === 'desktop' || k.device.startsWith('desktop:')) || String(k.host || '').startsWith('friend:')) return;
+  if (!isScreenId(k.device) || String(k.host || '').startsWith('friend:')) return;
   let r;
   try { r = await request({ type: 'monitorList', host: k.host }, 'monitors'); } catch { return; }
   if (current !== k || r.monitors.length < 2) return;
@@ -1171,8 +1193,27 @@ $('monSel').onchange = () => {
   watch({ ...current, device: $('monSel').value, name: `電腦螢幕 ${opt.textContent.replace('螢幕', '')}` });
   focusViewer();
 };
+/** 每個畫面一個視窗；同一個畫面已經開著就跳到那個視窗（Easy2Link 視窗由圖示程式處理，瀏覽器用視窗名稱）。 */
+function openWindow(k) {
+  const v = JSON.stringify({ host: k.host, device: k.device, name: k.name, hostName: k.hostName || '' });
+  const w = window.open(`${location.origin}/?view=${encodeURIComponent(v)}`, 'e2l-' + `${k.host}|${k.device}`.replace(/[^\w-]/g, '_'), 'popup,width=1000,height=640');
+  if (!w && !window.chrome?.webview) alert('瀏覽器擋住了新視窗，請允許這個網頁開啟彈出式視窗。');
+}
+const TITLE = document.title;
+// 每個畫面各記各的畫質和每秒格數；還沒設定過的畫面用上次選的
+const picKey = (k) => `easy2link.pic.${k.host}|${k.device}`;
+function loadPic(k) {
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem(picKey(k)) || 'null'); } catch {}
+  const pick = (id, v, def) => { $(id).value = v || localStorage.getItem('emuremote.' + id) || def; if (!$(id).value) $(id).value = def; };
+  pick('quality', p?.quality, '720');
+  pick('fps', p?.fps, '30');
+}
 function watch(k) {
   current = k;
+  loadPic(k);
+  $('popBtn').hidden = !!viewK || !!guestToken;
+  document.title = viewK ? `${k.name}${k.hostName ? ' · ' + k.hostName : ''}` : TITLE;
   liveStopAll();
   blockedShown = false;
   setDesktopMode(isDesktopLikeId(k.device));
@@ -1196,7 +1237,7 @@ function setDesktopMode(on) {
   $('viewer').classList.toggle('desktop', on);
   $('quality').querySelector('[value="original"]').textContent = on ? '原始' : EMU_LABELS.original;
   $('quality').querySelector('[value="1080"]').textContent = on ? '1080p' : EMU_LABELS[1080];
-  $('vfoot').textContent = on ? '滑鼠、鍵盤直接操作這台電腦 · 滾輪捲動 · Ctrl+W 關閉' : 'Esc＝返回 · 沒有映射的鍵會直接打字';
+  $('vfoot').textContent = on ? '滑鼠、鍵盤直接操作這台電腦 · 可以拖檔案進來 · Ctrl+W 關閉' : 'Esc＝返回 · 沒有映射的鍵會直接打字 · 可以拖檔案進來';
   syncFps();
 }
 function syncFps() {
@@ -1209,7 +1250,10 @@ for (const id of ['quality', 'fps']) {
   $(id).onchange = () => {
     if (id === 'quality') syncFps();
     localStorage.setItem('emuremote.' + id, $(id).value);
-    if (current) watch(current);
+    if (current) {
+      localStorage.setItem(picKey(current), JSON.stringify({ quality: $('quality').value, fps: $('fps').value }));
+      watch(current);
+    }
     focusViewer(); // 選完畫質，鍵盤馬上回到遊戲
   };
 }
@@ -1346,6 +1390,7 @@ function restoreWindow() {
 }
 
 function closeViewer() {
+  if (viewK) { send({ type: 'stop' }); window.close(); return; }
   current = null;
   $('typebar').hidden = true;
   $('typeIn').value = '';
@@ -1362,6 +1407,7 @@ function closeViewer() {
   loadThumbs();
 }
 $('closeViewer').onclick = closeViewer;
+$('popBtn').onclick = () => { const k = current; if (!k) return; closeViewer(); openWindow(k); };
 document.querySelectorAll('[data-key]').forEach((b) => (b.onclick = () => ctl({ t: 'key', k: b.dataset.key })));
 const ctl = (m) => !viewOnly && dc && dc.readyState === 'open' && dc.send(JSON.stringify(m));
 // 聲音（電腦螢幕、視窗才有）：記住要不要靜音
@@ -1452,11 +1498,13 @@ function deskKey(e, down) {
   if (down && vk === 86 && (e.ctrlKey || e.metaKey) && !e.repeat && !keyChain) {
     // Ctrl+V：不擋瀏覽器的預設動作，讓它觸發 paste 事件，從事件拿到這邊的剪貼簿（不用另外要權限），
     // 送過去之後再按 V。等不到 paste 事件就直接按（那台電腦貼上它自己剪貼簿的內容）
-    chainKey(new Promise((res) => { pasteWait = () => res(true); setTimeout(() => res(false), 400); }).then(async (got) => {
+    chainKey(new Promise((res) => { pasteWait = (x = true) => res(x); setTimeout(() => res(false), 400); }).then(async (got) => {
       pasteWait = null;
+      if (got === 'files') return; // 檔案要先傳過去，好了再貼
       // 沒收到 paste 事件：改用 Clipboard API 讀（可能要權限），最多等 1.5 秒
       if (!got && navigator.clipboard?.readText) {
         const t = await Promise.race([navigator.clipboard.readText().catch(() => ''), new Promise((r) => setTimeout(() => r(''), 1500))]);
+        if (pasteFiles(t, [])) return;
         if (t && t !== lastClip && t.length <= 60000) { lastClip = t; ctl({ t: 'clip', s: t }); }
       }
       sendKey();
@@ -1467,11 +1515,14 @@ function deskKey(e, down) {
   // 等剪貼簿時按下的其他按鍵（例如放開 Ctrl）排在後面，順序才不會亂
   if (keyChain) return chainKey(keyChain.then(sendKey));
   sendKey();
+  if (down && vk === 67 && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.repeat) copyFiles();
 }
 document.addEventListener('paste', (e) => {
   if (!pasteWait) return;
   e.preventDefault();
   const t = e.clipboardData?.getData('text/plain') || '';
+  if (pasteFiles(t, [...(e.clipboardData?.files || [])])) return pasteWait('files');
+  if (!desktopMode) { if (t) ctl({ t: 'text', s: t.slice(0, 5000) }); return; }
   if (t && t !== lastClip && t.length <= 60000) { lastClip = t; ctl({ t: 'clip', s: t }); }
   pasteWait();
 });
@@ -1481,6 +1532,145 @@ function gotClip(s) {
   if (!navigator.clipboard?.writeText) return;
   navigator.clipboard.writeText(s).then(() => hint('已複製那台電腦的文字，可以直接貼上')).catch(() => {});
 }
+
+// ---------- 視窗之間傳檔案 ----------
+// 在 A 的畫面 Ctrl+C 複製檔案：這台的剪貼簿放一行文字當記號（每個視窗都讀得到），
+// 到 B 的畫面 Ctrl+V 看到記號，就請 B 直接向 A 拿檔案。之後又複製別的東西，記號就被蓋掉，不會貼錯。
+const FILE_KEY = 'easy2link.fileClip';
+const canFiles = () => !viewOnly && current && !String(current.host || '').startsWith('friend:') && ['admin', 'member'].includes(me.role);
+const sizeText = (n) => (n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + ' GB' : n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+const oldHint = (e) => (/逾時/.test(e.message) ? '那台電腦沒有回應（Easy2Link 要 0.9.51 以上）' : e.message);
+let fileTimer = null;
+function fileBox(html, buttons = [], hideAfter = 0) {
+  clearTimeout(fileTimer);
+  const b = $('fileBox');
+  b.innerHTML = html + (buttons.length ? `<div class="fb">${buttons.map(([t], i) => `<button data-i="${i}">${t}</button>`).join('')}</div>` : '');
+  b.querySelectorAll('[data-i]').forEach((x) => (x.onclick = () => { buttons[x.dataset.i][1](); focusViewer(); }));
+  b.hidden = false;
+  if (hideAfter) fileTimer = setTimeout(() => (b.hidden = true), hideAfter);
+}
+const hideFileBox = () => ($('fileBox').hidden = true);
+async function copyFiles() {
+  if (!canFiles()) return;
+  const k = current;
+  await new Promise((r) => setTimeout(r, 400)); // 等那台電腦把檔案放進剪貼簿
+  let clip;
+  try { clip = (await request({ type: 'fileClip', host: k.host }, 'file-clip')).clip; } catch (e) { if (!/逾時/.test(e.message)) hint(e.message); return; }
+  if (!clip || current !== k) return; // 複製的不是檔案
+  const what = `「${clip.names[0]}」${clip.items > 1 ? `等 ${clip.items} 個項目` : ''}`;
+  const mark = `Easy2Link 檔案：${what}，來自「${k.hostName}」 #${clip.offer.slice(0, 6)}`;
+  localStorage.setItem(FILE_KEY, JSON.stringify({ mark, offer: clip.offer, host: k.host }));
+  try { await navigator.clipboard.writeText(mark); } catch { return hint('複製檔案失敗：請先點一下畫面再按 Ctrl+C'); }
+  const buttons = [['關閉', hideFileBox]];
+  if (me.local && k.host !== selfHost) buttons.push(['存到這台電腦', () => startFiles({ host: selfHost || me.id, to: 'downloads', offer: clip.offer, from: k.host }, null, '這台電腦')]);
+  fileBox(`已複製 ${esc(what)}（${sizeText(clip.size)}）<br>到另一個視窗按 <b>Ctrl+V</b> 就會傳過去`, buttons, 12000);
+}
+let delivered = ''; // 已經送到這個視窗的電腦、放進它剪貼簿的那一份：再按 Ctrl+V 就是單純貼上
+/** Ctrl+V 的內容是檔案就處理掉，回傳 true。 */
+function pasteFiles(text, list) {
+  if (!canFiles()) return false;
+  let c = null;
+  try { c = JSON.parse(localStorage.getItem(FILE_KEY) || 'null'); } catch {}
+  const isMark = c && text && text.trim() === c.mark;
+  if (!isMark && (text || !list.length)) return false;
+  const k = current;
+  const to = desktopMode ? 'paste' : 'emu';
+  const sig = isMark ? c.offer : list.map((f) => `${f.name}/${f.size}/${f.lastModified}`).join('|');
+  if (desktopMode && (delivered === sig || (isMark && c.host === k.host))) { pressPaste(); return true; }
+  const body = { host: k.host, to, ...(to === 'emu' ? { device: k.device } : {}) };
+  const after = desktopMode ? (ms) => {
+    delivered = sig;
+    // 很快就傳完：直接貼上。傳比較久的話使用者可能已經點到別的地方，請他再按一次
+    if (ms < 6000 && current === k && document.hasFocus()) { pressPaste(); fileBox('已貼上', [], 2500); }
+    else fileBox('檔案已經傳到，請點要放的資料夾，<b>再按一次 Ctrl+V</b> 貼上', [['關閉', hideFileBox]], 60000);
+  } : null;
+  if (isMark) startFiles({ ...body, offer: c.offer, from: c.host }, null, k.hostName || k.name, after);
+  else startFiles(body, list.map((f) => ({ rel: f.name, file: f })), k.hostName || k.name, after);
+  return true;
+}
+function pressPaste() {
+  const ctrl = deskHeld.has(17);
+  if (!ctrl) ctl({ t: 'vk', a: 0, k: 17 });
+  ctl({ t: 'vk', a: 0, k: 86 }); ctl({ t: 'vk', a: 1, k: 86 });
+  if (!ctrl) ctl({ t: 'vk', a: 1, k: 17 });
+}
+function upload(host, id, i, file, signal) {
+  const secret = localStorage.getItem('emuremote.secret') || '';
+  return fetch(`/files/job/${id}/${i}?host=${encodeURIComponent(host)}`, { method: 'POST', body: file, signal, headers: { 'x-easy2link': '1', ...(secret ? { 'x-easy2link-token': secret } : {}) } })
+    .then(async (r) => { if (!r.ok) throw new Error((await r.text()) || `HTTP ${r.status}`); });
+}
+let fileRun = false;
+/** up：要從這台上傳的 [{ rel, file }]；沒有的話是收的那台自己去拿。 */
+async function startFiles(body, up, who, after) {
+  if (fileRun) return hint('還在傳上一批檔案，請等它傳完');
+  fileRun = true;
+  const t0 = Date.now(), abort = new AbortController();
+  let job;
+  const poll = (type = 'fileJob') => request({ type, host: body.host, id: job.id }, 'file-job').then((r) => (job = r.job));
+  const show = () => {
+    const pct = job.total ? Math.floor((job.done / job.total) * 100) : 100;
+    fileBox(`傳到「${esc(who)}」… ${job.count} 個檔案，${sizeText(job.done)}／${sizeText(job.total)}<div class="bar"><i style="width:${pct}%"></i></div>`, [['取消', () => { abort.abort(); poll('fileCancel').catch(() => {}); }]]);
+  };
+  try {
+    fileBox(`準備傳到「${esc(who)}」…`);
+    job = (await request({ type: 'fileStart', ...body, ...(up ? { files: up.map((f) => ({ rel: f.rel, size: f.file.size })) } : {}) }, 'file-job')).job;
+    let upErr = null;
+    if (up) (async () => { for (let i = 0; i < up.length; i++) await upload(body.host, job.id, i, up[i].file, abort.signal); })().catch((e) => (upErr = e));
+    while (job.state === 'receiving' || job.state === 'finishing') {
+      await new Promise((r) => setTimeout(r, Date.now() - t0 < 3000 ? 150 : 600));
+      await poll();
+      if (Date.now() - t0 > 700 && job.state === 'receiving') show();
+      if (upErr && job.state === 'receiving') await poll('fileCancel');
+    }
+    if (job.state === 'cancelled') { if (upErr && !abort.signal.aborted) throw upErr; return fileBox('已取消', [], 3000); }
+    if (job.state !== 'done') throw new Error(job.error || '傳送失敗');
+    if (after) after(Date.now() - t0);
+    else fileBox(`已傳到「${esc(who)}」${job.to === 'emu' ? '的 Download 資料夾' : job.dir ? `：<br><code>${esc(job.dir)}</code>` : ''}`, [['關閉', hideFileBox]], 15000);
+  } catch (e) {
+    fileBox(`<span class="err">傳送失敗：${esc(oldHint(e))}</span>`, [['關閉', hideFileBox]], 20000);
+  } finally { fileRun = false; }
+}
+// 從這台拖檔案、資料夾進畫面
+async function dropped(dt) {
+  const entries = [...dt.items].filter((i) => i.kind === 'file').map((i) => i.webkitGetAsEntry?.() || i.getAsFile()).filter(Boolean); // 要在事件當下拿，之後就讀不到
+  const out = [];
+  const add = async (x) => {
+    if (out.length > 5000) return;
+    if (x instanceof File) return out.push({ rel: x.name, file: x });
+    if (x.isFile) return out.push({ rel: x.fullPath.replace(/^\//, ''), file: await new Promise((ok, no) => x.file(ok, no)) });
+    const rd = x.createReader();
+    for (;;) {
+      const part = await new Promise((ok, no) => rd.readEntries(ok, no)); // 一次最多給 100 個
+      if (!part.length) break;
+      for (const c of part) await add(c);
+    }
+  };
+  for (const x of entries) await add(x);
+  return out;
+}
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+document.addEventListener('dragenter', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  if (!$('viewer').classList.contains('show')) return;
+  dragDepth++;
+  $('drop').innerHTML = canFiles() ? `<div>放開就傳到「${esc((desktopMode ? current.hostName : '') || current.name)}」<br><span style="font-weight:400;font-size:13px">存到${desktopMode ? '那台電腦的「下載\\Easy2Link」' : '模擬器的 Download 資料夾'}</span></div>` : '這個畫面不能傳檔案';
+  $('drop').hidden = false;
+});
+document.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = $('viewer').classList.contains('show') && canFiles() ? 'copy' : 'none'; } });
+document.addEventListener('dragleave', (e) => { if (hasFiles(e) && dragDepth && --dragDepth === 0) $('drop').hidden = true; });
+document.addEventListener('drop', async (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); // 不然瀏覽器會打開那個檔案
+  dragDepth = 0; $('drop').hidden = true;
+  if (!$('viewer').classList.contains('show') || !canFiles()) return;
+  const k = current, to = desktopMode ? 'downloads' : 'emu';
+  let up;
+  try { up = await dropped(e.dataTransfer); } catch { return hint('讀不到拖進來的檔案'); }
+  if (!up.length) return hint('資料夾裡沒有檔案');
+  startFiles({ host: k.host, to, ...(to === 'emu' ? { device: k.device } : {}) }, up, (desktopMode ? k.hostName : '') || k.name);
+});
 const releaseDeskKeys = () => { for (const k of deskHeld) ctl({ t: 'vk', a: 1, k }); deskHeld.clear(); };
 
 // ---------- 鍵盤：套用雷電按鍵映射，其他按鍵直接送給 Android ----------
@@ -1620,6 +1810,11 @@ function onKey(e, down) {
   if (!viewing() || e.target.closest?.('input, textarea')) return;
   if (desktopMode) return deskKey(e, down);
   const vk = vkOf(e);
+  // Ctrl+V：把這台剪貼簿的文字打進模擬器的輸入框；是檔案就放進模擬器（由 paste 事件處理）
+  if (vk === 86 && e.ctrlKey && !e.altKey) {
+    if (down) { if (!e.repeat) { pasteWait = () => {}; setTimeout(() => (pasteWait = null), 400); } return; }
+    if (!held.has(vk) && !discKeys.has(vk)) return;
+  }
   if (down ? mappedDown(vk) : mappedUp(vk)) { e.preventDefault(); return; }
   // F1 沒有被遊戲映射用掉時，用來開關按鍵映射
   if (e.code === 'F1') { if (down && !e.repeat) toggleKeymap(); e.preventDefault(); return; }
@@ -1706,8 +1901,8 @@ async function shareDialog(k) {
   const fl = await request({ type: 'friendList' }, 'friends').catch(() => ({ friends: [] }));
   const ok = fl.friends.filter((f) => f.status === 'friend');
   openDialog(`<h3>分享「${esc(k.name)}」</h3>
-    ${k.device === 'desktop'
-      ? '<p class="err">⚠ 這是分享你整台電腦的主螢幕：對方會看到螢幕上的所有東西（訊息、密碼管理員、檔案…）。選「可以操作」的話，對方能用滑鼠鍵盤操作你的電腦。只分享給信任的人，用完記得在「分享管理」撤銷。</p>'
+    ${isScreenId(k.device)
+      ? '<p class="err">⚠ 這是分享這台電腦的整個螢幕：對方會看到螢幕上的所有東西（訊息、密碼管理員、檔案…）。選「可以操作」的話，對方能用滑鼠鍵盤操作你的電腦。只分享給信任的人，用完記得在「分享管理」撤銷。</p>' + (k.device === 'desktop' ? '' : '<p class="muted">分享記的是第幾個螢幕：之後加接、拔掉螢幕，順序可能會變，請到「分享管理」撤銷再重新分享。</p>')
       : k.device.startsWith('app:')
         ? `<p class="muted">對方只會看到這個視窗（${esc(k.exe || '')}）和它的聲音，看不到電腦上的其他東西；「可以操作」時，Windows 鍵、Alt+Tab 這些會跳出視窗的按鍵會被擋掉。<br>Easy2Link 記的是程式和視窗標題：程式重開後，同樣標題的視窗還是會分享出去。</p>
            <p class="err">⚠ 「可以操作」時，對方能在這個程式裡做任何事（例如瀏覽器的話就能開其他網頁）。只分享給信任的人。</p>`

@@ -88,12 +88,23 @@ Copy-Item (Join-Path $Wv2Dir 'LICENSE.txt') "$Stage\WebView2-LICENSE.txt"
 
 Write-Host '== 編譯螢幕擷取程式'
 # winexe：不開主控台視窗（系統管理員模式由排程工作啟動時，主控台程式會跳出命令字元視窗）；stdin/stdout 照樣能用
-& $csc /nologo /target:winexe /platform:x64 /unsafe /optimize+ /codepage:65001 `
-    "/out:$Agent\vendor\e2l-screen.exe" `
-    /r:System.Windows.Forms.dll /r:System.Drawing.dll `
-    "/r:$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" "/r:$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" `
-    "$PSScriptRoot\screen\Screen.cs"
-if ($LASTEXITCODE -ne 0) { throw '螢幕擷取程式編譯失敗' }
+# 系統管理員模式、高畫質的權限是認這個檔案的雜湊：每次重新編譯雜湊都會變，使用者就得在那台電腦前再按一次「是」。
+# 所以原始碼沒改就沿用上次編譯好的檔案。
+$ScreenSrc = [IO.File]::ReadAllText("$PSScriptRoot\screen\Screen.cs").Replace("`r`n", "`n")
+$ScreenKey = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($ScreenSrc))).Replace('-', '').Substring(0, 16).ToLower()
+$ScreenExe = "$PSScriptRoot\dist\screen-cache\$ScreenKey.exe"
+if (Test-Path $ScreenExe) {
+    Write-Host '   原始碼沒有改，沿用上次編譯的檔案'
+} else {
+    New-Item -ItemType Directory -Force (Split-Path $ScreenExe) | Out-Null
+    & $csc /nologo /target:winexe /platform:x64 /unsafe /optimize+ /codepage:65001 `
+        "/out:$ScreenExe" `
+        /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+        "/r:$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" "/r:$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" `
+        "$PSScriptRoot\screen\Screen.cs"
+    if ($LASTEXITCODE -ne 0) { throw '螢幕擷取程式編譯失敗' }
+}
+Copy-Item $ScreenExe "$Agent\vendor\e2l-screen.exe" -Force
 
 Write-Host '== 準備執行環境'
 $node = (Get-Command node).Source

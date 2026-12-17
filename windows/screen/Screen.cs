@@ -1999,7 +1999,7 @@ namespace Easy2Link.Screen
             DpiAware();
             try
             {
-                if (args.Length >= 1 && args[0] == "thumb") return Thumb(args.Length > 1 ? int.Parse(args[1]) : 320);
+                if (args.Length >= 1 && args[0] == "thumb") return Thumb(args.Length > 1 ? int.Parse(args[1]) : 320, args.Length > 2 ? args[2] : null);
                 if (args.Length >= 1 && args[0] == "windows")
                 {
                     var o = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
@@ -2050,7 +2050,7 @@ namespace Easy2Link.Screen
                     stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
                     return RunStream(args);
                 }
-                Console.Error.WriteLine("用法：e2l-screen stream <長邊> <fps> <位元率> [hw|sw] [視窗] [audio] [mon=N] [sysaudio] [cpuconv] | serve | windows | monitors | thumb <寬度> | bench <長邊> | checkport <埠>");
+                Console.Error.WriteLine("用法：e2l-screen stream <長邊> <fps> <位元率> [hw|sw] [視窗] [audio] [mon=N] [sysaudio] [cpuconv] | serve | windows | monitors | thumb <寬度> [DISPLAY1] | bench <長邊> | checkport <埠>");
                 return 1;
             }
             catch (Exception e)
@@ -2213,9 +2213,17 @@ namespace Easy2Link.Screen
             finally { Marshal.FreeHGlobal(buf); }
         }
 
-        static int Thumb(int width)
+        /// <param name="display">螢幕名稱（Monitors() 的 name，例如 DISPLAY2）；null＝主螢幕</param>
+        static int Thumb(int width, string display)
         {
-            var b = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+            var screen = System.Windows.Forms.Screen.PrimaryScreen;
+            if (display != null)
+            {
+                screen = Array.Find(System.Windows.Forms.Screen.AllScreens,
+                    x => string.Equals(x.DeviceName.TrimEnd('\0').Replace(@"\\.\", ""), display, StringComparison.OrdinalIgnoreCase));
+                if (screen == null) throw new Exception("找不到螢幕 " + display);
+            }
+            var b = screen.Bounds;
             using (var full = new Bitmap(b.Width, b.Height, PixelFormat.Format24bppRgb))
             {
                 using (var g = Graphics.FromImage(full)) g.CopyFromScreen(b.Left, b.Top, 0, 0, b.Size);
