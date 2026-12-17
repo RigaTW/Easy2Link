@@ -1,273 +1,280 @@
-# Easy2Link：遠端操作家裡電腦上的模擬器
+<p align="right"><a href="README.md"><img src="docs/images/lang-en-on.svg" alt="English" height="30"></a> <a href="README.zh-TW.md"><img src="docs/images/lang-zh.svg" alt="正體中文" height="30"></a></p>
 
-用手機或另一台電腦，遠端看畫面並操作家裡任何一台電腦上的雷電、MuMu 模擬器。
-掛機時斷線、角色死亡、畫面卡住會通知你的手機。免費、開源，不需要架伺服器。
+# Easy2Link: control the Android emulators on your home PCs from anywhere
 
-**[⬇ 下載最新版](https://github.com/RigaTW/Easy2Link/releases/latest)**
+Watch and control the LDPlayer and MuMu emulators on any of your home PCs, from your phone or another computer.
+Get a phone notification when an idle game disconnects, your character dies, or the screen freezes. Free, open source, and no server to set up.
 
-![控制台：同一個群組裡所有電腦的模擬器](docs/images/console.jpg)
+**[⬇ Download the latest version](https://github.com/RigaTW/Easy2Link/releases/latest)**
 
-![掛機監控設定：畫面卡住、斷線、角色死亡時通知手機](docs/images/monitor.jpg)
+![Console: every emulator and screen on the PCs in your group](docs/images/console.jpg)
 
-<sub>截圖中的遊戲畫面已模糊處理，名稱為示意。</sub>
+![Phone app: devices, an alert, and settings](docs/images/phone.jpg)
 
-- **在外面也能連**：畫面由手機和電腦直接點對點傳送（WebRTC），不經過任何轉送伺服器；配對訊息透過公共 Nostr 中繼站傳遞，內容加密。大部分網路不需要 Tailscale 或開路由器的埠（少數行動網路、公司網路可能連不上）。
-- **一次看所有電腦**：家裡幾台電腦、幾十個模擬器都在同一個清單裡，可以遠端啟動、重新開機。開著的模擬器卡片直接播即時小畫面（360p、每秒 30 格，沒有聲音），不用點進去也看得到遊戲現在怎樣；電腦控制台最多同時 6 張，手機 App 在家裡時最上面 4 台，在外面改成約每 20 秒更新一次截圖。電腦螢幕的縮圖每 15 秒更新。每一路即時縮圖會讓那台模擬器多用約半個 CPU 核心；未啟動的收成精簡清單。上方可以切換「全部／模擬器／電腦螢幕」，也可以改成大預覽（一排一兩張大畫面，一眼看清楚遊戲現在怎樣）；手機 App 在清單上方有同樣的選項。打開主頁會先顯示這台，其他電腦回應一台就補上一台。
-- **打字（可以打中文）**：點到模擬器或電腦上的輸入框（遊戲聊天框、網頁搜尋欄）時，手機 App、電腦控制台和網頁版會自動跳出打字列，手機鍵盤也會一起出現。打好按送出（會再按一下 Enter），或只送文字不按 Enter。沒自動跳出來時，按右側的打字鈕（手機 App 在按鍵選單裡）一樣可以打。
-- **掛機監控**：遊戲閃退回桌面、畫面停住、和伺服器斷線、畫面上出現「死亡」「斷線」時通知手機，並自動存下出事前的截圖。
-- **畫質**：預設 720p；1080p 為每秒 24 格。模擬器視窗縮到最小也能看。
-- **電腦螢幕**：除了模擬器，也能遠端看、操作整台電腦的螢幕（滑鼠、鍵盤、滾輪；手機上點一下＝左鍵，有右鍵、打字、貼上按鈕）。擷取、縮放、顏色轉換、編碼都在顯示卡上，4K 原始畫質也能每秒 60 格，也會傳那台電腦的聲音（可以靜音）。有好幾個螢幕時，主頁每個螢幕一張卡片、各有縮圖，觀看時也可以切換。也能像模擬器一樣分享給好友或用連結分享（分享前會提醒：對方看得到你整個螢幕）。
-- **剪貼簿同步**：在電腦控制台看電腦螢幕時，按 Ctrl+V 會先把你這邊的剪貼簿送過去再貼上；那台電腦複製文字時，會放進你這邊的剪貼簿（只有自己群組的人，好友和分享連結不會收到那台電腦的剪貼簿）。手機 App 有「貼上」按鈕。
-- **個別視窗**：「電腦螢幕」卡片的「⋯」→「觀看個別視窗…」（手機 App 按電腦螢幕右邊的「⋮」），只傳單一視窗的畫面和那個程式的聲音（被其他視窗擋住也看得到），按滑鼠鍵盤時會先把它拉到最前面。視窗也能分享給好友或用連結分享：對方只看得到那個視窗，Windows 鍵、Alt+Tab 等會跳出視窗的按鍵會被擋掉。
-- **模擬器的聲音**：Android 11 以上的模擬器（例如雷電 14、MuMu 12）會一起傳聲音；雷電 9 是 Android 9，沒有聲音。
-- **系統管理員模式**：雷電模擬器等程式以系統管理員權限執行，Windows 不讓一般程式遠端操作它們（點到之後滑鼠鍵盤會沒反應）。在「電腦螢幕」卡片的「⋯」→「系統管理員模式…」開啟一次（Windows 會詢問系統管理員權限），之後就能操作。擷取程式會複製到 Program Files（一般程式改不了），而且只接受 Easy2Link 本身的請求；Easy2Link 更新後要再確認一次。
-- **高畫質（電腦對電腦）**：在電腦控制台按其他電腦卡片上的「高畫質」，用開源的 Sunshine＋Moonlight 看那台的整個螢幕，畫面直接嵌在控制台裡。解析度跟那台的螢幕一樣，每秒格數跟兩台螢幕的更新率走（最高 240），延遲很低。那台有好幾個螢幕時，工具列的「看螢幕 2」可以直接切換，也可以從螢幕卡片的「⋯」選「用高畫質看這個螢幕」。同一個區網直接連；不在同一個區網時透過 Tailscale。詳見下方「高畫質」。
-- **多視窗**：卡片「⋯」選「在新視窗開啟」（或 Ctrl＋按「觀看」），每個畫面一個視窗，可以同時看好幾個。每個畫面會各自記住畫質、每秒格數，以及視窗的大小和位置。
-- **複製貼上、傳檔案**：文字可以在各個視窗和這台電腦之間複製貼上。檔案在 A 電腦的畫面按 Ctrl+C，到 B 電腦或模擬器的畫面按 Ctrl+V 就會傳過去；也可以從這台把檔案、資料夾拖進畫面（電腦存到「下載\Easy2Link」，模擬器存到 Download）。只限同群組、一般畫質的畫面。
-- **USB 橋接**：同群組的電腦可以互相使用對方插著的 USB 裝置（隨身碟、讀卡機、加密狗、印表機），像拔下來插到這台一樣。預設關閉，在「設定」打開。詳見下方「USB 橋接」。
-- **群組隔離**：只有配對過的手機和電腦看得到你的模擬器，連線全程加密。
+<details>
+<summary>More screenshots: watching an emulator, idle monitoring settings</summary>
 
-## 使用聲明
+![Watching an emulator, with the toolbar on the right](docs/images/viewer.jpg)
 
-請先了解 Easy2Link 會做什麼、不會做什麼：
+![Idle monitoring settings: notify the phone when the screen freezes, the game disconnects, or the character dies](docs/images/monitor.jpg)
 
-- **會轉送你的操作**：你在手機或另一台電腦上的點擊、滑動、按鍵，會原封不動送進模擬器，就像你本人坐在電腦前操作。
-- **沒有自動練功**：沒有巨集、自動點擊、自動戰鬥之類的功能，也不會替你決定任何遊戲裡的動作。
-- **不碰遊戲本身**：不讀、不改遊戲記憶體，不注入遊戲程式，不攔截或修改遊戲的網路連線。
-- **掛機監控只讀取畫面**：定時截圖，用 Windows 內建的文字辨識看畫面上的字，判斷是否斷線或死亡並通知你，不會替你按任何東西。
-- **選擇性的自動動作**：
-  - 「自動重開遊戲」預設關閉：開啟後，遊戲掉回桌面時會重新開啟遊戲 App，模擬器被關掉時會開機再開遊戲，不會在遊戲裡做任何操作。
-  - 為了能連線，Easy2Link 會自動開啟雷電模擬器的「ADB 本地連接」設定（修改前會備份，可以關閉這個行為，見下方說明）。
-- **遊戲規範由你自己確認**：每款遊戲的使用條款不同，有些遊戲禁止任何第三方工具或遠端操作。使用前請自行確認，因違反遊戲規範造成的後果由使用者自行負責。
+</details>
 
-LDPlayer（雷電模擬器）、MuMu 模擬器等名稱屬於各自的權利人，本專案與他們沒有關係。
+<sub>Screenshots show version 0.9.55 and phone app 1.10.0. Computer names are examples, and the game and desktop pictures are placeholder artwork.</sub>
 
-## 下載
+> **Language:** the console and the phone app are currently in Traditional Chinese only. This guide gives the English meaning first, followed by the label you will see on screen, such as Watch (觀看).
 
-到 [Releases](https://github.com/RigaTW/Easy2Link/releases/latest) 下載：
+## Features
 
-| 檔案 | 用途 |
+- **Works away from home**: video goes directly between your phone and your PC (WebRTC), never through a relay server. Pairing messages travel through public Nostr relays and are encrypted. Most networks need neither Tailscale nor router port forwarding, though some mobile and company networks may block direct connections.
+- **All your PCs in one list**: several PCs and dozens of emulators in one place, with remote start and restart.
+  - Running emulators show a live preview on their card (360p, 30 fps, no sound). The console plays up to 6 at once. The phone app plays the top 4 at home; away from home it refreshes a still picture about every 20 seconds. Computer screens refresh every 15 seconds.
+  - Each live preview uses roughly half a CPU core in that emulator.
+  - Filter by All (全部), Emulators (模擬器) or Computer screens (電腦螢幕), and switch between standard and large previews.
+- **Typing, including Chinese**: tap a text field in an emulator or on a PC and a typing bar appears in the phone app, the console and the web viewer. If it doesn't appear, use the typing button (打字).
+- **Idle monitoring**: notifies your phone when a game crashes to the home screen, the picture freezes, the server connection drops, or words such as "dead" or "disconnected" appear on screen. Screenshots from just before the event are saved automatically.
+- **Picture quality**: 720p by default; 1080p runs at 24 fps. Works even when the emulator window is minimized.
+- **Computer screens**: watch and control a whole PC with mouse, keyboard and wheel. On a phone, one tap is a left click, and there are buttons for right click, typing and paste.
+  - Capture, scaling, color conversion and encoding all run on the graphics card, so even 4K at original quality can reach 60 fps. PC sound is included and can be muted.
+  - With several monitors, each one has its own card and preview, and you can switch while watching.
+  - Screens can be shared with friends or by link. You are reminded first that the other person will see your entire screen.
+- **Clipboard sync**: while watching a computer screen in the console, Ctrl+V sends your clipboard over before pasting, and text copied on that PC arrives in your clipboard. This works only within your own group; friends and share links never receive that PC's clipboard. The phone app has a paste button (貼上).
+- **Single windows**: on a computer screen card, choose "⋯" → Watch a single window (觀看個別視窗…), or "⋮" in the phone app. Only that window's picture and that program's sound are sent, even when other windows cover it. A window can also be shared: the other person sees only that window, and keys that would leave it, such as the Windows key and Alt+Tab, are blocked.
+- **Emulator sound**: available on Android 11 and later, such as LDPlayer 14 and MuMu 12. LDPlayer 9 runs Android 9 and has no sound.
+- **Administrator mode**: Windows doesn't let normal programs control ones that run as administrator, such as LDPlayer, so the mouse and keyboard stop responding once you click them. Turn it on once from the computer screen card: "⋯" → Administrator mode (系統管理員模式…). Windows will ask for permission. The capture program is copied to Program Files, where normal programs can't change it, and accepts requests only from Easy2Link. You confirm again only when an update changes the capture program.
+- **High quality, PC to PC**: press High quality (高畫質) next to another PC to view its whole screen through the open-source Sunshine and Moonlight, embedded in the console. It matches that screen's resolution and the refresh rate of both screens, up to 240 fps, with low latency. See [High quality](#high-quality-pc-to-pc).
+- **Multiple windows**: choose "⋯" → Open in a new window (在新視窗開啟), or Ctrl+click Watch (觀看), to watch several screens side by side. Each one remembers its own quality, frame rate, window size and position.
+- **Copy, paste and file transfer**: copy text between the screens you're watching and your own PC. Press Ctrl+C on a file in PC A's window and Ctrl+V in PC B's or an emulator's window to send it, or drag files and folders in from your own PC. PCs save to `Downloads\Easy2Link` and emulators to `Download`. Up to 5,000 files at a time, only within your own group and at normal quality.
+- **USB bridge**: use a USB device plugged into another PC in your group (flash drive, card reader, license dongle, printer) as if it were plugged into yours. Off by default. See [USB bridge](#usb-bridge).
+- **Private groups**: only paired phones and PCs can see your emulators, and every connection is encrypted.
+
+## What Easy2Link does and doesn't do
+
+- **It forwards your input.** Taps, swipes and keys from your phone or other PC go to the emulator unchanged, as if you were sitting at that PC.
+- **It doesn't play for you.** There are no macros, auto-clickers or auto-battle features, and it never makes in-game decisions.
+- **It doesn't touch the game.** It doesn't read or change game memory, inject code, or intercept or modify the game's network traffic.
+- **Monitoring only reads the screen.** It takes periodic screenshots and uses the text recognition built into Windows to look for disconnects or deaths, then notifies you. It never presses anything for you.
+- **A few automatic actions, which you control:**
+  - Relaunch the game automatically (自動重開遊戲) is off by default. When on, it reopens the game app after it falls back to the home screen, or starts the emulator again if it was closed. It does nothing inside the game.
+  - To connect, Easy2Link turns on LDPlayer's local ADB connection setting. It makes a backup first, and you can disable this (see below).
+- **Check your game's rules yourself.** Terms differ between games, and some forbid any third-party tool or remote control. You are responsible for any consequences of breaking a game's rules.
+
+LDPlayer, MuMu and other names belong to their respective owners. This project is not affiliated with them.
+
+## Download
+
+From [Releases](https://github.com/RigaTW/Easy2Link/releases/latest):
+
+| File | Use |
 |---|---|
-| `Easy2LinkSetup.exe` | Windows 安裝檔，每台跑模擬器的電腦都要裝 |
-| `Easy2Link-arm64.apk` | Android 手機 App（iPhone 版準備中） |
-| `Easy2Link-linux.tar.gz` | Linux 版（Ubuntu 等），加入群組後用瀏覽器看其他電腦的模擬器 |
+| `Easy2LinkSetup.exe` | Windows installer. Install it on every PC that runs emulators |
+| `Easy2Link-arm64.apk` | Android app (an iPhone version is in preparation) |
+| `Easy2Link-linux.tar.gz` | Linux version (Ubuntu and similar). Join a group and use a browser to view the emulators on other PCs |
 
-自己打包的話，產物會在 `windows/dist/`、`app/dist/`、`linux/dist/`（見下方「重新打包」）。
+Other files in a release are used by automatic updates and the high quality feature; you don't need to download them. If you build from source, the output goes to `windows/dist/`, `app/dist/` and `linux/dist/` (see [Building](#building)).
 
-## 安裝 Windows 版（每台電腦）
+## Install on Windows (every PC)
 
-1. 執行 `Easy2LinkSetup.exe`。這個安裝檔沒有數位簽章，Windows 可能會跳出「Windows 已保護您的電腦」，請按「其他資訊」→「仍要執行」。
-2. 詢問防火牆時按「是」，手機和其他電腦才連得進來。
-3. 裝好後 Easy2Link 會在背景執行，開機也會自動啟動。工作列右下角會有 Easy2Link 圖示。
-4. 雙擊圖示開啟控制台：
-   - **第一台電腦**：按「建立群組」，取個名字（例如「我家」）。
-   - **其他電腦**：在第一台電腦按「綁定手機／新電腦」，畫面會出現 6 位數配對碼；在新電腦的控制台按「加入群組」輸入配對碼。同一個區域網路會自動找到，找不到時可以填第一台電腦的 IP。
-   - 只有同一個群組的電腦和手機看得到彼此的模擬器，別人裝了 Easy2Link 也看不到你的。
+1. Run `Easy2LinkSetup.exe`. The installer isn't digitally signed, so Windows may show "Windows protected your PC". Choose **More info** → **Run anyway**.
+2. Answer **Yes** when asked about the firewall, so your phone and other PCs can connect.
+3. Easy2Link then runs in the background and starts with Windows. Its icon is in the notification area at the bottom right.
+4. Double-click the icon to open the console:
+   - **First PC**: choose Create a group (建立群組) and give it a name, such as "Home".
+   - **Other PCs**: on the first PC, press Pair a phone or new PC (綁定手機／新電腦) to show a 6-digit code. On the new PC, choose Join a group (加入群組) and enter it. PCs on the same local network are found automatically; if not, enter the first PC's IP address.
+   - Only phones and PCs in the same group can see each other's emulators. Other people who install Easy2Link can't see yours.
 
-控制台最上面的「開始使用」清單會一步步帶你完成：建立群組、綁定手機、檢查在外面能不能連、確認模擬器可以連線。全部打勾後就可以關掉。
+The Getting started list (開始使用) at the top of the console walks you through creating a group, pairing a phone, checking access from outside, and confirming that an emulator is reachable. Close it once everything is ticked.
 
-**雷電的 ADB 會自動開啟**：Easy2Link 會自動把每個雷電實例的「ADB 偵錯 → 開啟本地連接」打開（修改前在同一個資料夾留一份 `.easy2link.bak` 備份）。關著的實例下次啟動就生效；正在執行的實例會顯示「重新啟動一次就能連線」，按「重新啟動」即可（手機 App 在「⋮」選單裡）。不想自動修改的話，在 `config.json` 加上 `"autoLdAdb": false`。MuMu 不需要設定。
+**LDPlayer's ADB setting is turned on for you.** Easy2Link sets each LDPlayer instance's ADB debugging to "Open local connection" and keeps a `.easy2link.bak` backup in the same folder. Stopped instances pick it up the next time they start. Running ones say they need a restart: press Restart (重新啟動), which is in the "⋮" menu in the phone app. To stop Easy2Link from changing this, add `"autoLdAdb": false` to `config.json`. MuMu needs no setup.
 
-## 安裝 Linux 版（Ubuntu）
+## Install on Linux (Ubuntu)
 
-Linux 電腦上不跑模擬器也可以裝：加入群組後，用瀏覽器打開控制台就能看、操作家裡 Windows 電腦上的模擬器。
+A Linux PC doesn't need to run emulators. Join a group, open the console in a browser, and you can watch and control the emulators on your Windows PCs.
 
 ```bash
 tar -xzf Easy2Link-linux.tar.gz
 bash easy2link/linux/install.sh
 ```
 
-- 裝在自己的帳號底下（`~/.local/share/easy2link`），不需要 sudo。第一次會從 nodejs.org 下載 Node.js（比對雜湊後才用）。
-- 登入後自動在背景執行（systemd 使用者服務），應用程式選單裡的「Easy2Link」會打開控制台 `http://localhost:8780/`（8780 不能用時會自動改用 18780 或 28780，並記在設定檔）。
-- 控制台按「加入群組」，輸入 Windows 電腦「綁定手機／新電腦」顯示的配對碼。
-- 記錄檔：`journalctl --user -u easy2link -f`；移除：`bash ~/.local/share/easy2link/linux/uninstall.sh`。
+- It installs under your own account (`~/.local/share/easy2link`) and doesn't need sudo. The first time, it downloads Node.js from nodejs.org and checks its hash before using it.
+- It runs in the background after you log in (a systemd user service). "Easy2Link" in the app menu opens the console at `http://localhost:8780/`. If port 8780 is unavailable, it switches to 18780 or 28780 and saves that in the config file.
+- Press Join a group (加入群組) and enter the code shown by Pair a phone or new PC (綁定手機／新電腦) on a Windows PC.
+- Logs: `journalctl --user -u easy2link -f`. Uninstall: `bash ~/.local/share/easy2link/linux/uninstall.sh`.
 
-## 自動更新
+## Automatic updates
 
-0.9.10 起，電腦每 6 小時會到本專案的 [GitHub Releases](https://github.com/RigaTW/Easy2Link/releases) 檢查新版，有新版就自動下載安裝，不用重新下載安裝檔（0.9.9 以前的版本要手動裝一次新版）。
-同一個群組裡只要有一台電腦裝了新版，其他電腦（Windows、Linux）也會在 10 分鐘內從它那裡跟著更新，手機 App 也會出現「有新版 App」。
+Since 0.9.10, each PC checks this project's [GitHub Releases](https://github.com/RigaTW/Easy2Link/releases) every 6 hours and installs new versions by itself. Versions 0.9.9 and earlier need one manual install.
+Once one PC in a group has a new version, the others (Windows and Linux) update from it within about 10 minutes, and the phone app shows that a new version is available.
 
-- **自動更新開關**：控制台「設定」可以關掉「自動更新」。關掉後有新版只會在「設定」提示，按「檢查更新」才安裝（0.9.36 起）。
-- 檢查新版時只會連到 GitHub（api.github.com），不會送出任何群組或模擬器資料。不想檢查的話，在 `config.json` 加上 `"updateRepo": ""`。
-- 自己 fork 打包的版本只接受自己金鑰簽的更新；要從自己的專案更新，在 `config.json` 設 `"updateRepo": "你的帳號/專案"`，或改 `agent/src/update.js` 的 `DEFAULT_UPDATE_REPO`。
+- **Turning it off**: switch off Automatic updates (自動更新) in Settings (設定). New versions are then only announced there, and install when you press Check for updates (檢查更新).
+- Checking contacts only GitHub (api.github.com) and sends no group or emulator data. To disable it completely, add `"updateRepo": ""` to `config.json`.
+- Updates are signed with the publisher's key, and PCs only pass official versions to each other.
+- Updates wait until nobody is watching, because Easy2Link restarts for a few seconds. New files are prepared first and then swapped in; if that fails, the previous version is restored. The log is `%APPDATA%\Easy2Link\install.log`.
+- Settings also lists the versions of the other PCs in your group. Press Check for updates (檢查更新) next to an older one to update it right away (that PC needs 0.9.16 or later).
+- The phone downloads new app versions from your own PC, so it must be on your home Wi-Fi. The first time, Android asks you to allow installing unknown apps.
+- If you build your own fork, it accepts only updates signed with your key. To update from your own project, set `"updateRepo": "your-account/project"` in `config.json`, or change `DEFAULT_UPDATE_REPO` in `agent/src/update.js`.
 
-- 更新檔由發行者的金鑰簽章，電腦之間只會互傳正式版本。
-- 有人正在觀看畫面時會等看完再更新（更新時 Easy2Link 會重新啟動幾秒）。新檔案會先準備好再替換，失敗會自動換回原來的版本；紀錄在 `%APPDATA%\Easy2Link\install.log`。
-- 控制台「設定」可以看到目前版本，按「檢查更新」立刻檢查。
-- 「設定」也會列出群組其他電腦的版本，比這台舊的可以直接按它旁邊的「檢查更新」，叫那台立刻更新（那台要 0.9.16 以上）。
-- 手機要在家裡 Wi-Fi 才能下載新版 App（從自己的電腦下載）。第一次會要求允許「安裝不明應用程式」。
+## Idle monitoring and notifications
 
-## 掛機監控與通知
+Leave the emulator on the game screen, then choose Idle monitoring (掛機監控) from its "⋯" menu ("⋮" or a long press in the phone app). Easy2Link remembers which game is open and checks once a minute:
 
-在模擬器的「⋯」選單（手機 App 在模擬器右邊的「⋮」，或長按）選「掛機監控」，請先讓模擬器停在遊戲畫面，開啟時會記下是哪個遊戲。之後每分鐘檢查一次，出狀況就通知：
-
-| 狀況 | 說明 |
+| Event | Details |
 |---|---|
-| 模擬器被關掉了 | 模擬器閃退或被關閉（用 Easy2Link 自己關的不算） |
-| 模擬器沒有回應 | 模擬器開著但連不上超過 3 分鐘 |
-| 遊戲掉回桌面 | 遊戲閃退、回到 Android 桌面 |
-| 畫面停住不動 | 畫面完全沒變超過設定的時間（預設 10 分鐘，可以關掉） |
-| 遊戲連線中斷 | 遊戲還開著，但連到遊戲伺服器的連線消失超過 2 分鐘（預設開啟；不用 TCP 連線的遊戲不會誤報，只是偵測不到） |
-| 畫面顯示斷線／角色死亡 | 用 Windows 內建的文字辨識讀遊戲畫面，最近三次檢查（約 3 分鐘）裡有兩次看到「重新連線」「連線中斷」或「死亡」「復活」之類的字（預設開啟，關鍵字可以在監控設定裡改）。需要 Windows 有「中文（繁體，台灣）」語言，Linux 版沒有這個功能 |
+| Emulator closed | It crashed or was closed (closing it through Easy2Link doesn't count) |
+| Emulator not responding | It is running but unreachable for more than 3 minutes |
+| Game fell back to the home screen | The game crashed or returned to the Android home screen |
+| Picture frozen | Nothing has changed for the time you set (10 minutes by default; can be turned off) |
+| Game connection lost | The game is open but has had no connection to its server for more than 2 minutes. On by default. Games that don't use TCP cause no false alarms; they just can't be detected |
+| Disconnect or death shown on screen | Windows text recognition finds words such as 重新連線 (reconnect), 連線中斷 (connection lost), 死亡 (dead) or 復活 (revive) in two of the last three checks, about 3 minutes. On by default, and you can change the keywords. Windows needs the Chinese (Traditional, Taiwan) language installed. Not available on Linux |
 
-- **定時截圖**：可以設定每 15 分鐘～2 小時把模擬器畫面傳到手機通知欄（不響鈴，每台只留最新一張），不用打開 App 就能看角色還在不在打怪。需要手機 App 1.7.2 以上。
-- 通知紀錄可以在電腦控制台或手機 App 按「清除紀錄」清掉（會清掉群組裡所有電腦的紀錄）。
-- **出事自動存證**：每次通知時，會把出事前約 3 分鐘的截圖（每分鐘一張）和畫面上讀到的字存到那台電腦設定資料夾裡的 `samples`（最多留 40 組）。
-- **存成範例畫面**：剛好看到角色死亡、斷線的畫面時，在模擬器的「⋯」（手機按「⋮」）選「存成範例畫面…」，會存下畫面並顯示讀到的字、會不會被判定成死亡或斷線，方便調整關鍵字。手機需要 App 1.7.3 以上。
+- **Phone notifications**: in the app's Settings tab (設定), turn on Receive idle alerts (接收掛機通知), then press Send a test notification (送出測試通知) to check. The app keeps a background connection, shown by a permanent notification. Set its battery use to "Unrestricted" so power saving doesn't cut it off.
+- **Tap an alert** to see what happened and that emulator's current picture, with buttons to watch, launch the game, start, or restart the emulator.
+- **Scheduled screenshots**: send the emulator's picture to your notification area every 15 minutes to 2 hours. They are silent, and only the latest one per emulator is kept.
+- **Automatic evidence**: each alert saves screenshots from about the last 3 minutes (one per minute) and the text read from them, in the `samples` folder inside that PC's settings folder. Up to 40 sets are kept.
+- **Save a sample** (存成範例畫面…): when a death or disconnect is on screen, choose this from the "⋯" or "⋮" menu. It saves the picture, shows the text it read, and tells you whether it would count as a death or disconnect, so you can adjust the keywords.
+- **Relaunch automatically** (自動重開遊戲) is off by default. When on, it reopens a game that fell back to the home screen, and restarts an emulator that was closed before opening the game.
+- The console keeps the full history under Idle alerts (掛機通知), and shows desktop notifications if your browser allows them. Clear history (清除紀錄), in the console or the phone app, clears it on every PC in the group.
+- Launch game (啟動遊戲) in the emulator menu opens the game that monitoring remembered.
 
-- 監控只讀取畫面和狀態，不會操作遊戲。
-- 「自動重開遊戲」打開時：遊戲掉回桌面就重新打開遊戲；模擬器被關掉就開機再開遊戲。預設關閉。
-- **手機通知**：App 的「設定」分頁 → 打開「接收掛機通知」，可以按「送出測試通知」確認。App 會在背景保持連線（通知列有一個「掛機通知已開啟」），建議把電池設為「不限制」，以免省電時被切斷。點通知可以直接觀看、啟動遊戲或重新啟動模擬器。
-- 電腦控制台左邊「掛機通知」有全部紀錄，瀏覽器允許通知時也會跳出桌面通知。
-- 模擬器選單裡的「啟動遊戲」會打開監控記下的遊戲。
+## Install the phone app (Android)
 
-## 從 EmuRemote 升級
+1. Copy `Easy2Link-arm64.apk` to your phone and install it. You need to allow installing unknown apps.
+2. In the console, press Pair a phone or new PC (綁定手機／新電腦). In the app, press Scan QR code (掃描 QR Code) and scan it. Or press Use a pairing code (改用配對碼) and enter the PC's IP address and the 6-digit code. Each code works once, for 10 minutes.
+3. The app has three tabs: Devices (裝置), Notifications (通知) and Settings (設定). Tap an available emulator or computer screen to open it full screen; the buttons at the top show one PC at a time. While watching, the button menu has back, home, recent apps, typing, sound and quality.
+4. The "⋮" next to each emulator lets you start, restart or close it, and set up monitoring.
+5. If you lose your phone, press Reset group key (重設群組密鑰) in the console's Settings. Every existing pairing stops working, the other PCs update automatically, and you scan again with your new phone.
 
-舊版叫 EmuRemote。直接執行新的 `Easy2LinkSetup.exe` 就好：
-- 會自動移除舊版的程式、捷徑和開機啟動，群組、好友、分享設定都會搬過來，不用重新綁定。
-- 程式位置改了，Windows 防火牆要重新允許一次：安裝時按「是」，或之後在控制台「開始使用」按「開放防火牆」。
-- 舊的 QR Code、分享連結和好友碼（`emuremote://` 開頭）都還能用。
-- Android 請安裝新的 `Easy2Link.apk`，會直接覆蓋舊的 App，綁定保留。
+## Picture quality
 
-## 安裝手機 App（Android）
+While watching, choose the quality from the button menu on the phone or the toolbar on the right in the console. The phone's default is in Settings → Default quality (預設畫質).
 
-1. 把 `Easy2Link.apk` 傳到手機上安裝（需要允許「安裝不明來源的應用程式」）。
-2. 在電腦控制台按「綁定手機／新電腦」，用 App 按「掃描 QR Code」掃畫面上的 QR Code 就綁定好了。也可以按「改用配對碼」手動輸入電腦 IP 和 6 位數配對碼。配對碼只能用一次，10 分鐘內有效。
-3. 清單會依電腦分組，點一個「可連線」的實例就能全螢幕操作。旁邊的按鈕依序是返回、主畫面、多工、畫質、離開。點到遊戲的聊天框等輸入框時，畫面下方會跳出打字列和手機鍵盤，可以直接打中文送出。
-4. 每個實例右邊的「⋮」選單可以遠端啟動或關閉模擬器。
-5. 手機遺失時，在電腦控制台「設定」按「重設群組密鑰」，所有舊的綁定都會失效，其他電腦會自動更新，手機重新掃描即可。
-
-## 畫質
-
-觀看時按「畫質」按鈕（網頁控制台在上方選單）可以選：
-
-| 選項 | 解析度 | 適合 |
+| Option | Resolution | Good for |
 |---|---|---|
-| 原始 | 模擬器本身設定的解析度，每秒 24 格 | 截圖、看清楚細節 |
-| 1080p | 長邊 1920，每秒 24 格 | 掛機時看清楚畫面 |
-| 900p | 長邊 1600 | 想清楚又要即時，推薦 |
-| 720p（預設） | 長邊 1280 | 一般、行動網路，延遲最低 |
-| 540p | 長邊 960 | 網路很慢時 |
+| Original | The emulator's own resolution, 24 fps | Screenshots and fine detail |
+| 1080p | Long side 1920, 24 fps | A clear view of an idle game |
+| 900p | Long side 1600, 30 fps | Sharp but still responsive |
+| 720p (default, recommended) | Long side 1280 | Clear, light on data, low latency |
+| 540p | Long side 960 | Very slow networks |
 
-720p、540p 可以選 60fps，900p 固定 30fps，1080p 和原始固定 24fps。不會超過模擬器本身的解析度。設定會記住，下次沿用。
+These limits apply to emulators: 720p and 540p can run at 60 fps, and the picture never exceeds the emulator's own resolution. Computer screens are encoded on the graphics card and can use 60 fps at any quality. The console remembers the setting for each screen.
 
-**為什麼 1080p 會延遲？** 畫面是在模擬器裡面的 Android 壓縮成影片，雷電模擬器只有軟體編碼器（用 CPU 壓），
-1080p 每格的像素是 720p 的 2.25 倍，CPU 壓不過來就會排隊，延遲從約 0.03 秒變成 0.1～0.6 秒，而且忽快忽慢。
-實測：720p 約 30ms、900p 約 40ms、1080p 30fps 60～600ms。
-所以 1080p 和原始改成每秒 24 格：CPU 壓得過來，畫面就穩（實測誤差約 15ms），只是動作比 30 格稍微不連貫。
+**Why not 1080p at 30 fps?** The picture is compressed inside the emulator's Android, and LDPlayer only has a software encoder that runs on the CPU. A 1080p frame has 2.25 times the pixels of a 720p one; when the CPU can't keep up, frames queue and the delay grows. In our tests, 720p took about 30 ms and 900p about 40 ms, while 1080p at 30 fps swung between 60 and 600 ms. At 24 fps the CPU keeps up and the picture stays steady.
 
-## 高畫質（電腦對電腦）
+## High quality (PC to PC)
 
-在電腦控制台，按其他電腦卡片上的「高畫質」，就能用接近坐在那台前面的畫質看、操作它的整個螢幕。
+In the console, press High quality (高畫質) next to another PC to view and control its whole screen, close to sitting in front of it.
 
-- **用的是開源的 Sunshine（被看的那台）＋ Moonlight（看的這台）**，Moonlight 改成 Easy2Link 的中文介面（原始碼在 `viewer/`）。都是 GPL-3.0，第一次用時才從 GitHub 下載固定版本（比對 SHA-256），不放進安裝檔。
-- **不用手動配對**：兩台用群組的加密連線自動交換配對碼。Sunshine 的網頁管理只開放本機。
-- **畫質**：解析度跟那台的螢幕一樣（太大會縮到這台螢幕放得下）；每秒格數取兩台螢幕更新率較低的那個（30～240）。位元率依解析度和格數自動調整。
-- **工具列**：滑鼠移到畫面最上面會出現，可以切換滑鼠模式、顯示游標、全螢幕、畫質資訊、結束。快捷鍵：Ctrl＋Alt＋Shift＋Q 結束、M 切換滑鼠模式、S 畫質資訊、X 全螢幕。
-- **在外面**：不在同一個區網時，兩台都要安裝 [Tailscale](https://tailscale.com/download/windows)（個人使用免費）並登入同一個帳號，透過 Tailscale 時每秒最多 60 格。在同一個區網不需要。
-- 第一次在那台啟動時，Windows 可能詢問防火牆和系統管理員權限，要在那台按「是」。
+- **Built on open source**: Sunshine on the PC being viewed and Moonlight on the PC you're using. Moonlight is modified with an Easy2Link interface in Chinese (source in `viewer/`). Both are GPL-3.0. Fixed versions are downloaded from GitHub on first use and checked against their SHA-256, so they aren't in the installer.
+- **No manual pairing**: the two PCs exchange pairing codes over your group's encrypted connection. Sunshine's web admin page is only reachable on that PC itself.
+- **Quality**: uses that screen's resolution, scaled down if it doesn't fit yours, and the lower refresh rate of the two screens (30 to 240). The bitrate adjusts automatically.
+- **Toolbar**: move the mouse to the top edge to switch mouse mode, show the cursor, go full screen, switch monitors, see stream information, or end. Shortcuts: Ctrl+Alt+Shift+Q ends, M switches mouse mode, S shows stream information, X toggles full screen.
+- **Away from home**: if the PCs aren't on the same local network, install [Tailscale](https://tailscale.com/download/windows) (free for personal use) on both and sign in to the same account. Over Tailscale the limit is 60 fps.
+- The first time it starts on a PC, Windows may ask about the firewall and administrator permission. Answer **Yes** on that PC.
 
-## USB 橋接
+## USB bridge
 
-同群組的電腦可以互相使用對方插著的 USB 裝置：隨身碟、讀卡機、加密狗、印表機等。連接後，裝置在原來那台會暫時不能用，像是拔下來插到這台；中斷就還回去。
+PCs in the same group can use each other's USB devices: flash drives, card readers, license dongles, printers and more. While connected, a device is unavailable on its original PC, as if you had moved it. Disconnect to give it back.
 
-1. **打開開關**：控制台「設定 → USB 橋接」（預設關閉）。打開時會安裝開源的 [usbipd-win](https://github.com/dorssel/usbipd-win)（分享端），要在那台按一次「是」。
-2. **連接**：按其他電腦卡片上的「USB」，會列出那台插著的裝置，按「連接」。
-3. **第一次連接**時會在這台安裝開源的 [usbip-win2](https://github.com/vadimgrn/usbip-win2)（連接端，驅動有微軟簽章），要按一次「是」。安裝時這台所有 USB 3.0 裝置（包括鍵盤滑鼠）會斷線一兩秒再接回。
-4. 按「中斷」還回去；關掉開關時，分享出去的裝置都會收回，接著的遠端裝置也會中斷。
+1. **Turn it on** in the console under Settings → USB bridge (USB 橋接). It is off by default. This installs the open-source [usbipd-win](https://github.com/dorssel/usbipd-win) for sharing; answer **Yes** once on that PC.
+2. **Connect**: press USB next to another PC, then Connect (連接) beside a device.
+3. **The first connection** installs the open-source [usbip-win2](https://github.com/vadimgrn/usbip-win2) on your PC (its driver is signed by Microsoft); answer **Yes** once. During installation, every USB 3.0 device on this PC, including keyboard and mouse, disconnects for a second or two.
+4. Press Disconnect (中斷) to give a device back. Turning the bridge off takes back everything you shared and disconnects every remote device.
 
-- **安全**：USB/IP 本身沒有密碼，所以 3240 埠用防火牆擋住，其他電腦不能直接連；USB 資料一律經過 Easy2Link 群組驗證過的連線轉送。系統層級的動作由一個固定的系統排程工作執行，只接受幾種固定的指令。
-- **不能分享**：鍵盤、滑鼠、藍牙、USB 集線器（避免分享後那台沒辦法操作）。
-- **自動收回**：使用的那台關機或當機時，分享出去的裝置 1 分鐘後自動還給原來那台。
-- **裝了 Oracle VirtualBox 的電腦不能當分享端**：usbipd-win 會換掉 VirtualBox 的 USB 驅動，有虛擬機或模擬器占用時安裝還會卡住，所以這種電腦只能連接其他電腦的 USB。
-- 目前只支援 Windows 電腦之間。速度受網路限制，區網適合隨身碟、加密狗這類裝置；網路攝影機、USB 音效卡這類即時串流的裝置不保證能用。
-- 移除 Easy2Link 時會刪掉 USB 橋接的排程工作和防火牆規則；usbipd-win、usbip-win2 本身要在 Windows「設定 → 應用程式」另外移除。
+- **Security**: USB/IP has no password of its own, so the firewall blocks port 3240 from other PCs. USB data always goes through Easy2Link's authenticated group connection. System-level steps run in one fixed scheduled task that accepts only a few fixed commands.
+- **Can't be shared**: keyboards, mice, Bluetooth adapters and USB hubs, so the PC always stays usable.
+- **Automatic return**: if the PC using a device shuts down or crashes, the device goes back after 1 minute.
+- **PCs with Oracle VirtualBox can't share devices**, because usbipd-win replaces VirtualBox's USB driver and its installation can hang while a virtual machine or emulator is using it. They can still connect to devices on other PCs.
+- Windows PCs only. Speed depends on your network: a local network suits flash drives and dongles, while webcams and USB sound cards may not work.
+- Uninstalling Easy2Link removes the bridge's scheduled task and firewall rules. Remove usbipd-win and usbip-win2 separately in Windows Settings → Apps.
 
-## 電腦控制台的鍵盤操作
+## Keyboard control in the console
 
-在電腦控制台觀看模擬器時（右側 ⌨ 按鈕可開關）：
+While watching an emulator (toggle with the ⌨ button on the right):
 
-- **套用雷電的按鍵映射**：自動讀取模擬器那台電腦上，雷電為目前遊戲設定的按鍵（點擊、滑動、WASD 方向搖桿、滑鼠右鍵／中鍵／側鍵），
-  在你的電腦上按同樣的鍵就有一樣的效果。換遊戲會自動換映射。「巨集」類型的按鍵暫不支援。
-- **沒有設定映射的鍵**：直接送進模擬器（打字、Enter、方向鍵、F1～F12 等）。要打中文時用右側的打字鈕，或點遊戲的輸入框等打字列自動跳出來，用你自己電腦的輸入法打好再送出。
-- **Esc**＝Android 的返回鍵。
-- 觀看視窗會自動調整成模擬器畫面的比例（直式、橫式都會），關掉觀看後恢復原本大小。
-- 手機 App 不支援鍵盤映射。
+- **LDPlayer key mappings apply**: the mapping set for the current game on that PC is read automatically, including taps, swipes, the WASD joystick, and the right, middle and side mouse buttons. It changes with the game. Macro keys aren't supported.
+- **Unmapped keys** go straight to the emulator: letters, Enter, arrows, F1 to F12 and so on. To type Chinese, use the typing button or tap a text field in the game, and compose with your own PC's input method.
+- **Esc** is Android's Back button.
+- The window adjusts to the emulator's shape, portrait or landscape, and returns to its previous size when you stop watching.
+- The phone app doesn't support key mappings.
 
-## 好友（長期互相分享模擬器）
+## Friends
 
-適合常常一起玩的朋友：互加一次好友之後，分享、撤銷都在控制台按一下就好，不用每次傳連結。
+For people you play with often: add each other once, then share and revoke with one click instead of sending links.
 
-1. 兩邊都要先在控制台「建立群組」（每個群組有自己的身分）。
-2. 控制台按「好友」→「我的好友碼」，用 LINE 傳給朋友；朋友在他的控制台「好友」貼上，或用手機 App 掃 QR Code（手機要先綁定自己的電腦，由他的電腦送出邀請）。
-3. 你這邊的「好友」按鈕會顯示「1 個邀請」，按「接受」就成為好友。兩邊互相輸入對方的好友碼時會直接成為好友。
-4. 實例旁邊按「分享」→「分享給：好友」，選只能觀看／可以操作與期限。朋友的控制台和手機 App 會多出「👥 你的群組名 分享給你」，只看得到你分享的實例，不能開關模擬器。
-5. 「分享管理」會列出整個群組每台電腦的分享，可以隨時撤銷，朋友正在看的畫面會立刻中斷；刪除好友時，對方那邊也會自動移除。
-6. 群組裡其他電腦的模擬器、電腦螢幕，也可以直接在這台的控制台分享（那台電腦需要 0.9.11 以上）。
+1. Both of you first create a group (建立群組) in the console. Each group has its own identity.
+2. Open Friends (好友) → My friend code (我的好友碼) and send the code. Your friend pastes it under Friends in their console, or scans the QR code with the phone app (the phone must already be paired with their own PC, which sends the invitation).
+3. A count appears next to Friends. Open it and press Accept (接受). If you both enter each other's code, you become friends right away.
+4. Press Share (分享) on an emulator, then choose the friend, view only or control, and how long it lasts. Your friend sees only what you shared and can't start or stop emulators.
+5. Manage shares (分享管理) lists shares from every PC in your group. Revoking one cuts off your friend's picture immediately. Deleting a friend removes you on their side too.
+6. You can also share emulators and screens on other PCs in your group from this console (those PCs need 0.9.11 or later).
 
-運作方式：朋友的電腦經由公共 Nostr 中繼站送出加密的連線請求，金鑰由雙方群組身分用 ECDH 算出，中繼站看不到內容；畫面一樣由你的電腦點對點直接傳給朋友。朋友用手機時，由他自己的電腦代為交換連線資訊。對方離線時好友邀請會每 10 分鐘自動重送。
+How it works: your friend's PC sends an encrypted connection request through public Nostr relays. The key comes from both groups' identities (ECDH), so relays can't read it, and video still goes directly from your PC to your friend. When your friend uses a phone, their own PC exchanges the connection details for it. Invitations to someone offline are sent again every 10 minutes.
 
-## 分享連結給朋友（一次性）
+## Share by link (one-time)
 
-1. 在電腦控制台，實例旁邊按「分享」，選擇「只能觀看」或「可以操作」、有效時間，產生分享 QR Code 與網址。
-2. 朋友用 Easy2Link App 掃 QR Code（可以用 LINE 傳截圖給他），在哪裡都能連。同一個 Wi-Fi 也可以直接用瀏覽器開網址。朋友**只看得到你分享的那一個實例**，不能開關模擬器，也看不到其他實例。
-3. **沒有 App 也能連（網咖、別人的電腦）**：分享視窗裡的「複製網頁網址」會給你一個 `https://rigatw.github.io/Easy2Link/v/#k=…&p=…` 的網址，用瀏覽器打開就能連，在外面也可以（0.9.37 起；已經建立的分享在「分享管理」按「QR」也看得到）。
-   - 畫面一樣由你的電腦點對點直接傳到那個瀏覽器，不經過轉送伺服器。
-   - 分享代碼只放在網址 # 後面，不會傳到任何網站；在公用電腦用完請關掉分頁。
-   - 拿到網址的人就能連，「可以操作」的分享請只給信任的人，用完到「分享管理」撤銷。
-   - 分享的是電腦螢幕時，系統管理員權限的程式（例如雷電模擬器）在最前面會點不到，要先在那台開「系統管理員模式」。
-4. 「分享管理」可以隨時撤銷，撤銷後朋友正在看的畫面會立刻中斷。
+1. Press Share (分享) on an emulator, then choose view only or control and a time limit to get a QR code and a link.
+2. Your friend scans the QR code with the Easy2Link app from anywhere (a screenshot of it works). On the same Wi-Fi, a browser can open the local address. They see **only what you shared** and can't start or stop emulators.
+3. **No app needed** (internet café, someone else's PC): press Copy web link (複製網頁網址) to get a `https://rigatw.github.io/Easy2Link/v/#k=…&p=…` address that opens in any browser, from anywhere (since 0.9.37).
+   - Video still goes directly from your PC to that browser, with no relay server.
+   - The share code is in the part after `#`, which is never sent to any website. On a public computer, close the tab when you're done.
+   - Anyone with the link can connect. Give control only to people you trust, and revoke it afterwards.
+   - When sharing a computer screen, clicks don't reach programs running as administrator, such as LDPlayer, while they are in front. Turn on Administrator mode on that PC first.
+4. Revoke a link anytime in Manage shares (分享管理); the picture stops immediately.
 
-## 在外面使用（不需要 Tailscale、不需要伺服器）
+## Using it away from home (no Tailscale, no server)
 
-手機在家裡 Wi-Fi 綁定一次之後，到外面直接打開 App 就能用：
+Pair your phone once on your home Wi-Fi. After that, just open the app wherever you are:
 
-1. App 先試家裡的區網位址；連不到時，經由**公共 Nostr 中繼站**送出加密的連線請求給你的電腦。中繼站只轉送加密過的幾 KB 連線資訊，看不到內容，也不經手畫面。
-2. 雙方用 STUN 查出自己的對外位址後，**畫面和觸控直接點對點傳送**（WebRTC），優先使用 IPv6。
-3. 不使用任何轉送伺服器：網路環境不允許直連時，App 會顯示「無法直接連線」，不會偷偷改走別人的伺服器。
+1. The app tries your home network address first. If that fails, it sends an encrypted request to your PC through **public Nostr relays**. Relays pass on only a few KB of encrypted connection details, can't read them, and never carry video.
+2. Both sides find their public addresses with STUN, then **video and touch go directly between them** (WebRTC), preferring IPv6.
+3. No relay server is ever used. If a network doesn't allow a direct connection, the app says so instead of quietly using someone else's server.
 
-提高直連成功率：
-- 電腦控制台「設定 → 外面連線檢查」會告訴你這台電腦在外面連不連得到，以及建議。
-- 家裡路由器開啟 **IPv6**（HiNet 光世代有支援），手機用中華電信等有 IPv6 的行動網路，幾乎都能直連。
-- 家裡路由器開啟 **UPnP**，Easy2Link 會自動開 UDP 47810–47829 埠，IPv4 也能穩定直連。
-- 觀看時左上角會短暫顯示實際路徑，例如「IPv6 直連（在外面）」。
+To improve your chances of a direct connection:
 
-同一個群組有多台電腦時，任何一台開著就能找到整個群組；App 會依序嘗試每台電腦。
+- In the console, open Settings → Outside connection check (外面連線檢查) to see whether this PC is reachable from outside, with suggestions.
+- Turn on **IPv6** on your home router. With IPv6 on your mobile network too, a direct connection almost always works.
+- Turn on **UPnP** on your home router. Easy2Link then opens UDP ports 47810–47829 so IPv4 connects reliably too.
+- When you start watching, the actual path appears briefly at the top left, for example IPv6 direct (IPv6 直連).
 
-Tailscale 仍然可以用（QR Code 會帶上 Tailscale 位址），但已經不是必要的。
+If your group has several PCs, any one that is on is enough to find the whole group. Tailscale still works (the QR code includes its address) but isn't required.
 
-## 架構
+## Architecture
 
 ```
-手機 App / 控制台網頁
-      │  家裡：WebSocket 直連
-      │  外面：加密訊息經由公共 Nostr 中繼站（只交換連線資訊）
+Phone app / console in a browser
+      │  At home: direct WebSocket
+      │  Away: encrypted messages through public Nostr relays (connection details only)
       ▼
-入口電腦的 Easy2Link ──區域網路自動發現──► 其他電腦的 Easy2Link
-      │                                         │
-      │ adb + scrcpy server                     │
-      ▼                                         ▼
-  雷電 / MuMu 實例                          雷電 / MuMu 實例
-      │                                         │
-      └── WebRTC（H.264 畫面、觸控），由實例所在的電腦直接點對點傳到手機 ──┘
-          （IPv6 優先，IPv4 用 STUN 打洞／UPnP 開埠，不經過轉送伺服器）
+Easy2Link on the entry PC ──found automatically on the LAN──► Easy2Link on other PCs
+      │                                                          │
+      │ adb + scrcpy server                                      │
+      ▼                                                          ▼
+ LDPlayer / MuMu                                            LDPlayer / MuMu
+      │                                                          │
+      └── WebRTC (H.264 video, touch), directly from the PC running the emulator ──┘
+          (IPv6 first; IPv4 via STUN hole punching or UPnP; no relay server)
 
-好友：朋友的 Easy2Link ──加密訊息經由 Nostr（好友金鑰）──► 你的 Easy2Link
-      畫面同樣由你的電腦直接點對點傳給朋友的瀏覽器或手機
+Friends: their Easy2Link ──encrypted over Nostr (friend key)──► your Easy2Link
+         video still goes directly from your PC to their browser or phone
 ```
 
-## 原始碼
+## Source code
 
-| 資料夾 | 內容 |
+| Folder | Contents |
 |---|---|
-| `agent/` | 電腦端服務（Node.js）：找出實例、擷取畫面、WebRTC 傳送、電腦之間互相轉接、Nostr 信令（`src/nostr.js`）、UPnP 與連線檢查（`src/network.js`） |
-| `agent/public/` | 控制台網頁 |
-| `windows/` | 工作列程式（C#）、安裝程式腳本、打包腳本 |
-| `app/` | 手機 App（Flutter，同一份程式碼支援 Android 和 iPhone） |
+| `agent/` | The service on each PC (Node.js): finds emulators, captures video, WebRTC, forwarding between PCs, Nostr signaling (`src/nostr.js`), UPnP and connection checks (`src/network.js`) |
+| `agent/public/` | Console web page |
+| `windows/` | Tray program (C#), installer script, build scripts |
+| `app/` | Phone app (Flutter, one code base for Android and iPhone) |
+| `viewer/` | Viewer for High quality (a patch for Moonlight and its build script) |
+| `linux/` | Linux install and uninstall scripts |
+| `docs/v/` | Web page that opens share links in a browser (GitHub Pages) |
 
-### 重新打包
+### Building
 
-每次要給其他電腦的版本都要換新的版本號（同群組的電腦只會從版本比較新的電腦拿更新，同一個版本號重新編譯不會再傳出去）。先改版本號再編譯；同一個版本已經編譯過時，`build.ps1` 會停下來提醒。
+You need Node.js (run `npm install` in `agent/`) and Flutter. The first build downloads adb (Android SDK Platform-Tools) from Google.
+
+Use a new version number for every build you give to other PCs: PCs in a group update only from a newer version, so a rebuild with the same number won't spread. `build.ps1` stops with a reminder if that version was already built.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\set-version.ps1 -Next
@@ -281,23 +288,29 @@ powershell -ExecutionPolicy Bypass -File windows\build.ps1
 powershell -ExecutionPolicy Bypass -File app\build-apk.ps1
 ```
 
-第一次打包會自動從 Google 官方下載 adb（Android SDK Platform-Tools）。需要先裝好 Node.js（並在 `agent/` 執行 `npm install`）和 Flutter。
+`build-apk.ps1` produces a universal `app\dist\Easy2Link.apk`. To include the phone app in the Windows installer and automatic updates, first build with `flutter build apk --release --split-per-abi --target-platform android-arm64`, save `app-arm64-v8a-release.apk` as `app\dist\Easy2Link-arm64.apk`, then run `windows\build.ps1`.
 
-**簽章金鑰（都不在原始碼庫裡，請自己備份）**
+**Signing keys (not in this repository; back up your own)**
 
-- `windows/release-key.pem`：自動更新清單的簽章私鑰。電腦只會安裝用這把鑰匙簽過的新版，對應的公鑰在 `agent/src/release-key.js`。
-  從原始碼自己打包時，沒有這個檔案會**自動產生一組新的**，並把公鑰改寫進 `agent/src/release-key.js`。
-  這樣你打包的版本只接受你自己簽的更新，跟官方版本互不相通，也不會被別人推送更新。
-- `app/android/emuremote-release.jks`、`app/android/key.properties`：App 的簽章金鑰。沒有的話會用 Flutter 的除錯金鑰簽章（可以安裝，但無法覆蓋官方版的 App）。
-  金鑰遺失的話，之後的新版就無法直接覆蓋安裝，必須先移除舊版。
+- `windows/release-key.pem`: private key that signs the update list. PCs install only versions signed with it; the public key is in `agent/src/release-key.js`. When you build from source without this file, **a new pair is generated** and the public key is written to `agent/src/release-key.js`. Your build then accepts only your own updates and is separate from the official one.
+- `app/android/emuremote-release.jks` and `app/android/key.properties`: signing key for the app. Without them, Flutter's debug key is used; the app installs but can't replace the official one. If you lose your key, people must uninstall the old app before installing a new version.
 
-## 授權
+## Upgrading from EmuRemote
 
-Easy2Link 以 [GPL-3.0](LICENSE) 授權：可以自由使用、修改、散布；散布修改版時必須一併公開原始碼並沿用 GPL-3.0。
-第三方元件的授權見 [THIRD-PARTY.md](THIRD-PARTY.md)。
+Easy2Link used to be called EmuRemote. Just run the new `Easy2LinkSetup.exe`:
 
-## 設定與記錄檔
+- The old program, shortcuts and startup entry are removed. Groups, friends and shares carry over, with no need to pair again.
+- The program's location changed, so allow it through Windows Firewall once more: answer **Yes** during installation, or press Open the firewall (開放防火牆) in the Getting started list.
+- Old QR codes, share links and friend codes (starting with `emuremote://`) still work.
+- On Android, install the new `Easy2Link-arm64.apk` over the old app. Pairing is kept.
 
-- 設定檔：`%APPDATA%\Easy2Link\config.json`
-- 記錄檔：`%APPDATA%\Easy2Link\agent.log`，也可以從工作列圖示的選單「查看記錄檔」開啟
-- 移除：Windows「設定 → 應用程式」裡找 Easy2Link
+## Settings and logs
+
+- Settings: `%APPDATA%\Easy2Link\config.json`
+- Log: `%APPDATA%\Easy2Link\agent.log`, or View log (查看記錄檔) in the tray icon's menu
+- Uninstall: Windows Settings → Apps → Easy2Link
+
+## License
+
+Easy2Link is licensed under [GPL-3.0](LICENSE): you may use, change and distribute it freely. If you distribute a modified version, you must also publish its source code under GPL-3.0.
+Third-party components are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
