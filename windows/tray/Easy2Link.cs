@@ -14,15 +14,30 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("Easy2Link")]
 [assembly: System.Reflection.AssemblyProduct("Easy2Link")]
-[assembly: System.Reflection.AssemblyVersion("0.9.63.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.9.63.0")]
+[assembly: System.Reflection.AssemblyVersion("0.9.64.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.9.64.0")]
 
 namespace Easy2Link
 {
     static class L
     {
-        // 跟隨 Windows 顯示語言：中文顯示中文，其他語言顯示英文
-        public static readonly bool Zh = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+        // 控制台的設定選了語言就用選的；沒選就跟隨 Windows 顯示語言：中文顯示中文，其他語言顯示英文
+        static readonly bool SystemZh = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+        static volatile bool zh = SystemZh;
+        public static bool Zh { get { return zh; } }
+
+        /// <summary>重新讀取設定檔裡選的語言（程式啟動、打開工作列選單時）。</summary>
+        public static void Load()
+        {
+            try
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(
+                    File.ReadAllText(Path.Combine(TrayContext.DataDir, "config.json")), "\"lang\"\\s*:\\s*\"(zh|en|system)\"");
+                zh = m.Success && m.Groups[1].Value != "system" ? m.Groups[1].Value == "zh" : SystemZh;
+            }
+            catch { }
+        }
+
         public static string T(string zh, string en) { return Zh ? zh : en; }
     }
 
@@ -33,6 +48,7 @@ namespace Easy2Link
         [STAThread]
         static void Main(string[] args)
         {
+            L.Load();
             bool created;
             using (var mutex = new Mutex(true, "Easy2Link.Tray.SingleInstance", out created))
             {
@@ -84,6 +100,7 @@ namespace Easy2Link
         readonly NotifyIcon icon;
         readonly ToolStripMenuItem autoStartItem;
         readonly ToolStripMenuItem statusItem;
+        string statusZh = "啟動中…", statusEn = "Starting…";
         Process agent;
         System.Threading.Timer restartTimer;
         bool exiting;
@@ -99,18 +116,37 @@ namespace Easy2Link
         {
             Directory.CreateDirectory(DataDir);
 
-            statusItem = new ToolStripMenuItem(L.T("啟動中…", "Starting…")) { Enabled = false };
-            autoStartItem = new ToolStripMenuItem(L.T("開機時自動啟動", "Start when Windows starts"), null, (s, e) => ToggleAutoStart());
+            statusItem = new ToolStripMenuItem(L.T(statusZh, statusEn)) { Enabled = false };
+            autoStartItem = new ToolStripMenuItem("", null, (s, e) => ToggleAutoStart());
+            var openItem = new ToolStripMenuItem("", null, (s, e) => OpenConsole()) { Font = new Font(SystemFonts.MenuFont, FontStyle.Bold) };
+            var restartItem = new ToolStripMenuItem("", null, (s, e) => RestartAgent());
+            var logItem = new ToolStripMenuItem("", null, (s, e) => OpenLog());
+            var exitItem = new ToolStripMenuItem("", null, (s, e) => Exit());
+            Action label = () =>
+            {
+                openItem.Text = L.T("開啟控制台", "Open console");
+                statusItem.Text = L.T(statusZh, statusEn);
+                autoStartItem.Text = L.T("開機時自動啟動", "Start when Windows starts");
+                restartItem.Text = L.T("重新啟動服務", "Restart service");
+                logItem.Text = L.T("查看記錄檔", "View log");
+                exitItem.Text = L.T("結束 Easy2Link", "Exit Easy2Link");
+            };
+            label();
             var menu = new ContextMenuStrip();
-            menu.Items.Add(new ToolStripMenuItem(L.T("開啟控制台", "Open console"), null, (s, e) => OpenConsole()) { Font = new Font(SystemFonts.MenuFont, FontStyle.Bold) });
+            menu.Items.Add(openItem);
             menu.Items.Add(statusItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(autoStartItem);
-            menu.Items.Add(new ToolStripMenuItem(L.T("重新啟動服務", "Restart service"), null, (s, e) => RestartAgent()));
-            menu.Items.Add(new ToolStripMenuItem(L.T("查看記錄檔", "View log"), null, (s, e) => OpenLog()));
+            menu.Items.Add(restartItem);
+            menu.Items.Add(logItem);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(new ToolStripMenuItem(L.T("結束 Easy2Link", "Exit Easy2Link"), null, (s, e) => Exit()));
-            menu.Opening += (s, e) => autoStartItem.Checked = IsAutoStart();
+            menu.Items.Add(exitItem);
+            menu.Opening += (s, e) =>
+            {
+                L.Load(); // 控制台可能剛換過語言
+                label();
+                autoStartItem.Checked = IsAutoStart();
+            };
 
             icon = new NotifyIcon
             {
@@ -219,7 +255,7 @@ namespace Easy2Link
             agent.Start();
             agent.BeginOutputReadLine();
             agent.BeginErrorReadLine();
-            SetStatus(L.T("服務執行中", "Service running"));
+            SetStatus("服務執行中", "Service running");
         }
 
         void OnAgentExited(object sender, EventArgs e)
@@ -230,17 +266,20 @@ namespace Easy2Link
             if ((DateTime.Now - lastStart).TotalSeconds < 30) crashCount++; else crashCount = 0;
             if (code == 2 || crashCount >= 5)
             {
-                SetStatus(L.T("服務已停止（請查看記錄檔）", "Service stopped (see the log)"));
+                SetStatus("服務已停止（請查看記錄檔）", "Service stopped (see the log)");
                 icon.ShowBalloonTip(6000, L.T("Easy2Link 服務停止", "Easy2Link service stopped"),
                     code == 2 ? L.T("Easy2Link 要用的連接埠都被佔用了，請查看記錄檔。", "All the ports Easy2Link uses are taken. See the log.") : L.T("服務一直重啟失敗，請查看記錄檔。", "The service keeps failing to restart. See the log."), ToolTipIcon.Error);
                 return;
             }
-            SetStatus(L.T("服務重新啟動中…", "Restarting service…"));
+            SetStatus("服務重新啟動中…", "Restarting service…");
             restartTimer = new System.Threading.Timer(_ => StartAgent(), null, 2000 * (crashCount + 1), Timeout.Infinite);
         }
 
-        void SetStatus(string text)
+        void SetStatus(string zh, string en)
         {
+            statusZh = zh;
+            statusEn = en;
+            var text = L.T(zh, en);
             var menu = icon.ContextMenuStrip;
             if (menu.InvokeRequired) menu.BeginInvoke((Action)(() => statusItem.Text = text));
             else statusItem.Text = text;

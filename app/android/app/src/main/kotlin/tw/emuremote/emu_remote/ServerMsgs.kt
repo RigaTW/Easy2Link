@@ -2,10 +2,28 @@ package tw.emuremote.emu_remote
 
 import android.content.Context
 import org.json.JSONObject
+import android.content.res.Configuration
 import java.util.Locale
 
+/** 介面語言：App 設定裡選的（Prefs 的 lang），沒選就跟隨手機系統。和 lib/l10n.dart 的 isZh 一致。 */
+object Lang {
+    fun isZh(ctx: Context): Boolean =
+        when (ctx.getSharedPreferences("emu_remote", Context.MODE_PRIVATE).getString("lang", null)) {
+            "zh" -> true
+            "en" -> false
+            else -> Locale.getDefault().language == "zh"
+        }
+
+    /** strings.xml 裡的文字，用選的語言（中文都在 values-zh，其他在 values）。 */
+    fun str(ctx: Context, id: Int): String {
+        val conf = Configuration(ctx.resources.configuration)
+        conf.setLocale(if (isZh(ctx)) Locale("zh") else Locale.ENGLISH)
+        return ctx.createConfigurationContext(conf).getString(id)
+    }
+}
+
 /**
- * 電腦送來的中文訊息（通知內容、錯誤）在系統語言不是中文時翻成英文。
+ * 電腦送來的中文訊息（通知內容、錯誤）在介面語言不是中文時翻成英文。
  * 對照表和 App（lib/l10n.dart）、電腦端共用：flutter_assets/assets/msgs.en.json。
  * {1} {2}… 代表任意文字，會再翻一次；同一個編號出現第二次要是同樣的文字。
  */
@@ -16,10 +34,8 @@ object ServerMsgs {
     private var catalog: List<Entry>? = null
     private val ph = Regex("""\{(\d+)\}""")
 
-    fun isZh() = Locale.getDefault().language == "zh"
-
     fun tr(ctx: Context, s: String): String {
-        if (isZh() || s.isEmpty()) return s
+        if (Lang.isZh(ctx) || s.isEmpty()) return s
         val cat = load(ctx) ?: return s
         return tr(cat, s, 0)
     }

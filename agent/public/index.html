@@ -6,8 +6,9 @@
 <title data-en="Easy2Link console">Easy2Link 控制台</title>
 <link rel="icon" href="icon.png?v=0.9.62">
 <script>
-  // 介面語言跟隨系統（瀏覽器）：中文顯示原本的中文，其他語言顯示英文
-  const ZH = /^zh/i.test(navigator.language || (navigator.languages || [])[0] || '');
+  // 介面語言：設定裡選了中文或英文就用選的；沒選就跟隨系統（瀏覽器），中文顯示原本的中文，其他語言顯示英文
+  const LANG = ((l) => (l === 'zh' || l === 'en' ? l : 'system'))(localStorage.getItem('easy2link.lang'));
+  const ZH = LANG === 'system' ? /^zh/i.test(navigator.language || (navigator.languages || [])[0] || '') : LANG === 'zh';
   const T = (zh, en) => (ZH ? zh : en);
   document.documentElement.lang = ZH ? 'zh-Hant' : 'en';
   // 先決定白天／黑夜，避免畫面先閃一下別的顏色
@@ -347,6 +348,14 @@ if (!ZH) {
     for (const el of document.querySelectorAll(`[data-en-${a}]`)) el.setAttribute(a, el.getAttribute(`data-en-${a}`));
   }
 }
+/** 換介面語言：記在瀏覽器裡（網頁一打開就要知道），重新載入畫面。已經是這個語言就不動。 */
+function syncLang(lang) {
+  if (!['system', 'zh', 'en'].includes(lang) || lang === LANG || $('viewer').classList.contains('show')) return false;
+  if (lang === 'system') localStorage.removeItem('easy2link.lang'); else localStorage.setItem('easy2link.lang', lang);
+  if ((localStorage.getItem('easy2link.lang') || 'system') !== lang) return false; // 存不進去：不要一直重新載入
+  location.reload();
+  return true;
+}
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 // 電腦傳來的中文（錯誤、進度、通知、預設名稱）：用 msgs.en.json 對照成英文，{1} {2}… 是任意文字，會再翻譯一次
 let SRV = null;
@@ -446,6 +455,7 @@ async function onMessage(m) {
   if (m.type === 'usb-progress') { for (const id of ['usbMsg', 'sUsbMsg']) if ($(id)) $(id).textContent = trServer(m.text); return; }
   for (const [k, p] of pending) if (p.expect === m.type) { pending.delete(k); p.resolve(m); break; }
   if (m.type === 'hello') {
+    if (syncLang(m.lang)) return;
     // 程式更新後（版本變了）自動重新載入，才會用到新版的控制台
     if (me?.version && m.version && me.version !== m.version) return location.reload();
     me = m; route();
@@ -2161,6 +2171,10 @@ $('settingsBtn').onclick = async () => {
       <option value="system" ${theme === 'system' ? 'selected' : ''}>${T('跟隨 Windows', 'Follow Windows')}</option>
       <option value="light" ${theme === 'light' ? 'selected' : ''}>${T('白天', 'Light')}</option>
       <option value="dark" ${theme === 'dark' ? 'selected' : ''}>${T('黑夜', 'Dark')}</option></select>
+    <label>${T('語言（Language）', 'Language（語言）')}</label><select id="sLang" style="width:100%">
+      <option value="system" ${LANG === 'system' ? 'selected' : ''}>${T('跟隨 Windows', 'Follow Windows')}</option>
+      <option value="zh" ${LANG === 'zh' ? 'selected' : ''}>中文</option>
+      <option value="en" ${LANG === 'en' ? 'selected' : ''}>English</option></select>
     <label>${T('其他電腦的位址（同一個區域網路會自動找到；不同網段才需要填，一行一個）', "Other computers' addresses (found automatically on the same local network; only needed for other subnets, one per line)")}</label>
     <textarea id="sPeers" rows="2">${esc((s.peers || []).join('\n'))}</textarea>
     <p class="muted">${T('群組：', 'Group: ')}${s.group ? esc(trServer(s.group.name)) : T('（沒有）', '(none)')}<br>${T('同群組的其他電腦：', 'Other computers in the group: ')}${members}<br>
@@ -2183,7 +2197,8 @@ $('settingsBtn').onclick = async () => {
     themeUi();
   };
   $('sSave').onclick = async () => {
-    await request({ type: 'setSettings', name: $('sName').value, peers: $('sPeers').value.split(/\n/) }, 'settings-ok');
+    await request({ type: 'setSettings', name: $('sName').value, peers: $('sPeers').value.split(/\n/), lang: $('sLang').value }, 'settings-ok');
+    if (syncLang($('sLang').value)) return;
     dlg.close(); send({ type: 'hello' });
   };
   $('sNet').onclick = netCheckDialog;

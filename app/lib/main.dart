@@ -25,6 +25,7 @@ Future<void> main() async {
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   registerFontLicenses();
   await loadServerMessages();
+  await store.loadLang();
   runApp(const Easy2LinkApp());
 }
 
@@ -36,18 +37,19 @@ class Easy2LinkApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<String>(
-      valueListenable: store.theme,
-      builder: (_, t, __) => MaterialApp(
+    return ListenableBuilder(
+      listenable: Listenable.merge([store.theme, store.lang]),
+      builder: (_, __) => MaterialApp(
         title: 'Easy2Link',
         debugShowCheckedModeBanner: false,
-        // 跟隨手機系統：中文（任何地區）用正體中文，其他語言用英文。系統內建的文字（授權頁、返回、複製貼上…）也一樣
+        // 設定裡選的語言；沒選就跟隨手機系統：中文（任何地區）用正體中文，其他語言用英文。系統內建的文字（授權頁、返回、複製貼上…）也一樣
+        locale: switch (store.lang.value) { 'zh' => _zhTW, 'en' => _en, _ => null },
         supportedLocales: const [_en, _zhTW],
         localeListResolutionCallback: (ls, _) => (ls != null && ls.isNotEmpty && ls.first.languageCode == 'zh') ? _zhTW : _en,
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: Palette.light.theme(Brightness.light),
         darkTheme: Palette.dark.theme(Brightness.dark),
-        themeMode: t == 'light' ? ThemeMode.light : t == 'dark' ? ThemeMode.dark : ThemeMode.system,
+        themeMode: switch (store.theme.value) { 'light' => ThemeMode.light, 'dark' => ThemeMode.dark, _ => ThemeMode.system },
         home: const HomePage(),
       ),
     );

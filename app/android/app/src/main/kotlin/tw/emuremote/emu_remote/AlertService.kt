@@ -79,8 +79,8 @@ class AlertService : Service() {
         val open = tapIntent(JSONObject().put("kind", "service"), 0)
         val n = NotificationCompat.Builder(this, CH_SERVICE)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(getString(R.string.service_title))
-            .setContentText(getString(R.string.service_text))
+            .setContentTitle(Lang.str(this, R.string.service_title))
+            .setContentText(Lang.str(this, R.string.service_text))
             .setContentIntent(open)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -233,7 +233,7 @@ class AlertService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setGroup(CH_SNAP)
             .build()
-        post(nid, n, CH_SNAP, getString(R.string.ch_snap))
+        post(nid, n, CH_SNAP, Lang.str(this, R.string.ch_snap))
     }
 
     private fun notifyAlert(a: JSONObject) {
@@ -255,14 +255,14 @@ class AlertService : Service() {
             .setGroup(ch)
             .build()
         // 同一台模擬器只留最新一則
-        post(nid, n, ch, getString(if (info) R.string.ch_info else R.string.ch_alert))
+        post(nid, n, ch, Lang.str(this, if (info) R.string.ch_info else R.string.ch_alert))
     }
 
-    /** 通知標題「模擬器名稱：狀況」。電腦送來的是中文，系統語言不是中文時翻成英文（App 點進去看到的也會翻）。 */
+    /** 通知標題「模擬器名稱：狀況」。電腦送來的是中文，介面語言不是中文時翻成英文（App 點進去看到的也會翻）。 */
     private fun titleOf(a: JSONObject): String {
         val name = a.optString("name")
         val text = a.optString("text")
-        if (ServerMsgs.isZh()) return "$name：$text"
+        if (Lang.isZh(this)) return "$name：$text"
         return "${ServerMsgs.tr(this, name)}: ${ServerMsgs.tr(this, text)}"
     }
 
@@ -278,7 +278,7 @@ class AlertService : Service() {
         val sum = NotificationCompat.Builder(this, ch)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(title)
-            .setContentText(getString(R.string.summary_text))
+            .setContentText(Lang.str(this, R.string.summary_text))
             .setContentIntent(tapIntent(JSONObject().put("kind", "service"), 0))
             .setGroup(ch)
             .setGroupSummary(true)
@@ -293,23 +293,23 @@ fun createChannels(ctx: Context) {
     if (Build.VERSION.SDK_INT < 26) return
     val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     nm.createNotificationChannel(
-        NotificationChannel(AlertService.CH_ALERT, ctx.getString(R.string.ch_alert), NotificationManager.IMPORTANCE_HIGH).apply {
-            description = ctx.getString(R.string.ch_alert_desc)
+        NotificationChannel(AlertService.CH_ALERT, Lang.str(ctx, R.string.ch_alert), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = Lang.str(ctx, R.string.ch_alert_desc)
         },
     )
     nm.createNotificationChannel(
-        NotificationChannel(AlertService.CH_INFO, ctx.getString(R.string.ch_info), NotificationManager.IMPORTANCE_LOW).apply {
-            description = ctx.getString(R.string.ch_info_desc)
+        NotificationChannel(AlertService.CH_INFO, Lang.str(ctx, R.string.ch_info), NotificationManager.IMPORTANCE_LOW).apply {
+            description = Lang.str(ctx, R.string.ch_info_desc)
         },
     )
     nm.createNotificationChannel(
-        NotificationChannel(AlertService.CH_SNAP, ctx.getString(R.string.ch_snap), NotificationManager.IMPORTANCE_LOW).apply {
-            description = ctx.getString(R.string.ch_snap_desc)
+        NotificationChannel(AlertService.CH_SNAP, Lang.str(ctx, R.string.ch_snap), NotificationManager.IMPORTANCE_LOW).apply {
+            description = Lang.str(ctx, R.string.ch_snap_desc)
         },
     )
     nm.createNotificationChannel(
-        NotificationChannel(AlertService.CH_SERVICE, ctx.getString(R.string.ch_service), NotificationManager.IMPORTANCE_MIN).apply {
-            description = ctx.getString(R.string.ch_service_desc)
+        NotificationChannel(AlertService.CH_SERVICE, Lang.str(ctx, R.string.ch_service), NotificationManager.IMPORTANCE_MIN).apply {
+            description = Lang.str(ctx, R.string.ch_service_desc)
             setShowBadge(false)
         },
     )

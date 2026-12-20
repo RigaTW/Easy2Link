@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import 'agent_client.dart';
+import 'l10n.dart';
 import 'prefs.dart';
 
 /// 掃描到的連結：綁定自己的群組，或是朋友分享的模擬器。
@@ -89,6 +90,21 @@ class Store {
   Future<void> saveTheme(String t) async {
     theme.value = t;
     await Prefs.set('theme', t);
+  }
+
+  /// 介面語言：system＝跟隨手機、zh＝中文、en＝English
+  final lang = ValueNotifier<String>('system');
+
+  /// 在畫出第一個畫面之前讀，才不會先閃一下別的語言
+  Future<void> loadLang() async {
+    final l = await Prefs.get('lang');
+    if (l == 'zh' || l == 'en') lang.value = appLang = l!;
+  }
+
+  Future<void> saveLang(String l) async {
+    appLang = l;
+    lang.value = l;
+    await Prefs.set('lang', l);
   }
 
   Future<void> load() async {

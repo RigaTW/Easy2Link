@@ -3,8 +3,11 @@ import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/services.dart' show rootBundle;
 
-/// 介面語言跟隨手機系統：中文（任何地區）顯示原本的中文，其他語言一律顯示英文。
-bool get isZh => PlatformDispatcher.instance.locale.languageCode == 'zh';
+/// 設定裡選的語言：system＝跟隨手機、zh＝中文、en＝English（存在 Prefs 的 lang，Android 的通知也會讀）
+String appLang = 'system';
+
+/// 沒有選語言時跟隨手機系統：中文（任何地區）顯示原本的中文，其他語言一律顯示英文。
+bool get isZh => appLang == 'system' ? PlatformDispatcher.instance.locale.languageCode == 'zh' : appLang == 'zh';
 
 /// App 自己的文字：tr('裝置', 'Devices')
 String tr(String zh, String en) => isZh ? zh : en;

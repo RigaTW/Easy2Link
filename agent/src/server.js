@@ -22,7 +22,7 @@ import * as hq from './hq.js';
 import * as usb from './usb.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.63';
+export const VERSION = '0.9.64';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -487,7 +487,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
             via,
             ...(role === 'none' ? {} : { id: config.id, name: config.name, group: groupInfo(), nostr: nostrPubs(role), relays: config.relays }),
             ...(role === 'admin' || role === 'member' ? { app: updater.appInfo(), platform: process.platform } : {}),
-            ...(role === 'admin' ? { phones: config.phonesPaired || 0, autoLdAdb: config.autoLdAdb !== false, usb: config.usb === true } : {}),
+            ...(role === 'admin' ? { lang: config.lang || 'system', phones: config.phonesPaired || 0, autoLdAdb: config.autoLdAdb !== false, usb: config.usb === true } : {}),
             ...(role === 'guest' ? { guest: { device: guest.device, deviceName: guest.deviceName, mode: guest.mode, label: guest.label } } : {}),
           });
           break;
@@ -1048,6 +1048,7 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
           if (typeof m.name === 'string' && m.name.trim()) patch.name = m.name.trim().slice(0, 40);
           if (Array.isArray(m.peers)) patch.peers = m.peers.map(String).map((s) => s.trim()).filter(Boolean);
           if (typeof m.autoUpdate === 'boolean') patch.autoUpdate = m.autoUpdate;
+          if (['system', 'zh', 'en'].includes(m.lang)) patch.lang = m.lang; // 介面語言：控制台和工作列選單共用
           if (typeof m.usb === 'boolean') {
             patch.usb = m.usb;
             // 關掉：分享出去的收回來、接著的拔掉

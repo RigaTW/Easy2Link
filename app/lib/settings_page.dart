@@ -193,6 +193,17 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
     if (mounted) setState(() {});
   }
 
+  static Map<String, String> get _langs => {'system': tr('跟隨手機', 'Same as phone'), 'zh': '中文', 'en': 'English'};
+
+  Future<void> _pickLang() async {
+    final l = await _pick(tr('語言（Language）', 'Language（語言）'), [for (final e in _langs.entries) (e.key, e.value, null)], store.lang.value);
+    if (l == null || l == store.lang.value) return;
+    setState(() => _checkResult = null); // 上一次檢查更新的結果是舊語言的文字
+    await store.saveLang(l);
+    rebuildAll();
+    if (!Platform.isIOS) await Native.alertsRestart(); // 背景通知也換成新的語言
+  }
+
   Future<void> _pickQuality() async {
     final q = await _pick(
       tr('預設畫質', 'Default quality'),
@@ -344,7 +355,10 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
         _row(tr('預設畫質', 'Default quality'), value: qualityLabels[store.quality] ?? store.quality, onTap: _pickQuality),
         _row(tr('每秒格數', 'Frame rate'), value: '${store.fps}', onTap: _pickFps),
       ]),
-      _group(tr('顯示', 'Display'), [_row(tr('外觀', 'Appearance'), value: _themes[store.theme.value], onTap: _pickTheme)]),
+      _group(tr('顯示', 'Display'), [
+        _row(tr('外觀', 'Appearance'), value: _themes[store.theme.value], onTap: _pickTheme),
+        _row(tr('語言（Language）', 'Language（語言）'), value: _langs[store.lang.value], onTap: _pickLang),
+      ]),
       _group(tr('關於', 'About'), [
         _row(tr('App 版本', 'App version'), value: v == null || v.name.isEmpty ? '—' : tr('${v.name}（${v.code}）', '${v.name} (${v.code})')),
         if (_hostVersion.isNotEmpty) _row(tr('電腦版本', 'Computer version'), value: _hostVersion, note: _hostName),
@@ -355,6 +369,16 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
       ]),
     ]);
   }
+}
+
+/// 換語言後把畫面上所有文字重畫一次（const 的元件不會自己更新）。
+void rebuildAll() {
+  void visit(Element e) {
+    e.markNeedsBuild();
+    e.visitChildren(visit);
+  }
+
+  WidgetsBinding.instance.rootElement?.visitChildren(visit);
 }
 
 /// 字型的授權條款（顯示在「開放原始碼授權」）。
