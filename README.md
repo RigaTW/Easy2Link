@@ -198,7 +198,7 @@ PCs in the same group can use each other's USB devices: flash drives, card reade
 
 While watching an emulator (toggle with the ⌨ button on the right):
 
-- **LDPlayer key mappings apply**: the mapping set for the current game on that PC is read automatically, including taps, swipes, the WASD joystick, and the right, middle and side mouse buttons. It changes with the game. Macro keys aren't supported.
+- **LDPlayer and MuMu key mappings apply**: the mapping set for the current game on that PC is read automatically, including taps, the WASD joystick, and the right, middle and side mouse buttons (plus swipes on LDPlayer). It changes with the game. Macro keys aren't supported.
 - **Unmapped keys** go straight to the emulator: letters, Enter, arrows, F1 to F12 and so on. To type Chinese, use the typing button or tap a text field in the game, and compose with your own PC's input method.
 - **Esc** is Android's Back button.
 - The window adjusts to the emulator's shape, portrait or landscape, and returns to its previous size when you stop watching.

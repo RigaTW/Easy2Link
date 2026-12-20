@@ -398,13 +398,13 @@ export class Viewer {
     return false;
   }
 
-  /** 送出前景 App 的雷電按鍵映射；之後每 3 秒檢查前景 App 有沒有換。 */
+  /** 送出前景 App 的按鍵映射；之後每 3 秒檢查前景 App 或映射內容有沒有換。 */
   async pushKeymap(force = false) {
     if (this.closed || !this.dc) return;
     clearTimeout(this.keymapTimer);
     try {
       const km = await keymapFor(this.serial);
-      const sig = `${km.package}|${km.name}`;
+      const sig = JSON.stringify(km);
       if (force || sig !== this.keymapSig) {
         this.keymapSig = sig;
         this.dc.send(JSON.stringify({ t: 'keymap', ...km }));

@@ -1829,7 +1829,7 @@ document.addEventListener('drop', async (e) => {
 });
 const releaseDeskKeys = () => { for (const k of deskHeld) ctl({ t: 'vk', a: 1, k }); deskHeld.clear(); };
 
-// ---------- 鍵盤：套用雷電按鍵映射，其他按鍵直接送給 Android ----------
+// ---------- 鍵盤：套用雷電／MuMu 按鍵映射，其他按鍵直接送給 Android ----------
 let keymap = null; // { name, items }
 let kmOn = localStorage.getItem('easy2link.keymap') !== '0';
 const held = new Map(); // 按住中的映射：鍵碼 → 觸控編號
@@ -1848,9 +1848,10 @@ function onDcMessage(m) {
 function kmUi(announce) {
   $('kmBtn').classList.toggle('on', !!keymap && kmOn);
   $('kmBtn').title = keymap ? T(`鍵盤映射：${keymap.name}（${kmOn ? '開' : '關'}，F1 切換）`, `Key mapping: ${keymap.name} (${kmOn ? 'on' : 'off'}, F1 toggles)`) : NO_KEYMAP;
-  if (announce) hint(keymap ? T(`已套用雷電按鍵映射：${keymap.name}（${keymap.items.length} 鍵）${kmOn ? '' : '　目前關閉'}${keymap.skipped ? `，${keymap.skipped} 個巨集按鍵不支援` : ''}`, `LDPlayer key mapping on: ${keymap.name} (${plural(keymap.items.length, 'key')})${kmOn ? '' : ', currently off'}${keymap.skipped ? `, ${keymap.skipped} macro keys not supported` : ''}`) : T('鍵盤直接輸入到模擬器', 'The keyboard types straight into the emulator'), !!keymap);
+  if (announce) hint(keymap ? T(`已套用${kmFrom(keymap)}按鍵映射：${keymap.name}（${keymap.items.length} 鍵）${kmOn ? '' : '　目前關閉'}${keymap.skipped ? `，${keymap.skipped} 個按鍵不支援` : ''}`, `${kmFrom(keymap)} key mapping on: ${keymap.name} (${plural(keymap.items.length, 'key')})${kmOn ? '' : ', currently off'}${keymap.skipped ? `, ${keymap.skipped} keys not supported` : ''}`) : T('鍵盤直接輸入到模擬器', 'The keyboard types straight into the emulator'), !!keymap);
 }
-const NO_KEYMAP = T('這個遊戲在雷電裡沒有設定按鍵映射，鍵盤會直接打字', 'This game has no key mapping in LDPlayer, so the keyboard types directly');
+const kmFrom = (k) => (k.source === 'mumu' ? 'MuMu' : T('雷電', 'LDPlayer'));
+const NO_KEYMAP = T('這個遊戲在模擬器裡沒有設定按鍵映射，鍵盤會直接打字', 'This game has no key mapping in the emulator, so the keyboard types directly');
 let hintTimer;
 function hint(text, f1) {
   const h = $('kmHint');
