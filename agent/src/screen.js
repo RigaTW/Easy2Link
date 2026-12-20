@@ -39,7 +39,10 @@ $scale = [Math]::Min([double]$max / $big, [Math]::Max(1.0, 1600.0 / $big))
 $tf.ScaledWidth = [uint32]($dec.PixelWidth * $scale); $tf.ScaledHeight = [uint32]($dec.PixelHeight * $scale)
 $tf.InterpolationMode = 'Fant'
 $bmp = Await ($dec.GetSoftwareBitmapAsync([Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8, [Windows.Graphics.Imaging.BitmapAlphaMode]::Premultiplied, $tf, [Windows.Graphics.Imaging.ExifOrientationMode]::IgnoreExifOrientation, [Windows.Graphics.Imaging.ColorManagementMode]::DoNotColorManage)) ([Windows.Graphics.Imaging.SoftwareBitmap])
-$eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language 'zh-Hant-TW'))
+$eng = $null
+# 指定語言（例如讀數字用 en-US 比較準）；沒裝就退回中文
+if ($env:OCR_LANG) { try { $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language $env:OCR_LANG)) } catch {} }
+if (-not $eng) { $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage((New-Object Windows.Globalization.Language 'zh-Hant-TW')) }
 if (-not $eng) { $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
 if (-not $eng) { [Console]::Out.Write('{"error":"no-ocr"}'); exit 0 }
 $res = Await ($eng.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
@@ -49,11 +52,11 @@ $lines = foreach ($l in $res.Lines) { (@($l.Words) | ForEach-Object { $_.Text })
 
 let ocrBroken = null; // 這台電腦沒有中文辨識時記下原因，不要每分鐘重試
 
-/** 讀出 PNG 截圖上的文字，回傳每一行文字的陣列；不支援時回傳 null。 */
-export function ocrPng(png) {
+/** 讀出 PNG（或 BMP）截圖上的文字，回傳每一行文字的陣列；不支援時回傳 null。lang：優先用的辨識語言。 */
+export function ocrPng(png, { lang } = {}) {
   if (process.platform !== 'win32' || ocrBroken) return Promise.resolve(null);
   return new Promise((resolve) => {
-    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PS], { windowsHide: true });
+    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PS], { windowsHide: true, env: { ...process.env, OCR_LANG: lang || '' } });
     let out = '';
     let err = '';
     const timer = setTimeout(() => p.kill(), 20000);

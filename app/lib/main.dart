@@ -305,6 +305,39 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// 抓縮圖用的連線：一直開著重複用（每 3 秒重連一次太慢）
   AgentClient? _thumbClient;
 
+  /// 掛機監控讀到的遊戲數值（主機|模擬器 → 監控設定與狀態），每 30 秒更新
+  final Map<String, Map<String, dynamic>> _mon = {};
+  DateTime _monAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<void> _loadGame(AgentClient client) async {
+    if (DateTime.now().difference(_monAt).inSeconds < 30) return;
+    _monAt = DateTime.now();
+    for (final h in _hosts) {
+      if (h.friend || !h.devices.any((d) => d.online)) continue;
+      try {
+        final items = await client.monitorGet(h.id);
+        if (!mounted) return;
+        setState(() => items.forEach((id, it) => _mon['${h.id}|$id'] = it));
+      } catch (_) {}
+    }
+  }
+
+  /// 卡片上的「Lv.87 · 56.90828% (+0.7200%/h) · HP 95%」（有開讀取才有）
+  String _gameLine(String key) {
+    final m = _mon[key];
+    final g = m?['game'] as Map?;
+    if (m == null || g == null) return '';
+    final out = <String>[];
+    if (m['stats'] == true && g['lv'] != null) out.add('Lv.${g['lv']}');
+    if (m['stats'] == true && g['exp'] != null) {
+      final r = g['rate'] as num?;
+      out.add('${g['exp']}%${r != null ? ' (${r >= 0 ? '+' : ''}${r.toStringAsFixed(4)}%/h)' : ''}');
+    }
+    final hpAt = (g['hpAt'] as num?)?.toInt() ?? 0;
+    if (m['hpGuard'] == true && g['hp'] != null && (DateTime.now().millisecondsSinceEpoch - hpAt).abs() < 300000) out.add('HP ${(g['hp'] as num).round()}%');
+    return out.join(' · ');
+  }
+
   Future<void> _refreshThumbs() async {
     final ep = store.member;
     if (ep == null || _thumbsBusy || !_hosts.any((h) => h.devices.any((d) => d.online))) return;
@@ -318,6 +351,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         await client.connect();
       }
       await _loadThumbs(client, _hosts);
+      await _loadGame(client);
     } catch (_) {
       _thumbClient?.close();
       _thumbClient = null;
@@ -632,6 +666,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         : d.product == 'desktop' && d.note == null
             ? h.name
             : '${h.name} · ${d.note ?? prettyProduct(d.product)}';
+    final game = h.friend ? '' : _gameLine('${h.id}|${d.id}');
     void onTap() => !h.friend && d.isScreen ? _openDesktop(h, d) : _open(store.member!, h.id, d.id, d.name, hostName: h.name);
     final onLong = d.product == 'desktop' ? (h.friend || !d.isScreen ? null : () => _desktopMenu(h, d)) : () => _deviceMenu(h, d);
     // 長按也可以，但看得到的按鈕比較容易發現
@@ -656,7 +691,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 child: Text.rich(
                   TextSpan(children: [
                     TextSpan(text: d.name, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text)),
-                    TextSpan(text: '   $sub', style: TextStyle(fontSize: 12, color: p.text2)),
+                    TextSpan(text: '   ${game.isEmpty ? sub : game}', style: TextStyle(fontSize: 12, color: game.isEmpty ? p.text2 : p.live)),
                   ]),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -681,6 +716,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               Text(d.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text)),
               const SizedBox(height: 2),
               Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.text2)),
+              if (game.isNotEmpty) Text(game, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.live)),
             ]),
           ),
           more,

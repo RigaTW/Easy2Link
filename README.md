@@ -51,11 +51,12 @@ Get a phone notification when an idle game disconnects, your character dies, or 
 ## What Easy2Link does and doesn't do
 
 - **It forwards your input.** Taps, swipes and keys from your phone or other PC go to the emulator unchanged, as if you were sitting at that PC.
-- **It doesn't play for you.** There are no macros, auto-clickers or auto-battle features, and it never makes in-game decisions.
+- **It doesn't play for you.** There are no macros or auto-battle features. The only in-game action is the optional HP auto-return below, which taps one button you choose.
 - **It doesn't touch the game.** It doesn't read or change game memory, inject code, or intercept or modify the game's network traffic.
-- **Monitoring only reads the screen.** It takes periodic screenshots and uses the text recognition built into Windows to look for disconnects or deaths, then notifies you. It never presses anything for you.
+- **Monitoring only reads the screen.** It takes periodic screenshots and uses the text recognition built into Windows to look for disconnects or deaths, and can read the level, experience and HP bar, then notifies you. It presses nothing unless you turn on HP auto-return.
 - **A few automatic actions, which you control:**
   - Relaunch the game automatically (自動重開遊戲) is off by default. When on, it reopens the game app after it falls back to the home screen, or starts the emulator again if it was closed. It does nothing inside the game.
+  - Return to village when HP is low (HP 低於…時自動按回村) is off by default. When on, it reads the HP bar every second and, when HP stays below the percentage you set, taps the return button you marked (again every 5 seconds if nothing happens, 3 taps at most). The game may treat this as a bot, so use it at your own risk.
   - To connect, Easy2Link turns on LDPlayer's local ADB connection setting. It makes a backup first, and you can disable this (see below).
 - **Check your game's rules yourself.** Terms differ between games, and some forbid any third-party tool or remote control. You are responsible for any consequences of breaking a game's rules.
 
@@ -135,6 +136,15 @@ Leave the emulator on the game screen, then choose Idle monitoring (掛機監控
 - **Relaunch automatically** (自動重開遊戲) is off by default. When on, it reopens a game that fell back to the home screen, and restarts an emulator that was closed before opening the game.
 - The console keeps the full history under Idle alerts (掛機通知), and shows desktop notifications if your browser allows them. Clear history (清除紀錄), in the console or the phone app, clears it on every PC in the group.
 - Launch game (啟動遊戲) in the emulator menu opens the game that monitoring remembered.
+
+### Game stats: level, experience and HP (0.9.57 or later)
+
+In the Idle monitoring settings, under Game stats (遊戲數值), each emulator has its own switches. The default positions are for Lineage M (天堂M). Use Calibrate positions (校準位置…) for other layouts:
+
+- **Read the level and experience** (讀取等級和經驗值): once a minute, with Windows text recognition. The emulator's card in the console and in the phone app (1.12.0 or later) shows it as `Lv.87 · 56.90828% (+0.7164%/h)`. The hourly rate appears after 10 minutes at the same level.
+- **Return to village when HP is low** (HP 低於…時自動按回村): reads the HP bar every second by its red length (no text recognition). When HP is below the percentage you set in two reads in a row, it taps the return button once and sends an alert. If the screen doesn't change and HP is still low 5 seconds later, it taps again, 3 times at most. It then waits until HP is well above the setting before it acts again, so it doesn't keep tapping in the village. Nothing happens while the bar is hidden (menus, loading, death).
+- **Calibrate positions**: shows the emulator's current screen. Drag to box the HP bar, level and experience, tap where the return button is, then press Read again (重新讀取) to check the numbers. Test the return button (試按一次回村) taps it once so you can check it.
+- Off by default. HP auto-return sends taps to the game, which the game may treat as a bot. Check the game's rules and use it at your own risk.
 
 ## Install the phone app (Android)
 

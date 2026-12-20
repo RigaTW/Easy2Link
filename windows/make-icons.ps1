@@ -1,5 +1,5 @@
 ﻿# 產生 Easy2Link 圖示：Windows 的 .ico、控制台的 icon.png、Android／iOS／Linux 啟動圖示。
-# 原圖在 windows\icon\（1024x1024，由 owl.mjs 產生、icon\render-icons.ps1 用 Edge 輸出）：
+# 原圖在 windows\icon\（1024x1024，由 icon.mjs 產生、icon\render-icons.ps1 用 Edge 輸出）：
 #   big.png    一般尺寸（四周留邊的圓角方形）
 #   small.png  32 像素以下用（線條較粗，縮小後還看得清楚）
 #   square.png 滿版（給 App 商店／iOS 用，不能有透明邊）
@@ -11,14 +11,19 @@ foreach ($n in 'big', 'small', 'square') { $src[$n] = [System.Drawing.Image]::Fr
 
 function New-IconBitmap([int]$size, [string]$kind = '') {
     if (-not $kind) { $kind = $(if ($size -le 32) { 'small' } else { 'big' }) }
-    $bmp = New-Object System.Drawing.Bitmap $size, $size
+    # 滿版的用不含透明度的格式：縮圖時邊緣會混到透明，iOS 圖示不能有透明
+    $fmt = $(if ($kind -eq 'square') { 'Format24bppRgb' } else { 'Format32bppArgb' })
+    $bmp = New-Object System.Drawing.Bitmap $size, $size, ([System.Drawing.Imaging.PixelFormat]::$fmt)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.InterpolationMode = 'HighQualityBicubic'
     $g.SmoothingMode = 'HighQuality'
     $g.PixelOffsetMode = 'HighQuality'
     $g.CompositingQuality = 'HighQuality'
     $g.Clear([System.Drawing.Color]::Transparent)
-    $g.DrawImage($src[$kind], 0, 0, $size, $size)
+    $wrap = New-Object System.Drawing.Imaging.ImageAttributes
+    $wrap.SetWrapMode('TileFlipXY')
+    $g.DrawImage($src[$kind], (New-Object System.Drawing.Rectangle 0, 0, $size, $size), 0, 0, $src[$kind].Width, $src[$kind].Height, 'Pixel', $wrap)
+    $wrap.Dispose()
     $g.Dispose()
     return $bmp
 }

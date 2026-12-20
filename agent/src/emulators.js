@@ -20,27 +20,79 @@ function autoLdconsole() {
   return found;
 }
 
-function autoMumu() {
-  const found = [];
-  for (const drive of 'CDEFGH') {
-    for (const base of [`${drive}:\\Program Files\\Netease\\MuMu`, `${drive}:\\Netease\\MuMu`, `${drive}:\\MuMu`]) {
-      const exe = path.join(base, 'nx_main', 'MuMuManager.exe');
-      if (existsSync(exe)) found.push(exe);
+// MuMu 的管理工具放在安裝資料夾的哪裡：新版 nx_main、12 版 shell，更舊的直接在最上層
+const MUMU_SUBDIRS = ['nx_main', 'shell', ''];
+
+/** 從可能的安裝資料夾（或裡面的子資料夾）找 MuMuManager.exe。 */
+export function findMumu(dirs) {
+  const found = new Map(); // 小寫路徑 → 路徑（同一份只算一次）
+  for (const dir of dirs) {
+    for (const root of [dir, path.dirname(dir)]) {
+      const exe = MUMU_SUBDIRS.map((s) => path.join(root, s, 'MuMuManager.exe')).find(existsSync);
+      if (!exe) continue;
+      found.set(exe.toLowerCase(), exe);
+      break;
     }
   }
-  return found;
+  return [...found.values()];
 }
 
-let toolCache = null;
-function tools(config) {
-  if (!toolCache) {
-    toolCache = {
-      ld: [...new Set([...(config.ldconsole || []), ...autoLdconsole()])].filter(existsSync),
-      mumu: [...new Set([...(config.mumuManager || []), ...autoMumu()])].filter(existsSync),
-    };
-    console.log('模擬器管理工具:', toolCache);
+/** 從 Windows 的解除安裝資料取出 MuMu 裝在哪裡（reg query 的輸出 → 資料夾）。 */
+export function mumuDirsFromReg(text) {
+  const dirs = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s+(InstallLocation|UninstallString|DisplayIcon)\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/i);
+    if (!m) continue;
+    const v = m[2].startsWith('"') ? m[2].slice(1).split('"')[0] : m[2].replace(/,-?\d+$/, '');
+    if (!/^[a-z]:\\/i.test(v)) continue;
+    const exe = v.match(/^(.+?\.(?:exe|ico))(?:\s|$)/i);
+    dirs.push(exe ? path.dirname(exe[1]) : v);
   }
-  return toolCache;
+  return dirs;
+}
+
+// 使用者可以把 MuMu 裝在任何資料夾，所以查 Windows 的安裝紀錄
+export async function mumuRegDirs() {
+  const reg = (...args) => run('reg.exe', ['query', ...args], { timeout: 8000 }).catch(() => ''); // 找不到時 reg.exe 會回傳錯誤
+  const bases = ['HKLM\\SOFTWARE', 'HKLM\\SOFTWARE\\WOW6432Node', 'HKCU\\SOFTWARE'].map((b) => `${b}\\Microsoft\\Windows\\CurrentVersion\\Uninstall`);
+  const hits = await Promise.all(bases.map((b) => reg(b, '/s', '/f', 'MuMu')));
+  const keys = [...new Set(hits.join('\n').split(/\r?\n/).map((l) => l.trim()).filter((l) => /^HKEY_/.test(l)))].slice(0, 10);
+  return mumuDirsFromReg((await Promise.all(keys.map((k) => reg(k)))).join('\n'));
+}
+
+async function autoMumu() {
+  if (process.platform !== 'win32') return [];
+  const dirs = [];
+  for (const drive of 'CDEFGH') {
+    dirs.push(`${drive}:\\Program Files\\Netease\\MuMu`, `${drive}:\\Netease\\MuMu`, `${drive}:\\MuMu`);
+    for (const base of [`${drive}:\\Program Files\\Netease`, `${drive}:\\Netease`]) {
+      try {
+        for (const s of readdirSync(base)) if (/mumu/i.test(s)) dirs.push(path.join(base, s));
+      } catch {}
+    }
+  }
+  return findMumu([...dirs, ...(await mumuRegDirs())]);
+}
+
+// 每分鐘重找一次：剛安裝的模擬器不用重新啟動 Easy2Link 就會出現
+const TOOLS_TTL = 60_000;
+let toolCache = null; // { at, list }（list 是 Promise）
+let toolsLogged = '';
+function tools(config) {
+  if (!toolCache || Date.now() - toolCache.at > TOOLS_TTL) {
+    const uniq = (list) => [...new Map(list.map((f) => [f.toLowerCase(), f])).values()].filter(existsSync);
+    const list = (async () => {
+      const t = {
+        ld: uniq([...(config.ldconsole || []), ...autoLdconsole()]),
+        mumu: uniq([...(config.mumuManager || []), ...(await autoMumu())]),
+      };
+      if (JSON.stringify(t) !== toolsLogged) console.log('模擬器管理工具:', t);
+      toolsLogged = JSON.stringify(t);
+      return t;
+    })();
+    toolCache = { at: Date.now(), list };
+  }
+  return toolCache.list;
 }
 
 /**
@@ -97,14 +149,14 @@ async function ldplayerInstances(exe) {
     });
 }
 
-async function mumuInstances(exe) {
+async function mumuInstances(exe, product) {
   const out = await run(exe, ['info', '-v', 'all']);
   const json = JSON.parse(out);
   const list = json.index !== undefined ? [json] : Object.values(json);
   return list.map((v) => ({
     kind: 'mumu',
     exe,
-    product: 'MuMu',
+    product,
     index: Number(v.index),
     name: v.name,
     running: !!v.is_android_started,
@@ -119,7 +171,7 @@ const adbChecked = new Set(); // 已檢查過 ADB 設定的雷電實例（每次
 const offlineSince = new Map(); // 執行中但 adb 連不上，從什麼時候開始
 
 export async function discover(config) {
-  const t = tools(config);
+  const t = await tools(config);
   const found = [];
   for (const exe of t.ld) {
     try {
@@ -128,9 +180,12 @@ export async function discover(config) {
       console.warn('ldconsole 失敗', exe, e.message);
     }
   }
-  for (const exe of t.mumu) {
+  for (const [i, exe] of t.mumu.entries()) {
     try {
-      found.push(...(await mumuInstances(exe)));
+      // 同時裝了兩套 MuMu：第二套用資料夾名稱區分，編號才不會撞在一起
+      const root = path.dirname(exe);
+      const dir = path.basename(/^(nx_main|shell)$/i.test(path.basename(root)) ? path.dirname(root) : root);
+      found.push(...(await mumuInstances(exe, i ? `MuMu-${dir}` : 'MuMu')));
     } catch (e) {
       console.warn('MuMuManager 失敗', exe, e.message);
     }

@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 
 $Upstream = 'https://github.com/moonlight-stream/moonlight-qt.git'
 $Tag = 'v6.2.0'
-$Version = '6.2.0-e2l.8'   # 改了 patch 就加一
+$Version = '6.2.0-e2l.9'   # 改了 patch 就加一
 
 $Root = Split-Path $PSScriptRoot -Parent
 $Src = Join-Path $Work 'moonlight-qt'
@@ -47,6 +47,8 @@ if (-not (Test-Path (Join-Path $Src 'libs\windows\lib\x64'))) {
 }
 
 Write-Host '== 編譯'
+# 圖檔換了 nmake 不會發現（只看 .rc 的時間），所以每次都重編圖示資源
+Remove-Item (Join-Path $Build 'app\release\Moonlight_resource.res'), (Join-Path $Build 'app\release\Moonlight.exe') -ErrorAction SilentlyContinue
 # 乾淨的 PATH：使用者 PATH 裡若有多了引號的項目，vcvarsall.bat 會解析錯誤
 $cmd = @"
 @echo off

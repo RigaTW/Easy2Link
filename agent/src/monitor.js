@@ -1,13 +1,16 @@
 // 掛機監控：定期檢查有開啟監控的模擬器，出狀況時發通知（手機、控制台）。
 // 只讀取狀態（模擬器清單、前景程式、截圖），不會操作遊戲；
-// 除非使用者打開「自動重開遊戲」，才會在遊戲掉回桌面時重新啟動遊戲。
+// 除非使用者打開「自動重開遊戲」，才會在遊戲掉回桌面時重新啟動遊戲；
+// 或打開「HP 過低自動回村」，才會在血量低於設定值時按一下使用者指定的回村按鈕。
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { adbS } from './adb.js';
 import { DATA_DIR } from './config.js';
 import { discover, resolveSerial, setPower } from './emulators.js';
-import { screencap, shrink, snapshotJpeg } from './thumb.js';
+import { screencap, screencapRaw, shrink, snapshotJpeg } from './thumb.js';
+import { downscale, encodeJpeg } from './jpeg.js';
+import { DEFAULT_RECTS, cleanRect, readHp, readStats } from './gamestat.js';
 import { DEFAULT_WORDS, SAMPLES_DIR, matchWords, ocrPng, ocrStatus, parseWords, saveSample } from './screen.js';
 
 const NET_GRACE = 2 * 60_000; // 遊戲沒有任何對外連線超過這麼久才通知（換伺服器、重連時會短暫斷開）
@@ -62,6 +65,7 @@ export const ALERT_TEXT = {
   recovered: '已恢復正常',
   relaunched: '已自動重開遊戲',
   relaunchFailed: '自動重開遊戲失敗',
+  hpReturn: 'HP 過低，已按回村',
   test: '收到這則代表通知設定正確',
 };
 
@@ -131,6 +135,7 @@ export class Monitor {
     this.onSnapshot = onSnapshot; // 定時截圖（不算通知、不存紀錄）
     this.state = new Map(); // id → { problem, since, hash, hashSince, offlineSince, pkgSeen }
     this.expectedOff = new Map(); // id → 時間（使用者自己用 Easy2Link 關掉的，不通知）
+    this.game = new Map(); // id → 讀到的遊戲數值 { lv, exp, expAt, hp, hpAt, ... }
     this.history = [];
     try {
       if (existsSync(HISTORY_FILE)) this.history = JSON.parse(readFileSync(HISTORY_FILE, 'utf8')).slice(-HISTORY_MAX);
@@ -145,6 +150,8 @@ export class Monitor {
   start() {
     this.timer = setInterval(() => this.tick().catch((e) => console.warn('監控錯誤:', e.message)), INTERVAL);
     setTimeout(() => this.tick().catch(() => {}), 15_000);
+    setTimeout(() => this._hpLoop(), 10_000);
+    setTimeout(() => this._statsLoop(), 20_000);
   }
 
   /** 使用者用 Easy2Link 關機或重開：接下來幾分鐘不要通知「被關掉」。 */
@@ -157,7 +164,8 @@ export class Monitor {
     const out = {};
     for (const [id, s] of Object.entries(this.settings)) {
       const st = this.state.get(id);
-      out[id] = { ...s, problem: st?.problem || null, since: st?.since || null };
+      const g = this.game.get(id);
+      out[id] = { ...s, problem: st?.problem || null, since: st?.since || null, game: g ? { lv: g.lv ?? null, exp: g.exp ?? null, expAt: g.expAt || null, rate: g.rate ?? null, hp: g.hp ?? null, hpAt: g.hpAt || null } : null };
     }
     return out;
   }
@@ -200,6 +208,20 @@ export class Monitor {
     if (typeof patch.screenCheck === 'boolean') next.screenCheck = patch.screenCheck;
     if (typeof patch.deathWords === 'string') next.deathWords = patch.deathWords.slice(0, 500);
     if (typeof patch.dcWords === 'string') next.dcWords = patch.dcWords.slice(0, 500);
+    // 遊戲數值：讀等級／經驗值（每分鐘）、HP 低於幾 % 時按回村（每秒讀血條）
+    if (typeof patch.stats === 'boolean') next.stats = patch.stats;
+    if (Number.isFinite(Number(patch.hpPct))) next.hpPct = Math.max(5, Math.min(90, Math.round(Number(patch.hpPct))));
+    if (patch.tap === null) next.tap = null;
+    else if (patch.tap && typeof patch.tap === 'object') {
+      const x = Number(patch.tap.x);
+      const y = Number(patch.tap.y);
+      if (x >= 0 && x <= 1 && y >= 0 && y <= 1) next.tap = { x: Math.round(x * 100000) / 100000, y: Math.round(y * 100000) / 100000 };
+    }
+    if (patch.rects && typeof patch.rects === 'object') next.rects = this._rects({ rects: patch.rects });
+    if (typeof patch.hpGuard === 'boolean') {
+      if (patch.hpGuard && !next.tap) throw new Error('請先在校準畫面點一下回村按鈕的位置');
+      next.hpGuard = patch.hpGuard;
+    }
     if (typeof patch.pkg === 'string') next.pkg = /^[A-Za-z0-9_.]+$/.test(patch.pkg) ? patch.pkg : null;
     if (next.enabled && (patch.enabled === true || patch.capture) && typeof patch.pkg !== 'string') {
       // 開啟時抓目前前景的遊戲（在桌面的話就沿用之前記下的）
@@ -210,6 +232,8 @@ export class Monitor {
     }
     this.settings[id] = next;
     this.state.delete(id);
+    const g = this.game.get(id);
+    if (g) Object.assign(g, { low: 0, taps: 0, armed: true });
     this.saveConfig();
     return next;
   }
@@ -244,6 +268,146 @@ export class Monitor {
       this.onAlert(a);
     } catch (e) {
       console.warn('送出通知失敗:', e.message);
+    }
+  }
+
+  /** 使用者設定的框（沒設定的用天堂M 的預設位置）。 */
+  _rects(s) {
+    const r = s?.rects || {};
+    return { hp: cleanRect(r.hp, DEFAULT_RECTS.hp), lv: cleanRect(r.lv, DEFAULT_RECTS.lv), exp: cleanRect(r.exp, DEFAULT_RECTS.exp) };
+  }
+
+  _g(id) {
+    if (!this.game.has(id)) this.game.set(id, { low: 0, taps: 0, armed: true });
+    return this.game.get(id);
+  }
+
+  /**
+   * 校準畫面：截目前的畫面（給使用者框位置），並用傳來的框（沒傳就用已存的）讀一次，讓使用者確認讀得對不對。
+   */
+  async calibrate(id, rects) {
+    const { raw } = await this._grab(id);
+    const r = this._rects(rects ? { rects } : this.settings[id]);
+    const hp = readHp(raw, r.hp);
+    const st = await readStats(raw, r);
+    const dw = Math.min(960, raw.w);
+    const dh = Math.max(1, Math.round((raw.h * dw) / raw.w));
+    const img = encodeJpeg(downscale(raw.data, raw.w, raw.h, dw, dh, 4, raw.offset), dw, dh, 70).toString('base64');
+    return { img, w: raw.w, h: raw.h, rects: r, defaults: DEFAULT_RECTS, hp, lv: st?.lv ?? null, exp: st?.exp ?? null, lines: st?.lines || [], unavailable: ocrStatus() || null };
+  }
+
+  /** 使用者在校準畫面按「試按一次」：按一下指定的位置（確認是回村按鈕）。 */
+  async tapTest(id, tap) {
+    const t = tap || this.settings[id]?.tap;
+    if (!t) throw new Error('請先在畫面上點一下回村按鈕的位置');
+    const { serial, raw } = await this._grab(id);
+    await this._tap(serial, raw, t);
+  }
+
+  async _grab(id) {
+    const serial = await resolveSerial(this.config, id);
+    return { serial, raw: await screencapRaw(serial) };
+  }
+
+  async _tap(serial, raw, t) {
+    const x = Math.round(Math.max(0, Math.min(1, t.x)) * (raw.w - 1));
+    const y = Math.round(Math.max(0, Math.min(1, t.y)) * (raw.h - 1));
+    // 不用 input tap：它的按下和放開在同一瞬間，遊戲（每一幀才看一次手指）常常收不到。
+    // 用原地 swipe 按住 150ms 再放開，跟真的手指點一下一樣
+    await adbS(serial, ['shell', 'input', 'swipe', String(x), String(y), String(x), String(y), '150'], { timeout: 8000 });
+  }
+
+  /** 每秒讀一次有開「HP 過低自動回村」的模擬器的血條。 */
+  async _hpLoop() {
+    let n = 0;
+    try {
+      for (const [id, s] of Object.entries(this.settings)) {
+        if (!s.hpGuard || !s.tap) continue;
+        n++;
+        await this._hpCheck(id, s).catch((e) => console.warn('讀取血量失敗', id, e.message));
+      }
+    } finally {
+      setTimeout(() => this._hpLoop(), n ? 1000 : 5000);
+    }
+  }
+
+  async _hpCheck(id, s) {
+    const g = this._g(id);
+    const now = Date.now();
+    if (g.errUntil > now) return;
+    let serial;
+    let raw;
+    try {
+      ({ serial, raw } = await this._grab(id));
+    } catch {
+      g.errUntil = now + 30_000; // 模擬器沒開或截不到圖：等一下再試
+      g.hp = null;
+      return;
+    }
+    const hp = readHp(raw, this._rects(s).hp);
+    g.hp = hp;
+    if (hp == null) {
+      g.low = 0; // 看不到血條（選單擋住、讀取中、死亡）：不動作
+      if (g.taps) g.gone = true; // 按了之後畫面換掉（傳送的讀取畫面）＝大概已經回村
+      return;
+    }
+    g.hpAt = now;
+    const pct = s.hpPct ?? 30;
+    // 血量回到設定值以上一段（回村後補血）才再次啟動，避免在村莊裡一直按
+    if (hp >= Math.min(95, pct + 15)) Object.assign(g, { armed: true, taps: 0 });
+    g.low = hp < pct ? g.low + 1 : 0;
+    if (g.low < 2 || !g.armed) return; // 連續兩次都低於設定值才算（避免讀錯一次就按）
+    if (g.taps === 0) {
+      await this._tap(serial, raw, s.tap);
+      Object.assign(g, { taps: 1, lastTap: now, tapHp: hp, gone: false });
+      this._emit(id, await this._name(id), 'hpReturn', { text: `HP ${hp}%，已按回村`, hp });
+    } else if (g.gone) {
+      g.armed = false; // 按了之後有換畫面：當作已經回村，等血量回來才會再動作
+    } else if (now - g.lastTap >= 5000) {
+      // 按了 5 秒血還是低、畫面也沒換＝沒有回到村莊（沒按到或被打斷），再按一次；最多按 3 次
+      await this._tap(serial, raw, s.tap);
+      Object.assign(g, { taps: g.taps + 1, lastTap: now });
+      if (g.taps >= 3) g.armed = false;
+    }
+  }
+
+  async _name(id) {
+    return (await discover(this.config).catch(() => [])).find((x) => x.id === id)?.name || id;
+  }
+
+  /** 每分鐘讀一次有開「讀取等級／經驗值」的模擬器。 */
+  async _statsLoop() {
+    try {
+      for (const [id, s] of Object.entries(this.settings)) {
+        if (!s.stats) continue;
+        await this._statsCheck(id, s).catch((e) => console.warn('讀取等級經驗失敗', id, e.message));
+      }
+    } finally {
+      setTimeout(() => this._statsLoop(), 60_000);
+    }
+  }
+
+  async _statsCheck(id, s) {
+    const { raw } = await this._grab(id).catch(() => ({}));
+    if (!raw) return;
+    const r = await readStats(raw, this._rects(s));
+    if (!r || (r.lv == null && r.exp == null)) return;
+    const g = this._g(id);
+    const now = Date.now();
+    // 等級很少變：和現在不同時要連續兩次讀到一樣的才換（避免讀錯一次就跳）
+    if (r.lv != null && r.lv !== g.lv) {
+      if (g.lv == null || g.lvNext === r.lv) g.lv = r.lv;
+      else g.lvNext = r.lv;
+    }
+    if (r.exp != null) {
+      g.exp = r.exp;
+      g.expAt = now;
+      // 每小時漲多少：和大約一小時內、同一個等級最早的紀錄比
+      // 經驗值變少（死亡扣經驗）或升級：重新算
+      g.hist = [...(g.hist || []).filter((h) => now - h.t <= 60 * 60_000 && h.lv === g.lv && h.exp <= Number(r.exp)), { t: now, lv: g.lv, exp: Number(r.exp) }];
+      const first = g.hist[0];
+      const mins = (now - first.t) / 60_000;
+      g.rate = mins >= 10 ? Math.round(((Number(r.exp) - first.exp) / mins) * 60 * 10000) / 10000 : null;
     }
   }
 

@@ -1755,6 +1755,27 @@ namespace Easy2Link.Screen
             Send(i);
         }
 
+        // 遊戲大多每一幀才讀一次游標和按鍵：移動和按下擠在同一個事件、或按下馬上放開，常常收不到。
+        // 所以先移動、等一下再按下；放開前保證至少按住一小段時間（跟真的按一下一樣）。
+        const int SettleMs = 25, HoldMs = 60;
+        static readonly long[] downAt = new long[3]; // 各滑鼠鍵按下的時間（Stopwatch），0＝沒按著
+
+        /// <summary>滑鼠鍵按下／放開（b：0 左、1 右、2 中）。</summary>
+        public static void Button(ISource c, int b, bool down, double nx, double ny)
+        {
+            if (b < 0 || b > 2) b = 0;
+            uint f = b == 1 ? (down ? 0x8u : 0x10u) : b == 2 ? (down ? 0x20u : 0x40u) : (down ? 0x2u : 0x4u);
+            Mouse(c, nx, ny, 0, 0);
+            if (down) Thread.Sleep(SettleMs);
+            else if (downAt[b] != 0)
+            {
+                long held = (Stopwatch.GetTimestamp() - downAt[b]) * 1000 / Stopwatch.Frequency;
+                if (held < HoldMs) Thread.Sleep((int)(HoldMs - held));
+            }
+            Send(new INPUT { Type = 0, MouseFlags = f }); // 只有按鍵，位置就是游標目前的位置
+            downAt[b] = down ? Stopwatch.GetTimestamp() : 0;
+        }
+
         static readonly HashSet<int> Extended = new HashSet<int> { 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0xA3, 0xA5, 0x6F, 0x90 };
 
         public static void Key(int vk, bool up)
@@ -2406,8 +2427,7 @@ namespace Easy2Link.Screen
                         int b = int.Parse(p[1]);
                         bool down = p[0] == "d";
                         if (down) { cap.Activate(); CheckBlocked(); }
-                        uint f = b == 1 ? (down ? 0x8u : 0x10u) : b == 2 ? (down ? 0x20u : 0x40u) : (down ? 0x2u : 0x4u);
-                        Input.Mouse(cap, D(p[2]), D(p[3]), f, 0);
+                        Input.Button(cap, b, down, D(p[2]), D(p[3]));
                         if (!down && b == 0) ScheduleFocusCheck();
                         break;
                     }
