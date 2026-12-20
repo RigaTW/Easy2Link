@@ -22,7 +22,7 @@ import * as hq from './hq.js';
 import * as usb from './usb.js';
 import { Viewer, QUALITIES, setIceConfig } from './viewer.js';
 
-export const VERSION = '0.9.61';
+export const VERSION = '0.9.62';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(HERE, '..', 'public');
 const QR_LIB = path.resolve(HERE, '..', 'node_modules', 'qrcode-generator', 'dist', 'qrcode.js');
@@ -938,12 +938,6 @@ function attachClient(ws, { local, role, guest, friend, allowRelay, via, lan = f
             device: m.device,
             ...(await onHost(m, 'game-calib', () => monitor.calibrate(String(m.device), m.rects || null), ({ type, device, ...r }) => r, 40000)),
           });
-          break;
-        // 試按一次回村按鈕（使用者自己在校準畫面按的）
-        case 'gameTap':
-          need('admin', 'member');
-          await onHost(m, 'game-tap-ok', () => monitor.tapTest(String(m.device), m.tap || null), () => null, 20000);
-          send({ type: 'game-tap-ok', device: m.device });
           break;
         case 'launchGame':
           need('admin', 'member');

@@ -90,9 +90,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Timer? _thumbTimer;
   bool _thumbsBusy = false;
   bool _foreground = true;
-  /// 電腦上有比較新的手機 App
-  AppUpdate? _update;
+  /// 比較新的手機 App：電腦上的、GitHub 上的
+  AppUpdate? _pcUpdate, _ghUpdate;
+  AppUpdate? get _update => AppUpdate.best(_pcUpdate, _ghUpdate);
   double? _updateProgress;
+  DateTime? _ghCheckedAt;
+
+  /// 到 GitHub 看有沒有新版 App：打開 App 時、之後每 6 小時最多一次（連不到就下次再看）
+  Future<void> _checkGitHub() async {
+    final last = _ghCheckedAt;
+    if (last != null && DateTime.now().difference(last).inHours < 6) return;
+    _ghCheckedAt = DateTime.now();
+    try {
+      final u = await AppUpdate.fromGitHub();
+      if (mounted) setState(() => _ghUpdate = u);
+    } catch (_) {
+      _ghCheckedAt = null;
+    }
+  }
 
   @override
   void initState() {
@@ -109,6 +124,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     store.load().then((_) {
       setState(() => _ready = true);
       _load();
+      _checkGitHub();
       _checkLaunchAlert();
     });
     // 縮圖：在家裡（區網）每 3 秒更新；在外面經由公共中繼站時每 20 秒（中繼站傳圖片比較慢，也有流量限制）
@@ -140,7 +156,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _thumbClient = null;
       _stopLive();
     }
-    if (_foreground && _ready) _checkLaunchAlert();
+    if (_foreground && _ready) {
+      _checkLaunchAlert();
+      _checkGitHub();
+    }
   }
 
   /// 從通知點進來：回到「通知」分頁，顯示那則通知的內容和可以做的事。
@@ -182,8 +201,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _installUpdate() async {
     final u = _update;
     if (u == null || _updateProgress != null) return;
-    if (!u.lan) {
-      _snack(tr('在外面不能下載，回到家裡的 Wi-Fi 再按一次', "Can't download away from home. Press again on your home Wi-Fi"));
+    if (!u.canDownload) {
+      _snack(tr('現在連不到 GitHub，回到家裡的 Wi-Fi 再按一次', "Can't reach GitHub now. Press again on your home Wi-Fi"));
       return;
     }
     setState(() => _updateProgress = 0);
@@ -230,7 +249,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       });
       await store.saveMember(ep, store.groupName); // 記住連得上的位址順序與網路身分
       final up = await AppUpdate.fromHello(client);
-      if (mounted) setState(() => _update = up);
+      if (mounted) setState(() => _pcUpdate = up);
       if (mounted) {
         setState(() {
           _hosts = hosts;
@@ -322,7 +341,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  /// 卡片上的「Lv.87 · 56.90828% (+0.7200%/h) · HP 95%」（有開讀取才有）
+  /// 卡片上的「Lv.87 · 56.90828% (+0.7200%/h)」（有開讀取才有）
   String _gameLine(String key) {
     final m = _mon[key];
     final g = m?['game'] as Map?;
@@ -333,8 +352,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final r = g['rate'] as num?;
       out.add('${g['exp']}%${r != null ? ' (${r >= 0 ? '+' : ''}${r.toStringAsFixed(4)}%/h)' : ''}');
     }
-    final hpAt = (g['hpAt'] as num?)?.toInt() ?? 0;
-    if (m['hpGuard'] == true && g['hp'] != null && (DateTime.now().millisecondsSinceEpoch - hpAt).abs() < 300000) out.add('HP ${(g['hp'] as num).round()}%');
     return out.join(' · ');
   }
 
@@ -485,7 +502,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await Native.alertsStop();
     setState(() {
       _unread = 0;
-      _update = null;
+      _pcUpdate = null;
       _hosts = [];
       _error = null;
       _thumbs.clear();
@@ -950,7 +967,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onScan: _scan,
               onPairCode: _manualPair,
               onUnbind: _unbind,
-              onUpdateFound: (u) => setState(() => _update = u),
+              onUpdateFound: (pc, gh) => setState(() {
+                _pcUpdate = pc;
+                _ghUpdate = gh;
+              }),
               onInstall: _installUpdate,
             ),
           ]),
@@ -1012,13 +1032,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             child: Text(
               _updateProgress != null
                   ? tr('下載新版 App ${u.versionName}… ${(_updateProgress! * 100).round()}%', 'Downloading app ${u.versionName}… ${(_updateProgress! * 100).round()}%')
-                  : u.lan
+                  : u.canDownload
                       ? tr('有新版 App ${u.versionName}', 'App ${u.versionName} is available')
                       : tr('有新版 App ${u.versionName}，回到家裡 Wi-Fi 時可以更新', 'App ${u.versionName} is available. Update it on your home Wi-Fi'),
               style: TextStyle(color: p.text),
             ),
           ),
-          if (u.lan) FilledButton(onPressed: _updateProgress == null ? _installUpdate : null, child: Text(tr('更新', 'Update'))),
+          if (u.canDownload) FilledButton(onPressed: _updateProgress == null ? _installUpdate : null, child: Text(tr('更新', 'Update'))),
         ]),
       ));
     }

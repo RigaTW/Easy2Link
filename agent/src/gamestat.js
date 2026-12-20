@@ -1,10 +1,9 @@
-// 遊戲畫面上的數值：HP 血條（看紅色佔多長，不用文字辨識，所以可以每秒讀）、等級與經驗值（文字辨識）。
+// 遊戲畫面上的數值：等級與經驗值（文字辨識）。
 // 位置用畫面寬高的比例（0～1）記，不同解析度的模擬器也能用；預設值是照天堂M 的畫面量的。
 import { ocrPng } from './screen.js';
 
 // [左, 上, 寬, 高]（畫面比例）
 export const DEFAULT_RECTS = {
-  hp: [0.069, 0.061, 0.1795, 0.0161],
   lv: [0.0125, 0.0645, 0.025, 0.0385],
   exp: [0.04, 0.9615, 0.09, 0.0286],
 };
@@ -24,48 +23,6 @@ const px = (raw, rect) => {
   const y1 = Math.min(raw.h, Math.ceil((rect[1] + rect[3]) * raw.h));
   return { x0, y0, x1, y1 };
 };
-
-// 血條：有血的地方是亮紅色，沒血的地方是暗紅褐色；上面疊著白色的「4341 / 4574」數字
-const isRed = (r, g, b) => r >= 150 && g <= r * 0.4 && b <= r * 0.4;
-const isEmpty = (r, g, b) => r >= 70 && r <= 180 && g >= 35 && g <= 115 && b <= 105 && r >= 1.35 * g && !isRed(r, g, b);
-
-/**
- * 從不壓縮的截圖（screencapRaw 的結果）讀 HP 百分比。
- * 畫面上找不到血條（選單擋住、讀取中、角色死亡）回傳 null，不要拿來判斷。
- */
-export function readHp(raw, rect) {
-  const { x0, y0, x1, y1 } = px(raw, rect);
-  const cols = x1 - x0;
-  if (cols < 10 || y1 <= y0) return null;
-  const step = Math.max(1, Math.floor((y1 - y0) / 10));
-  const rows = [];
-  for (let y = y0; y < y1; y += step) rows.push(y);
-  const need = rows.length >= 4 ? 2 : 1;
-  let last = -1;
-  let known = 0;
-  let firstRed = 0;
-  const head = Math.max(1, Math.round(cols * 0.08));
-  for (let i = 0; i < cols; i++) {
-    let red = 0;
-    let empty = 0;
-    for (const y of rows) {
-      const o = raw.offset + (y * raw.w + x0 + i) * 4;
-      const r = raw.data[o];
-      const g = raw.data[o + 1];
-      const b = raw.data[o + 2];
-      if (isRed(r, g, b)) red++;
-      else if (isEmpty(r, g, b)) empty++;
-    }
-    if (red >= need) {
-      last = i;
-      known++;
-      if (i < head) firstRed++;
-    } else if (empty >= need) known++;
-  }
-  // 大部分要看得出是血條（紅色或暗紅），而且最左邊一段要有血，才算讀到
-  if (known < cols * 0.6 || firstRed < Math.min(3, head)) return null;
-  return Math.round(((last + 1) / cols) * 1000) / 10;
-}
 
 // ---------- 等級、經驗值（文字辨識） ----------
 

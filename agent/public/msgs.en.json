@@ -12,8 +12,6 @@
     ["已自動重開遊戲", "Game relaunched automatically"],
     ["HP 過低，已按回村", "HP low: tapped return to village"],
     ["HP {1}%，已按回村", "HP {1}%: tapped return to village"],
-    ["請先在校準畫面點一下回村按鈕的位置", "First tap where the return button is in the calibration screen"],
-    ["請先在畫面上點一下回村按鈕的位置", "First tap where the return button is on the screenshot"],
     ["電腦螢幕不能設定", "Computer screens can't be set up for this"],
     ["自動重開遊戲失敗", "Couldn't relaunch the game"],
     ["收到這則代表通知設定正確", "If you got this, notifications are set up correctly"],

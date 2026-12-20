@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title data-en="Easy2Link console">Easy2Link 控制台</title>
-<link rel="icon" href="icon.png?v=0.9.61">
+<link rel="icon" href="icon.png?v=0.9.62">
 <script>
   // 介面語言跟隨系統（瀏覽器）：中文顯示原本的中文，其他語言顯示英文
   const ZH = /^zh/i.test(navigator.language || (navigator.languages || [])[0] || '');
@@ -243,7 +243,7 @@
 <div id="app">
   <aside id="nav" aria-label="側欄" data-en-aria-label="Sidebar">
     <div class="brand">
-      <img class="logo" src="icon.png?v=0.9.61" alt="">
+      <img class="logo" src="icon.png?v=0.9.62" alt="">
       Easy2Link
       <button id="themeBtn" class="ghost" title="切換白天／黑夜" data-en-title="Switch light/dark"><svg class="i" viewBox="0 0 24 24"><path id="themeIcon"/></svg></button>
     </div>
@@ -940,8 +940,8 @@ document.addEventListener('keydown', (e) => {
 
 // ---------- 掛機監控與通知 ----------
 const ALERT_TEXT = ZH
-  ? { stopped: '模擬器被關掉了', offline: '模擬器沒有回應', gameExit: '遊戲掉回桌面', netDown: '遊戲連線中斷', screenDc: '畫面顯示斷線', screenDeath: '畫面顯示角色死亡', frozen: '畫面停住不動', recovered: '已恢復正常', relaunched: '已自動重開遊戲', relaunchFailed: '自動重開遊戲失敗', hpReturn: 'HP 過低，已按回村' }
-  : { stopped: 'Emulator was closed', offline: 'Emulator is not responding', gameExit: 'Game dropped back to the home screen', netDown: 'Game lost its connection', screenDc: 'Screen shows a disconnect', screenDeath: 'Screen shows the character died', frozen: 'Screen is frozen', recovered: 'Back to normal', relaunched: 'Game relaunched automatically', relaunchFailed: "Couldn't relaunch the game", hpReturn: 'HP low: tapped return to village' };
+  ? { stopped: '模擬器被關掉了', offline: '模擬器沒有回應', gameExit: '遊戲掉回桌面', netDown: '遊戲連線中斷', screenDc: '畫面顯示斷線', screenDeath: '畫面顯示角色死亡', frozen: '畫面停住不動', recovered: '已恢復正常', relaunched: '已自動重開遊戲', relaunchFailed: '自動重開遊戲失敗' }
+  : { stopped: 'Emulator was closed', offline: 'Emulator is not responding', gameExit: 'Game dropped back to the home screen', netDown: 'Game lost its connection', screenDc: 'Screen shows a disconnect', screenDeath: 'Screen shows the character died', frozen: 'Screen is frozen', recovered: 'Back to normal', relaunched: 'Game relaunched automatically', relaunchFailed: "Couldn't relaunch the game" };
 const monitorMap = new Map(); // 主機|模擬器 → 監控設定與狀態
 const screenInfo = new Map(); // 主機 → 畫面辨識的預設關鍵字、能不能用
 async function loadMonitor(hosts) {
@@ -966,7 +966,7 @@ async function monitorDialog(k) {
   const fm = it.frozenMin ?? 10;
   const sm = it.snapMin ?? 0;
   openDialog(`<h3>${T('掛機監控：', 'Idle monitoring: ')}${esc(trServer(k.name))}</h3>
-    <p class="muted">${T('每分鐘檢查一次，出狀況時通知綁定的手機（App 要開啟「掛機通知」）和這個控制台。只讀取畫面；除非開啟下面的「自動按回村」，不會在遊戲裡按任何東西。', 'Checks once a minute and notifies paired phones (with Idle alerts on in the app) and this console when something goes wrong. It only reads the screen and presses nothing in the game unless you turn on the HP return below.')}</p>
+    <p class="muted">${T('每分鐘檢查一次，出狀況時通知綁定的手機（App 要開啟「掛機通知」）和這個控制台。只讀取畫面，不會操作遊戲。', 'Checks once a minute and notifies paired phones (with Idle alerts on in the app) and this console when something goes wrong. It only reads the screen and never touches the game.')}</p>
     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mOn" ${it.enabled ? 'checked' : ''} style="width:auto">${T('開啟監控', 'Turn on monitoring')}</label>
     <p class="muted">${T('要監控的遊戲：', 'Game to monitor: ')}<b id="mPkg">${it.pkg ? esc(it.pkg) : T('（開啟時會記下目前畫面上的遊戲）', '(the game on screen is saved when you turn this on)')}</b><br>${T('開啟監控時請讓模擬器停在遊戲畫面；遊戲跳回桌面時會通知你。', "Leave the emulator on the game screen when you turn on monitoring. You'll be notified if the game drops back to the home screen.")}</p>
     <label>${T('畫面停住多久要通知', 'Notify when the screen is frozen for')}</label><select id="mFrozen" style="width:100%">
@@ -996,58 +996,47 @@ async function monitorDialog(k) {
   if ($('gCal')) $('gCal').onclick = () => calibDialog(k);
 }
 
-// ---------- 遊戲數值：等級、經驗值、HP 過低自動回村 ----------
+// ---------- 遊戲數值：等級、經驗值 ----------
 function gameLine(mon) {
   const g = mon.game;
   if (!g) return '';
   const out = [];
   if (mon.stats && g.lv != null) out.push(`Lv.${g.lv}`);
   if (mon.stats && g.exp != null) out.push(`${g.exp}%${g.rate != null ? ` (${g.rate >= 0 ? '+' : ''}${g.rate.toFixed(4)}%/h)` : ''}`);
-  if (mon.hpGuard && g.hp != null && Date.now() - (g.hpAt || 0) < 120000) out.push(`HP ${Math.round(g.hp)}%`);
   return out.join(' · ');
 }
 function gameBlock(it) {
-  const pct = it.hpPct ?? 30;
   return `<fieldset style="border:1px solid var(--line);border-radius:10px;margin-top:14px;padding:8px 12px 10px"><legend class="muted" style="padding:0 6px">${T('遊戲數值（預設位置是天堂M）', 'Game stats (default positions are for Lineage M)')}</legend>
     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="gStats" ${it.stats ? 'checked' : ''} style="width:auto">${T('讀取等級和經驗值（每分鐘一次，顯示在卡片上）', 'Read the level and experience (once a minute, shown on the card)')}</label>
-    <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="gHp" ${it.hpGuard ? 'checked' : ''} ${it.tap ? '' : 'disabled'} style="width:auto">${T('HP 低於', 'When HP is below')}
-      <select id="gPct" style="width:auto">${[10, 15, 20, 25, 30, 35, 40, 50, 60].map((v) => `<option value="${v}" ${v === pct ? 'selected' : ''}>${v}%</option>`).join('')}</select>${T('時自動按回村（每秒讀血條）', ', tap return to village (reads the HP bar every second)')}</label>
-    <p class="muted" style="margin:6px 0 0 26px">${it.tap ? T('回村按鈕：已設定。', 'Return button: set.') : T('要先按「校準位置」點一下回村按鈕的位置，才能開啟。', 'Press "Calibrate positions" and tap where the return button is before you can turn this on.')}
-      ${T('這會對遊戲送出點擊，遊戲可能視為外掛，請自行評估風險。', 'This sends taps to the game, which the game may treat as a bot. Use at your own risk.')}</p>
     <div class="row" style="margin-top:8px"><button id="gCal">${T('校準位置…', 'Calibrate positions…')}</button></div></fieldset>`;
 }
 function gameFields() {
   if (!$('gStats')) return {};
-  const o = { stats: $('gStats').checked, hpPct: Number($('gPct').value) };
-  if (!$('gHp').disabled) o.hpGuard = $('gHp').checked;
-  return o;
+  return { stats: $('gStats').checked };
 }
 const CAL_KINDS = [
-  ['hp', '#e5484d', () => T('框血條', 'Box the HP bar')],
   ['lv', '#f5a524', () => T('框等級', 'Box the level')],
   ['exp', '#3e9bff', () => T('框經驗值', 'Box the experience')],
-  ['tap', '#30c27b', () => T('點回村按鈕', 'Tap the return button')],
 ];
 async function calibDialog(k) {
   const key = `${k.host}|${k.device}`;
   const it = monitorMap.get(key) || {};
   let rects = null;
   let defaults = null;
-  let tap = it.tap || null;
-  let mode = 'hp';
+  let mode = 'lv';
   dlg.style.width = 'min(1040px,96vw)';
   dlg.addEventListener('close', () => (dlg.style.width = ''), { once: true });
   openDialog(`<h3>${T('校準位置：', 'Calibrate positions: ')}${esc(trServer(k.name))}</h3>
-    <p class="muted">${T('請讓模擬器停在正常的遊戲畫面。選上面的項目，在截圖上拖曳框出位置（回村按鈕用點的），再按「重新讀取」確認讀到的數字正確。', 'Leave the emulator on the normal game screen. Pick an item, drag on the screenshot to box it (tap once for the return button), then press "Read again" to check the numbers.')}</p>
+    <p class="muted">${T('請讓模擬器停在正常的遊戲畫面。選上面的項目，在截圖上拖曳框出位置，再按「重新讀取」確認讀到的數字正確。', 'Leave the emulator on the normal game screen. Pick an item, drag on the screenshot to box it, then press "Read again" to check the numbers.')}</p>
     <div class="row" style="flex-wrap:wrap;gap:6px" id="cModes">${CAL_KINDS.map(([id, c, t]) => `<button data-m="${id}" style="border-left:4px solid ${c}">${t()}</button>`).join('')}</div>
     <div id="cBox" style="position:relative;margin-top:10px;user-select:none;touch-action:none;cursor:crosshair;background:#000;border-radius:8px;overflow:hidden;min-height:120px"><p class="muted" style="padding:20px">${T('截圖中…', 'Taking a screenshot…')}</p></div>
     <p id="cRead" style="margin:8px 0 0"></p>
     <p class="err" id="cErr"></p>
-    <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><span><button id="cRe">${T('重新讀取', 'Read again')}</button> <button id="cDef">${T('還原預設位置', 'Reset positions')}</button> <button id="cTap">${T('試按一次回村', 'Test the return button')}</button></span>
+    <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><span><button id="cRe">${T('重新讀取', 'Read again')}</button> <button id="cDef">${T('還原預設位置', 'Reset positions')}</button></span>
       <span><button id="cCancel">${T('取消', 'Cancel')}</button> <button class="primary" id="cSave">${T('儲存', 'Save')}</button></span></div>`);
   const box = $('cBox');
   const setMode = (m) => { mode = m; $('cModes').querySelectorAll('[data-m]').forEach((b) => b.classList.toggle('primary', b.dataset.m === m)); };
-  setMode('hp');
+  setMode('lv');
   $('cModes').querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => setMode(b.dataset.m)));
   const draw = () => {
     box.querySelectorAll('.cal').forEach((x) => x.remove());
@@ -1055,19 +1044,14 @@ async function calibDialog(k) {
     for (const [id, c] of CAL_KINDS) {
       const e = document.createElement('div');
       e.className = 'cal';
-      if (id === 'tap') {
-        if (!tap) continue;
-        e.style.cssText = `position:absolute;left:calc(${tap.x * 100}% - 11px);top:calc(${tap.y * 100}% - 11px);width:18px;height:18px;border:3px solid ${c};border-radius:50%;pointer-events:none;box-shadow:0 0 0 2px #000a`;
-      } else {
-        const r = rects[id];
-        e.style.cssText = `position:absolute;left:${r[0] * 100}%;top:${r[1] * 100}%;width:${r[2] * 100}%;height:${r[3] * 100}%;border:2px solid ${c};pointer-events:none;box-shadow:0 0 0 1px #000a`;
-      }
+      const r = rects[id];
+      e.style.cssText = `position:absolute;left:${r[0] * 100}%;top:${r[1] * 100}%;width:${r[2] * 100}%;height:${r[3] * 100}%;border:2px solid ${c};pointer-events:none;box-shadow:0 0 0 1px #000a`;
       box.appendChild(e);
     }
   };
   const readOut = (r) => {
     const v = (x) => (x == null ? T('讀不到', 'not found') : x);
-    $('cRead').innerHTML = `${T('讀到：', 'Read: ')}<b>HP ${r.hp == null ? T('讀不到', 'not found') : r.hp + '%'}</b>　<b>${T('等級', 'Level')} ${esc(String(v(r.lv)))}</b>　<b>${T('經驗值', 'Experience')} ${r.exp == null ? T('讀不到', 'not found') : esc(r.exp) + '%'}</b>${r.unavailable ? `<br><span class="muted">${T('那台電腦不能做文字辨識：', "That computer can't do text recognition: ")}${esc(trServer(r.unavailable))}</span>` : ''}`;
+    $('cRead').innerHTML = `${T('讀到：', 'Read: ')}<b>${T('等級', 'Level')} ${esc(String(v(r.lv)))}</b>　<b>${T('經驗值', 'Experience')} ${r.exp == null ? T('讀不到', 'not found') : esc(r.exp) + '%'}</b>${r.unavailable ? `<br><span class="muted">${T('那台電腦不能做文字辨識：', "That computer can't do text recognition: ")}${esc(trServer(r.unavailable))}</span>` : ''}`;
   };
   const load = async (useRects) => {
     $('cErr').textContent = '';
@@ -1082,13 +1066,12 @@ async function calibDialog(k) {
     } catch (e) { $('cErr').textContent = e.message; }
     $('cRe').disabled = false;
   };
-  // 在截圖上拖曳框選（或點一下設定回村按鈕）
+  // 在截圖上拖曳框選
   let start = null;
   const pos = (e) => { const b = box.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))]; };
   box.onpointerdown = (e) => {
     if (!rects) return;
     const p = pos(e);
-    if (mode === 'tap') { tap = { x: Math.round(p[0] * 100000) / 100000, y: Math.round(p[1] * 100000) / 100000 }; draw(); return; }
     start = p; box.setPointerCapture(e.pointerId);
   };
   box.onpointermove = (e) => {
@@ -1100,16 +1083,10 @@ async function calibDialog(k) {
   box.onpointerup = () => { start = null; };
   $('cRe').onclick = () => load(rects);
   $('cDef').onclick = () => { if (defaults) { rects = JSON.parse(JSON.stringify(defaults)); draw(); load(rects); } };
-  $('cTap').onclick = async () => {
-    if (!tap) { $('cErr').textContent = T('請先選「點回村按鈕」，在截圖上點一下按鈕的位置。', 'Pick "Tap the return button" first, then tap where the button is on the screenshot.'); return; }
-    if (!confirm(T('會在遊戲裡按一下綠色圓圈的位置（會用掉一張回村卷軸）。確定要試按嗎？', 'This taps the green circle in the game (it uses a return scroll). Test it now?'))) return;
-    try { await request({ type: 'gameTap', host: k.host, device: k.device, tap }, 'game-tap-ok', 25000); setTimeout(() => load(rects), 2500); }
-    catch (e) { $('cErr').textContent = e.message; }
-  };
   $('cCancel').onclick = () => { dlg.style.width = ''; monitorDialog(k); };
   $('cSave').onclick = async () => {
     try {
-      const r = await request({ type: 'monitorSet', host: k.host, device: k.device, rects, tap }, 'monitor-ok');
+      const r = await request({ type: 'monitorSet', host: k.host, device: k.device, rects }, 'monitor-ok');
       monitorMap.set(key, { ...it, ...r.item });
       dlg.style.width = '';
       monitorDialog(k);
@@ -1120,7 +1097,7 @@ async function calibDialog(k) {
 // 有開遊戲數值的模擬器：每 30 秒更新一次卡片上的數字
 setInterval(() => {
   if (document.hidden || !me.group || me.role === 'guest') return;
-  if ([...monitorMap.values()].some((m) => m.stats || m.hpGuard)) loadMonitor(lastHosts);
+  if ([...monitorMap.values()].some((m) => m.stats)) loadMonitor(lastHosts);
 }, 30000);
 function screenBlock(it, info) {
   if (!info) return `<p class="muted" style="margin-top:10px">${T('畫面辨識（死亡、斷線）：那台電腦的 Easy2Link 要更新到 0.9.7 以上才能用。', 'Screen reading (death, disconnect) needs Easy2Link 0.9.7 or later on that computer.')}</p>`;
@@ -1169,7 +1146,7 @@ function gotAlert(a) {
   alertCache.push(a); alertBadge(alertCache);
   const key = `${a.host}|${a.device}`;
   const it = monitorMap.get(key);
-  if (it && a.kind !== 'test' && a.kind !== 'hpReturn') { it.problem = ['recovered', 'relaunched'].includes(a.kind) ? null : a.kind === 'relaunchFailed' ? it.problem : a.kind; render(); }
+  if (it && a.kind !== 'test') { it.problem = ['recovered', 'relaunched'].includes(a.kind) ? null : a.kind === 'relaunchFailed' ? it.problem : a.kind; render(); }
   if ('Notification' in window && Notification.permission === 'granted') {
     const n = new Notification(T(`${a.name}：${a.text}`, `${trServer(a.name)}: ${trServer(a.text)}`), { body: `${a.hostName}${a.error ? ' · ' + trServer(a.error) : ''}`, icon: 'icon.png', tag: a.id });
     n.onclick = () => { window.focus(); $('alertsBtn').click(); };

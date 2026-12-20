@@ -35,7 +35,9 @@ class SettingsPage extends StatefulWidget {
   final AppUpdate? update;
   final double? updateProgress;
   final VoidCallback onScan, onPairCode, onUnbind, onInstall;
-  final ValueChanged<AppUpdate?> onUpdateFound;
+
+  /// 檢查到的新版：電腦上的、GitHub 上的
+  final void Function(AppUpdate? pc, AppUpdate? github) onUpdateFound;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -114,24 +116,50 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
 
   Future<void> _checkUpdate() async {
     if (_checking) return;
-    if (store.member == null) return _snack(tr('要先綁定自己的電腦，新版 App 會從電腦下載', 'Pair your own computer first. New app versions download from it'));
     setState(() {
       _checking = true;
       _checkResult = null;
     });
+    // 電腦和 GitHub 同時檢查，其中一個連得到就有結果
+    AppUpdate? pc, gh;
+    var ok = false;
+    Object? err;
+    await Future.wait([
+      if (store.member != null)
+        _checkPc().then((u) {
+          pc = u;
+          ok = true;
+        }).catchError((e) {
+          err ??= e;
+        }),
+      AppUpdate.fromGitHub().then((u) {
+        gh = u;
+        ok = true;
+      }).catchError((e) {
+        err = e;
+      }),
+    ]);
+    if (!mounted) return;
+    if (ok) widget.onUpdateFound(pc, gh);
+    setState(() {
+      _checking = false;
+      _checkResult = !ok
+          ? tr('連不到 GitHub，沒辦法檢查：$err', "Can't reach GitHub, so couldn't check: $err")
+          : pc == null && gh == null
+              ? tr('已經是最新版', 'Already up to date')
+              : null;
+    });
+  }
+
+  Future<AppUpdate?> _checkPc() async {
     final c = AgentClient(store.member!);
     try {
       await c.connect();
       _hostVersion = '${c.hello['version'] ?? ''}';
       _hostName = '${c.hello['name'] ?? ''}';
-      final u = await AppUpdate.fromHello(c);
-      widget.onUpdateFound(u);
-      _checkResult = u == null ? tr('已經是最新版', 'Already up to date') : null;
-    } catch (e) {
-      _checkResult = tr('連不到電腦，沒辦法檢查：$e', "Can't reach your computer, so couldn't check: $e");
+      return await AppUpdate.fromHello(c);
     } finally {
       c.close();
-      if (mounted) setState(() => _checking = false);
     }
   }
 
@@ -257,10 +285,12 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
         prog != null
             ? tr('下載新版 ${u.versionName}… ${(prog * 100).round()}%', 'Downloading version ${u.versionName}… ${(prog * 100).round()}%')
             : tr('有新版 ${u.versionName}', 'Version ${u.versionName} is available'),
-        note: u.lan
+        note: u.github
+            ? tr('從 GitHub 下載，約 ${(u.size / 1048576).round()} MB', 'Downloads from GitHub, about ${(u.size / 1048576).round()} MB')
+            : u.lan
             ? tr('從你的電腦下載，約 ${(u.size / 1048576).round()} MB', 'Downloads from your computer, about ${(u.size / 1048576).round()} MB')
             : tr('回到家裡的 Wi-Fi 就能更新', 'Update on your home Wi-Fi'),
-        trailing: u.lan ? FilledButton(onPressed: prog == null ? widget.onInstall : null, child: Text(tr('更新', 'Update'))) : const SizedBox.shrink(),
+        trailing: u.canDownload ? FilledButton(onPressed: prog == null ? widget.onInstall : null, child: Text(tr('更新', 'Update'))) : const SizedBox.shrink(),
       );
     }
     return _row(

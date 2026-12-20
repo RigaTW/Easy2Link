@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.Windows.Forms
 $Zh = (Get-UICulture).TwoLetterISOLanguageName -eq 'zh'
 function T($zh, $en) { if ($Zh) { $zh } else { $en } }
 $Target = Join-Path $env:LOCALAPPDATA 'Programs\Easy2Link'
-$Version = '0.9.61'
+$Version = '0.9.62'
 $OldTarget = Join-Path $env:LOCALAPPDATA 'Programs\EmuRemote'   # 改名前的安裝位置
 
 # 安裝紀錄：自動更新沒有畫面，出問題時看這個檔案
