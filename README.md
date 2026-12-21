@@ -1,28 +1,28 @@
 <p align="right"><a href="README.md"><img src="docs/images/lang-en-on.svg" alt="English" height="30"></a> <a href="README.zh-TW.md"><img src="docs/images/lang-zh.svg" alt="正體中文" height="30"></a></p>
 
-# Easy2Link: control the Android emulators on your home PCs from anywhere
+# <img src="docs/images/icon.png" alt="" width="40" align="top"> Easy2Link: control the Android emulators on your home PCs from anywhere
 
 Watch and control the LDPlayer and MuMu emulators on any of your home PCs, from your phone or another computer.
 Get a phone notification when an idle game disconnects, your character dies, or the screen freezes. Free, open source, and no server to set up.
 
 **[⬇ Download the latest version](https://github.com/RigaTW/Easy2Link/releases/latest)**
 
-![Console: every emulator and screen on the PCs in your group](docs/images/console.jpg)
+![Console: every emulator and screen on the PCs in your group](docs/images/console-en.jpg)
 
 ![Phone app: devices, an alert, and settings](docs/images/phone.jpg)
 
 <details>
 <summary>More screenshots: watching an emulator, idle monitoring settings</summary>
 
-![Watching an emulator, with the toolbar on the right](docs/images/viewer.jpg)
+![Watching an emulator, with the toolbar on the right](docs/images/viewer-en.jpg)
 
-![Idle monitoring settings: notify the phone when the screen freezes, the game disconnects, or the character dies](docs/images/monitor.jpg)
+![Idle monitoring settings: notify the phone when the screen freezes, the game disconnects, or the character dies](docs/images/monitor-en.jpg)
 
 </details>
 
-<sub>Screenshots show version 0.9.55 and phone app 1.10.0. Computer names are examples, and the game and desktop pictures are placeholder artwork.</sub>
+<sub>Screenshots show version 0.9.64 and, in Chinese, phone app 1.10.0. Computer names are examples, and the game and desktop pictures are placeholder artwork.</sub>
 
-> **Language:** from version 0.9.56 and phone app 1.11.0, the console, phone app, installer and tray menu follow your system language: Traditional Chinese on a Chinese system, English everywhere else. From 0.9.64 and phone app 1.13.0 you can also choose Chinese or English yourself under Settings → Language, in the console (which also sets the tray menu) and in the phone app. The screenshots show the Chinese interface, so this guide gives the English label first, followed by the Chinese one, such as Watch (觀看).
+> **Language:** from version 0.9.56 and phone app 1.11.0, the console, phone app, installer and tray menu follow your system language: Traditional Chinese on a Chinese system, English everywhere else. From 0.9.64 and phone app 1.13.0 you can also choose Chinese or English yourself under Settings → Language, in the console (which also sets the tray menu) and in the phone app. This guide gives the English label first, followed by the Chinese one, such as Watch (觀看).
 
 ## Features
 

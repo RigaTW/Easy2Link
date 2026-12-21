@@ -1,6 +1,6 @@
 <p align="right"><a href="README.md"><img src="docs/images/lang-en.svg" alt="English" height="30"></a> <a href="README.zh-TW.md"><img src="docs/images/lang-zh-on.svg" alt="正體中文" height="30"></a></p>
 
-# Easy2Link：遠端操作家裡電腦上的模擬器
+# <img src="docs/images/icon.png" alt="" width="40" align="top"> Easy2Link：遠端操作家裡電腦上的模擬器
 
 用手機或另一台電腦，遠端看畫面並操作家裡任何一台電腦上的雷電、MuMu 模擬器。
 掛機時斷線、角色死亡、畫面卡住會通知你的手機。免費、開源，不需要架伺服器。
@@ -20,7 +20,7 @@
 
 </details>
 
-<sub>截圖為 0.9.55 和手機 App 1.10.0。電腦名稱是示意，遊戲和桌面畫面是自製的示意圖。</sub>
+<sub>截圖為 0.9.64 和手機 App 1.10.0。電腦名稱是示意，遊戲和桌面畫面是自製的示意圖。</sub>
 
 > **介面語言**：0.9.56 和手機 App 1.11.0 起，控制台、手機 App、安裝程式和工作列選單會跟隨系統語言：中文系統顯示中文，其他語言顯示英文。
 > 0.9.64 和手機 App 1.13.0 起，也可以在「設定 → 語言」自己選中文或 English：控制台（工作列選單會一起換）和手機 App 各自設定。
